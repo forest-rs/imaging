@@ -226,6 +226,12 @@ pub enum Error {
     /// The caller-owned GPU texture is not usable as a Skia render target.
     #[cfg(feature = "gpu")]
     InvalidGpuTextureTarget(&'static str),
+    /// Failed to request a wgpu Adapter.
+    #[cfg(feature = "gpu")]
+    RequestAdapterError(wgpu::RequestAdapterError),
+    /// Failed to request a wgpu Device.
+    #[cfg(feature = "gpu")]
+    RequestDeviceError(wgpu::RequestDeviceError),
     /// The target image buffer format cannot be represented through Skia.
     UnsupportedImageTargetFormat,
     /// This renderer cannot sample externally bound images.
@@ -249,6 +255,16 @@ impl core::fmt::Display for Error {
 }
 
 impl core::error::Error for Error {}
+
+#[cfg(feature = "gpu")]
+impl From<HeadlessInitError> for Error {
+    fn from(value: HeadlessInitError) -> Self {
+        match value {
+            HeadlessInitError::RequestAdapterError(error) => Self::RequestAdapterError(error),
+            HeadlessInitError::RequestDeviceError(error) => Self::RequestDeviceError(error),
+        }
+    }
+}
 
 /// Share Skia font and typeface caches across renderer instances.
 ///
@@ -902,6 +918,18 @@ impl SkiaRenderer {
         queue: wgpu::Queue,
     ) -> Result<Self, Error> {
         Self::new_with_config(adapter, device, queue, SkiaConfig::new())
+    }
+
+    /// Create a headless renderer with its own `wgpu` device and queue.
+    ///
+    /// **Note:** This function is blocking and shouldn't be called inside a hot loop.
+    /// This constructor should mostly be used for testing.
+    pub fn new_headless() -> Result<Self, Error> {
+        let (device, queue) = imaging_wgpu::try_init_device_and_queue()?;
+        Ok(Self {
+            state: VelloRendererState::new(device, queue)?,
+            target: None,
+        })
     }
 
     /// Create a GPU renderer using the provided shared caches and cache budgets.

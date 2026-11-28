@@ -396,6 +396,22 @@ impl VelloHybridRenderer {
         }
     }
 
+    /// Create a headless renderer with its own `wgpu` device and queue.
+    ///
+    /// **Note:** This function is blocking and shouldn't be called inside a hot loop.
+    /// This constructor should mostly be used for testing.
+    ///
+    /// # Panics
+    ///
+    /// If initializing the headless renderer fails.
+    pub fn new_headless() -> Self {
+        let (device, queue) = imaging_wgpu::try_init_device_and_queue().unwrap();
+        Self {
+            state: VelloHybridRendererState::new(device, queue),
+            target: None,
+        }
+    }
+
     /// Set the tolerance used when converting shapes to paths.
     pub fn set_tolerance(&mut self, tolerance: f64) {
         self.state.tolerance = tolerance;

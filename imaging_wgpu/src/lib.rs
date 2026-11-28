@@ -10,9 +10,12 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
+mod headless;
+
 use imaging::render::{ImageRenderer, RenderSource};
 use std::boxed::Box;
 
+pub use headless::{HeadlessInitError, try_init_device_and_queue};
 pub use wgpu;
 
 /// Failure to bind a texture to an external image.

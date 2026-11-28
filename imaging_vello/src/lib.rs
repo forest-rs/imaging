@@ -157,7 +157,9 @@ use imaging::render::{
     GpuReadbackError, ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError,
     ImageTargetError, RenderContentError, RenderSource, RenderUnsupportedError,
 };
-use imaging_wgpu::{TextureRenderer, TextureRendererError, TextureTargetError, TextureViewTarget};
+use imaging_wgpu::{
+    HeadlessInitError, TextureRenderer, TextureRendererError, TextureTargetError, TextureViewTarget,
+};
 use kurbo::Rect;
 use std::{collections::HashMap, sync::Arc};
 
@@ -196,6 +198,10 @@ pub enum Error {
     UnbalancedLayerStack,
     /// Vello returned a render error.
     Render(vello::Error),
+    /// Failed to request a wgpu Adapter.
+    RequestAdapterError(wgpu::RequestAdapterError),
+    /// Failed to request a wgpu Device.
+    RequestDeviceError(wgpu::RequestDeviceError),
     /// An internal invariant was violated.
     Internal(&'static str),
 }
@@ -207,6 +213,15 @@ impl core::fmt::Display for Error {
 }
 
 impl core::error::Error for Error {}
+
+impl From<HeadlessInitError> for Error {
+    fn from(value: HeadlessInitError) -> Self {
+        match value {
+            HeadlessInitError::RequestAdapterError(error) => Self::RequestAdapterError(error),
+            HeadlessInitError::RequestDeviceError(error) => Self::RequestDeviceError(error),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct ExternalTexture {
@@ -344,6 +359,18 @@ impl VelloRendererState {
 impl VelloRenderer {
     /// Create a renderer bound to an existing `wgpu` device and queue.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Result<Self, Error> {
+        Ok(Self {
+            state: VelloRendererState::new(device, queue)?,
+            target: None,
+        })
+    }
+
+    /// Create a headless renderer with its own `wgpu` device and queue.
+    ///
+    /// **Note:** This function is blocking and shouldn't be called inside a hot loop.
+    /// This constructor should mostly be used for testing.
+    pub fn new_headless() -> Result<Self, Error> {
+        let (device, queue) = imaging_wgpu::try_init_device_and_queue()?;
         Ok(Self {
             state: VelloRendererState::new(device, queue)?,
             target: None,
