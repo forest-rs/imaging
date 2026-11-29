@@ -13,6 +13,10 @@ The latest published `imaging_wgpu` release is [0.0.2](#002-2026-05-30), which w
 
 ## [Unreleased]
 
+### Added
+
+- Added `request_headless_device` to request an adapter, device, and queue for offscreen rendering.
+
 ## [0.0.2][] (2026-05-30)
 
 This release has an [MSRV][] of 1.92.

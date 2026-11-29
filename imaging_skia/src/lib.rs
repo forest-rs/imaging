@@ -2636,13 +2636,9 @@ mod tests {
     #[cfg(feature = "gpu")]
     fn try_init_gpu_renderer_with_device() -> Option<(SkiaRenderer, wgpu::Device)> {
         let result = (|| -> Result<_, Box<dyn core::error::Error>> {
-            let instance = wgpu::Instance::default();
-            let adapter =
-                block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))?;
-            let (device, queue) =
-                block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
-            let renderer = SkiaRenderer::new(adapter, device.clone(), queue)?;
-            Ok((renderer, device))
+            let gpu = block_on(imaging_wgpu::request_headless_device())?;
+            let renderer = SkiaRenderer::new(gpu.adapter, gpu.device.clone(), gpu.queue)?;
+            Ok((renderer, gpu.device))
         })();
         match result {
             Ok(renderer) => Some(renderer),
