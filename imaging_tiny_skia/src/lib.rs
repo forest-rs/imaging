@@ -74,7 +74,7 @@ type Result<T, E = Error> = core::result::Result<T, E>;
 /// Errors that can occur when rendering via tiny-skia.
 #[derive(Debug)]
 pub enum Error {
-    /// The scene is invalid (unbalanced stacks).
+    /// The source failed shared paint validation.
     InvalidScene(ValidateError),
     /// The caller-provided buffer format is not supported by this renderer.
     UnsupportedTargetFormat,
@@ -3218,7 +3218,9 @@ impl TinySkiaRenderer {
     ) -> Result<()> {
         source.validate().map_err(Error::InvalidScene)?;
         let mut render = self.begin(width, height)?;
-        source.paint_into(&mut render);
+        source
+            .paint_after_validation(&mut render)
+            .map_err(Error::InvalidScene)?;
         if let Some(error) = render.error.take() {
             return Err(error);
         }
@@ -3298,7 +3300,10 @@ impl ImageRenderer for TinySkiaRenderer {
         let mut render = self
             .begin(target.width, target.height)
             .map_err(map_image_renderer_error)?;
-        source.paint_into(&mut render);
+        source
+            .paint_after_validation(&mut render)
+            .map_err(Error::InvalidScene)
+            .map_err(map_image_renderer_error)?;
         if let Some(error) = render.error.take() {
             return Err(map_image_renderer_error(error));
         }
@@ -3343,6 +3348,9 @@ impl TinySkiaRenderer {
     }
 
     /// Render any [`RenderSource`] directly into a caller-owned pixel buffer.
+    ///
+    /// A recorded scene is validated before clearing the buffer. A streaming source may have
+    /// drawn part of its frame when a validation error is returned.
     pub fn render_source_into_target<S: RenderSource + ?Sized>(
         &mut self,
         source: &mut S,
@@ -3350,7 +3358,9 @@ impl TinySkiaRenderer {
     ) -> Result<()> {
         source.validate().map_err(Error::InvalidScene)?;
         let mut render = self.begin_target(target)?;
-        source.paint_into(&mut render);
+        source
+            .paint_after_validation(&mut render)
+            .map_err(Error::InvalidScene)?;
         if let Some(error) = render.error.take() {
             return Err(error);
         }
@@ -5627,6 +5637,26 @@ mod tests {
         let mut path = Rect::new(2.0, 2.0, 14.0, 14.0).to_path(0.1);
         path.extend(Rect::new(4.0, 4.0, 12.0, 12.0).to_path(0.1));
         path
+    }
+
+    #[test]
+    fn invalid_recording_leaves_direct_target_untouched() {
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).fill_rect(Rect::new(0.0, 0.0, 2.0, 2.0), Color::BLACK);
+        scene.pop_clip();
+        let mut pixels = [0x5a; 16];
+        let result = TinySkiaRenderer::new().render_scene_into_target(
+            &scene,
+            CpuBufferTarget {
+                buffer: &mut pixels,
+                width: 2,
+                height: 2,
+                bytes_per_row: 8,
+                format: CpuBufferFormat::RGBA8_OPAQUE,
+            },
+        );
+        assert!(matches!(result, Err(Error::InvalidScene(_))));
+        assert_eq!(pixels, [0x5a; 16]);
     }
 
     #[test]

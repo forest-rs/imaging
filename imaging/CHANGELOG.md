@@ -20,6 +20,10 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 ### Changed
 
+- Renderer implementations should call `RenderSource::paint_after_validation` after
+  `RenderSource::validate` succeeds. Closure and custom sources now receive the shared
+  validation checks while drawing. A recorded scene is checked once before drawing.
+
 - `Scene::validate` and `ValidatingSink::finish` now return the same `validation::ValidationError`.
   Match on `error.kind` using `ValidationErrorKind` and read the active context from `error.contexts`.
   The existing `record::ValidateError` name also refers to this type.

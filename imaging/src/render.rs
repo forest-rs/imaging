@@ -10,7 +10,7 @@
 //! - [`RenderSource`] abstracts "something that can paint into a sink".
 //! - [`ImageRenderer`] renders a source into caller-owned image buffers.
 
-use crate::{PaintSink, RgbaImage, record};
+use crate::{PaintSink, RgbaImage, record, validation::ValidatingSink};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
@@ -29,6 +29,20 @@ pub trait RenderSource {
 
     /// Emit drawing commands into the provided sink.
     fn paint_into(&mut self, sink: &mut dyn PaintSink);
+
+    /// Paint after [`Self::validate`] succeeds, checking commands produced on the fly.
+    ///
+    /// Renderers call `validate` before preparing their output target, then call this method
+    /// once. An immediate source may emit a valid prefix before returning an error. A retained
+    /// scene replays directly because preflight already checked all of its commands.
+    fn paint_after_validation(
+        &mut self,
+        sink: &mut dyn PaintSink,
+    ) -> Result<(), record::ValidateError> {
+        let mut validating = ValidatingSink::new(sink);
+        self.paint_into(&mut validating);
+        validating.finish()
+    }
 }
 
 impl RenderSource for record::Scene {
@@ -39,6 +53,14 @@ impl RenderSource for record::Scene {
     fn paint_into(&mut self, sink: &mut dyn PaintSink) {
         record::replay(self, sink);
     }
+
+    fn paint_after_validation(
+        &mut self,
+        sink: &mut dyn PaintSink,
+    ) -> Result<(), record::ValidateError> {
+        self.paint_into(sink);
+        Ok(())
+    }
 }
 
 impl RenderSource for &record::Scene {
@@ -48,6 +70,14 @@ impl RenderSource for &record::Scene {
 
     fn paint_into(&mut self, sink: &mut dyn PaintSink) {
         record::replay(self, sink);
+    }
+
+    fn paint_after_validation(
+        &mut self,
+        sink: &mut dyn PaintSink,
+    ) -> Result<(), record::ValidateError> {
+        self.paint_into(sink);
+        Ok(())
     }
 }
 
@@ -63,7 +93,7 @@ where
 /// Shared source/content failures surfaced by renderer traits.
 #[derive(Debug)]
 pub enum RenderContentError {
-    /// The source failed shared retained-scene validation before rendering.
+    /// The source failed shared validation before or during painting.
     InvalidScene(record::ValidateError),
     /// An external image has no binding on the active renderer.
     UnboundImage(crate::ExternalImage),
@@ -358,7 +388,9 @@ pub trait ImageRenderer {
     /// Render a source into a caller-provided image buffer.
     ///
     /// Renderers should treat the target as a fresh output and may clear or overwrite any
-    /// existing contents before drawing.
+    /// existing contents before drawing. Call [`RenderSource::validate`] before clearing a
+    /// direct target, then [`RenderSource::paint_after_validation`] to check streaming commands.
+    /// A streaming validation error can leave a direct target partially drawn.
     fn render_source_into(
         &mut self,
         source: &mut dyn RenderSource,

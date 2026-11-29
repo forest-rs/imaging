@@ -68,7 +68,40 @@ fn check_filter_graph_rejection(renderer: &mut dyn ImageRenderer) {
     }
 }
 
+fn check_source_validation(renderer: &mut dyn ImageRenderer) {
+    let mut calls = 0;
+    let mut invalid = |sink: &mut dyn imaging::PaintSink| {
+        calls += 1;
+        Painter::new(sink).with_group(
+            GroupRef::new()
+                .with_filters(&[imaging::Filter::blur(f64::MAX)])
+                .with_filter_transform(Affine::scale(2.0)),
+            |p| p.fill_rect(SURFACE, Color::WHITE),
+        );
+    };
+    let mut recording = Scene::new();
+    invalid(&mut recording);
+    let expected = recording.validate().unwrap_err();
+    for source in [
+        &mut recording as &mut dyn imaging::render::RenderSource,
+        &mut invalid,
+    ] {
+        let Err(imaging::ImageRendererError::Content(
+            imaging::render::RenderContentError::InvalidScene(error),
+        )) = renderer.render_source(source, 16, 8)
+        else {
+            panic!("expected invalid filter parameters to fail shared validation");
+        };
+        assert_eq!(
+            error, expected,
+            "both source types must report the same error"
+        );
+    }
+    assert_eq!(calls, 2, "one call to record and one call to render");
+}
+
 fn check_alpha_mask_contract(renderer: &mut dyn ImageRenderer) {
+    check_source_validation(renderer);
     let mut isolated = Scene::new();
     let mut p = Painter::new(&mut isolated);
     p.fill_rect(SURFACE, Color::from_rgb8(0, 0, 255));
@@ -313,23 +346,6 @@ fn check_filter_contract(renderer: &mut dyn ImageRenderer) {
             "backend limits must be reported separately from invalid source parameters"
         );
     }
-    let mut invalid = Scene::new();
-    Painter::new(&mut invalid).with_group(
-        GroupRef::new()
-            .with_filters(&[imaging::Filter::blur(f64::MAX)])
-            .with_filter_transform(Affine::scale(2.0)),
-        |p| p.fill_rect(SURFACE, Color::WHITE),
-    );
-    assert!(
-        matches!(
-            renderer.render_source(&mut &invalid, 16, 8),
-            Err(imaging::ImageRendererError::Content(
-                imaging::render::RenderContentError::InvalidScene(_)
-            ))
-        ),
-        "invalid transformed parameters must fail source validation"
-    );
-
     let mask = Painter::<Scene>::record_mask(MaskMode::Alpha, |p| {
         p.fill_rect(Rect::new(0.0, 0.0, 4.0, 8.0), Color::WHITE);
     });
