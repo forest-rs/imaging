@@ -7,8 +7,5 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-[dependencies]
-imaging = { features = ["std"], workspace = true }
-
 [lints]
 workspace = true
