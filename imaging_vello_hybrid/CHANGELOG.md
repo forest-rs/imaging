@@ -13,6 +13,12 @@ released on 2026-05-30. You can find its changes [documented below](#002-2026-05
 
 ## [Unreleased]
 
+### Added
+
+- `VelloHybridRenderer::new_with_settings` accepts native Vello GPU render settings.
+  Existing callers can continue using `new`. Use `default_memory_settings` as the starting
+  point when adjusting Imaging's layer or glyph-atlas budget.
+
 ### Changed
 
 - Applications select graphics backends through their `wgpu` 30 dependency. Add `wgpu = "30.0.2"`

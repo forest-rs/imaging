@@ -20,8 +20,14 @@ impl VelloHybridScene {
     /// Create an empty scene with the given viewport dimensions.
     #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
+        Self::new_with_level(width, height, vello_gpu::RenderSettings::default().level())
+    }
+
+    /// Create an empty scene using a specific SIMD level for recording.
+    #[must_use]
+    pub fn new_with_level(width: u16, height: u16, level: vello_gpu::Level) -> Self {
         Self {
-            native: vello_gpu::Scene::new(width, height),
+            native: vello_gpu::Scene::new_with(width, height, level),
             images: Vec::new(),
             renderer: None,
         }
