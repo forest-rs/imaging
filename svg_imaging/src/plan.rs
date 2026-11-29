@@ -3,8 +3,6 @@
 
 //! Crate-local SVG render plan.
 
-use alloc::vec::Vec;
-
 use imaging::{Composite, Filter, MaskMode, filter::FilterGraph};
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Brush, Fill, ImageBrush};

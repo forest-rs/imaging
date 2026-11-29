@@ -30,9 +30,8 @@
 //! with an empty font database, so callers that need text should load fonts into
 //! [`ParseOptions`] before parsing.
 //!
-//! `svg_imaging` is a `no_std` plus `alloc` crate. Its optional `std` feature only enables
-//! additional `std` integration and dependency features, and the current dependency stack still
-//! effectively requires `std` today.
+//! `svg_imaging` requires the Rust standard library. SVG parsing through `usvg` and raster
+//! image decoding through `image` both require `std`.
 //!
 //! ```rust
 //! use imaging::{Painter, record::Scene};
@@ -53,11 +52,6 @@
 //! assert!(!scene.commands().is_empty());
 //! # Ok::<(), svg_imaging::Error>(())
 //! ```
-
-#![no_std]
-extern crate alloc;
-#[cfg(any(test, feature = "std"))]
-extern crate std;
 
 mod diagnostics;
 mod document;

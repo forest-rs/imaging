@@ -82,7 +82,6 @@ impl SvgDocument {
 
 #[cfg(test)]
 mod tests {
-    use alloc::{borrow::ToOwned, boxed::Box, vec, vec::Vec};
     use std::sync::Arc;
 
     use imaging::Brush;
