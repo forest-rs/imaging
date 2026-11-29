@@ -987,6 +987,14 @@ impl TextureRenderer for SkiaRenderer {
     type TextureTarget = wgpu::Texture;
     type Texture = wgpu::Texture;
 
+    fn create(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Result<Self, TextureRendererError> {
+        Self::new(adapter, device, queue).map_err(map_texture_renderer_error)
+    }
+
     fn supported_texture_formats(&self) -> Vec<wgpu::TextureFormat> {
         self.state.backend.supported_texture_formats()
     }

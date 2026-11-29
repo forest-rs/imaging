@@ -34,6 +34,7 @@ kompari = { git = "https://github.com/linebender/kompari.git", rev = "4b851413e1
 default = []
 vello_cpu = ["dep:imaging_vello_cpu"]
 skia = ["dep:imaging_skia"]
+skia_gpu = ["skia", "imaging_skia/gpu", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]
 tiny_skia = ["dep:imaging_tiny_skia"]
 vello_hybrid = ["dep:imaging_vello_hybrid", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]
 vello = ["dep:imaging_vello", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]

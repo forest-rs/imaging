@@ -7,15 +7,18 @@
 use imaging_vello::VelloRenderer;
 #[cfg(feature = "vello_hybrid")]
 use imaging_vello_hybrid::VelloHybridRenderer;
-use imaging_wgpu::{HeadlessDevice, request_headless_device};
+use imaging_wgpu::{TextureRenderer, request_headless_device};
 
-fn device() -> Option<HeadlessDevice> {
+/// Create a texture renderer when GPU tests are enabled and a device is available.
+pub fn renderer<R: TextureRenderer>() -> Option<R> {
     let policy = std::env::var("IMAGING_CI_GPU_SUPPORT");
     if policy.as_deref() == Ok("no") {
         return None;
     }
     match pollster::block_on(request_headless_device()) {
-        Ok(gpu) => Some(gpu),
+        Ok(gpu) => {
+            Some(R::create(gpu.adapter, gpu.device, gpu.queue).expect("initialize renderer"))
+        }
         Err(err) if policy.as_deref() == Ok("yes") => panic!("required GPU unavailable: {err}"),
         Err(err) => {
             eprintln!("Skipping GPU test: {err}");
@@ -27,13 +30,11 @@ fn device() -> Option<HeadlessDevice> {
 /// Create a Vello renderer when GPU tests are enabled and a device is available.
 #[cfg(feature = "vello")]
 pub fn vello() -> Option<VelloRenderer> {
-    let gpu = device()?;
-    Some(VelloRenderer::new(gpu.device, gpu.queue).expect("initialize Vello renderer"))
+    renderer()
 }
 
 /// Create a Vello Hybrid renderer when GPU tests are enabled and a device is available.
 #[cfg(feature = "vello_hybrid")]
 pub fn vello_hybrid() -> Option<VelloHybridRenderer> {
-    let gpu = device()?;
-    Some(VelloHybridRenderer::new(gpu.device, gpu.queue))
+    renderer()
 }

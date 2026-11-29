@@ -207,6 +207,18 @@ pub trait TextureRenderer: ImageRenderer {
     /// Owned texture type returned by [`Self::render_source_texture`].
     type Texture;
 
+    /// Create a renderer using an existing wgpu adapter, device, and queue.
+    ///
+    /// Supply the adapter that created the device and the queue returned with that device.
+    /// Clone the handles before calling if the application also needs to retain them.
+    fn create(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Result<Self, TextureRendererError>
+    where
+        Self: Sized;
+
     /// Return the `wgpu` texture formats this renderer can draw into directly.
     ///
     /// Callers can use this to preflight swapchain or offscreen target formats before
