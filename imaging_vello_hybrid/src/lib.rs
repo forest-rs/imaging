@@ -826,22 +826,9 @@ mod tests {
         }
     }
 
-    fn try_init_device_and_queue() -> Result<(wgpu::Device, wgpu::Queue), ()> {
-        block_on(async {
-            let instance = wgpu::Instance::default();
-            let adapter = instance
-                .request_adapter(&wgpu::RequestAdapterOptions::default())
-                .await
-                .map_err(|_| ())?;
-            adapter
-                .request_device(&wgpu::DeviceDescriptor {
-                    label: Some("imaging_vello_hybrid test device"),
-                    required_features: wgpu::Features::empty(),
-                    ..Default::default()
-                })
-                .await
-                .map_err(|_| ())
-        })
+    fn try_init_device_and_queue()
+    -> Result<(wgpu::Device, wgpu::Queue), imaging_wgpu::HeadlessInitError> {
+        block_on(imaging_wgpu::request_headless_device()).map(|gpu| (gpu.device, gpu.queue))
     }
 
     fn image_test_renderer() -> Option<VelloHybridRenderer> {

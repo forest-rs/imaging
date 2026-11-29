@@ -6,19 +6,8 @@ pub(super) fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
     if policy.as_deref() == Ok("no") {
         return None;
     }
-    let result = pollster::block_on(async {
-        let instance = wgpu::Instance::default();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions::default())
-            .await
-            .map_err(|err| err.to_string())?;
-        adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .map_err(|err| err.to_string())
-    });
-    match result {
-        Ok(handles) => Some(handles),
+    match pollster::block_on(imaging_wgpu::request_headless_device()) {
+        Ok(gpu) => Some((gpu.device, gpu.queue)),
         Err(err) if policy.as_deref() == Ok("yes") => panic!("required GPU unavailable: {err}"),
         Err(err) => {
             eprintln!("Skipping GPU test: {err}");

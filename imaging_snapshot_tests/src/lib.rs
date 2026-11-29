@@ -27,6 +27,8 @@ use imaging_vello_hybrid as _;
 use imaging_vello as _;
 
 #[cfg(any(feature = "vello", feature = "vello_hybrid"))]
+use imaging_wgpu as _;
+#[cfg(any(feature = "vello", feature = "vello_hybrid"))]
 use wgpu as _;
 
 pub mod cases;
