@@ -209,7 +209,7 @@ pub use wgpu;
 /// Errors that can occur when rendering via Skia.
 #[derive(Debug)]
 pub enum Error {
-    /// The scene is invalid (unbalanced stacks).
+    /// The source failed shared paint validation.
     InvalidScene(ValidateError),
     /// No supported Ganesh backend was available for the active platform or `wgpu` backend.
     #[cfg(feature = "gpu")]
@@ -750,7 +750,10 @@ impl ImageRenderer for SkiaCpuRenderer {
             self.caches.font_cache(),
         );
         sink.set_tolerance(self.tolerance);
-        source.paint_into(&mut sink);
+        source
+            .paint_after_validation(&mut sink)
+            .map_err(Error::InvalidScene)
+            .map_err(map_image_renderer_error)?;
         sink.finish().map_err(map_image_renderer_error)?;
         self.read_into_target(target)
             .map_err(map_image_renderer_error)
@@ -770,7 +773,9 @@ fn encode_source_to_picture<S: RenderSource + ?Sized>(
     let bounds = kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
     let mut sink = SkPictureRecorderSink::new_with_caches(bounds, Some(image_cache), font_cache);
     sink.set_tolerance(tolerance);
-    source.paint_into(&mut sink);
+    source
+        .paint_after_validation(&mut sink)
+        .map_err(Error::InvalidScene)?;
     sink.finish_picture()
 }
 
@@ -882,7 +887,9 @@ impl SkiaGpuRendererState {
             self.caches.font_cache(),
         );
         sink.set_tolerance(self.tolerance);
-        source.paint_into(&mut sink);
+        source
+            .paint_after_validation(&mut sink)
+            .map_err(Error::InvalidScene)?;
         sink.finish()?;
         self.backend
             .flush_surface(&mut surface, sk::gpu::SyncCpu::No)

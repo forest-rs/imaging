@@ -223,7 +223,7 @@ mod wgpu_support;
 
 use image_registry::{HybridImageRegistry, ImageTexture};
 use imaging::RgbaImage;
-use imaging::record::{Scene, ValidateError, replay};
+use imaging::record::{Scene, ValidateError};
 use imaging::render::{
     GpuReadbackError, ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError,
     ImageTargetError, RenderContentError, RenderSource, RenderUnsupportedError,
@@ -254,7 +254,7 @@ pub enum Error {
     WrongRenderer,
     /// An external image has no binding on this renderer.
     UnboundImage(imaging::ExternalImage),
-    /// The scene is invalid (unbalanced stacks).
+    /// The source failed shared paint validation.
     InvalidScene(ValidateError),
     /// The requested dimensions differ from the render target texture's dimensions.
     InvalidTargetDimensions,
@@ -459,21 +459,11 @@ impl VelloHybridRenderer {
     /// Lower a semantic [`imaging::record::Scene`] into a native [`VelloHybridScene`].
     pub fn encode_scene(
         &mut self,
-        scene: &Scene,
+        mut scene: &Scene,
         width: u16,
         height: u16,
     ) -> Result<VelloHybridScene, Error> {
-        scene.validate().map_err(Error::InvalidScene)?;
-        let mut native = VelloHybridScene::new_with_level(width, height, self.state.level);
-        native.reset();
-        let tolerance = self.state.tolerance;
-        {
-            let mut sink = VelloHybridSceneSink::with_renderer(&mut native, self);
-            sink.set_tolerance(tolerance);
-            replay(scene, &mut sink);
-            sink.finish()?;
-        }
-        Ok(native)
+        self.encode_source(&mut scene, u32::from(width), u32::from(height))
     }
 
     fn encode_source<S: RenderSource + ?Sized>(
@@ -490,7 +480,9 @@ impl VelloHybridRenderer {
         {
             let mut sink = VelloHybridSceneSink::with_renderer(&mut native, self);
             sink.set_tolerance(tolerance);
-            source.paint_into(&mut sink);
+            source
+                .paint_after_validation(&mut sink)
+                .map_err(Error::InvalidScene)?;
             sink.finish()?;
         }
         Ok(native)

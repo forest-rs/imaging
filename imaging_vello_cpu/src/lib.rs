@@ -94,7 +94,7 @@ use vello_cpu::{Glyph as VelloGlyph, Pixmap, PixmapMut, RenderContext, RenderSet
 /// Errors that can occur when rendering via Vello CPU.
 #[derive(Debug)]
 pub enum Error {
-    /// The scene is invalid (unbalanced stacks).
+    /// The source failed shared paint validation.
     InvalidScene(ValidateError),
     /// This renderer cannot sample externally bound images.
     UnsupportedExternalImage,
@@ -525,7 +525,10 @@ impl ImageRenderer for VelloCpuRenderer {
             .map_err(map_image_renderer_error)?;
         self.resize(width, height);
         self.reset();
-        source.paint_into(self);
+        source
+            .paint_after_validation(self)
+            .map_err(Error::InvalidScene)
+            .map_err(map_image_renderer_error)?;
         self.finish_into_target(target)
             .map_err(map_image_renderer_error)
     }

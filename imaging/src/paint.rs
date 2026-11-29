@@ -956,6 +956,64 @@ pub trait PaintSink {
     fn blurred_rounded_rect(&mut self, draw: BlurredRoundedRect);
 }
 
+/// Forward every command to the referenced sink.
+///
+/// This lets wrappers such as [`crate::validation::ValidatingSink`] wrap a borrowed backend sink.
+impl<S> PaintSink for &mut S
+where
+    S: PaintSink + ?Sized,
+{
+    #[inline]
+    fn push_context(&mut self, context: ContextRef<'_>) {
+        (**self).push_context(context);
+    }
+
+    #[inline]
+    fn pop_context(&mut self) {
+        (**self).pop_context();
+    }
+
+    #[inline]
+    fn push_clip(&mut self, clip: ClipRef<'_>) {
+        (**self).push_clip(clip);
+    }
+
+    #[inline]
+    fn pop_clip(&mut self) {
+        (**self).pop_clip();
+    }
+
+    #[inline]
+    fn push_group(&mut self, group: GroupRef<'_>) {
+        (**self).push_group(group);
+    }
+
+    #[inline]
+    fn pop_group(&mut self) {
+        (**self).pop_group();
+    }
+
+    #[inline]
+    fn fill(&mut self, draw: FillRef<'_>) {
+        (**self).fill(draw);
+    }
+
+    #[inline]
+    fn stroke(&mut self, draw: StrokeRef<'_>) {
+        (**self).stroke(draw);
+    }
+
+    #[inline]
+    fn glyph_run(&mut self, draw: GlyphRunRef<'_>, glyphs: &mut dyn Iterator<Item = Glyph>) {
+        (**self).glyph_run(draw, glyphs);
+    }
+
+    #[inline]
+    fn blurred_rounded_rect(&mut self, draw: BlurredRoundedRect) {
+        (**self).blurred_rounded_rect(draw);
+    }
+}
+
 /// A sink that discards every command.
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct NullSink;

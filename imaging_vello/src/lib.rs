@@ -152,7 +152,7 @@ pub use scene::VelloScene;
 mod wgpu_support;
 
 use imaging::RgbaImage;
-use imaging::record::{Scene, ValidateError, replay};
+use imaging::record::{Scene, ValidateError};
 use imaging::render::{
     GpuReadbackError, ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError,
     ImageTargetError, RenderContentError, RenderSource, RenderUnsupportedError,
@@ -174,7 +174,7 @@ pub use scene_sink::VelloSceneSink;
 /// Errors that can occur when rendering via Vello.
 #[derive(Debug)]
 pub enum Error {
-    /// The scene is invalid (unbalanced stacks).
+    /// The source failed shared paint validation.
     InvalidScene(ValidateError),
     /// An external image has no binding on this renderer.
     UnboundImage(imaging::ExternalImage),
@@ -256,22 +256,6 @@ impl VelloRendererState {
         })
     }
 
-    /// Lower a semantic [`imaging::record::Scene`] into an encoded [`VelloScene`].
-    fn encode_scene(&self, scene: &Scene, width: u32, height: u32) -> Result<VelloScene, Error> {
-        scene.validate().map_err(Error::InvalidScene)?;
-        let mut native = VelloScene::new();
-        let bounds = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
-        let mut sink = VelloSceneSink::with_bindings(
-            &mut native,
-            bounds,
-            &self.external_images,
-            &self.identity,
-        );
-        replay(scene, &mut sink);
-        sink.finish()?;
-        Ok(native)
-    }
-
     fn encode_source<S: RenderSource + ?Sized>(
         &self,
         source: &mut S,
@@ -287,7 +271,9 @@ impl VelloRendererState {
             &self.external_images,
             &self.identity,
         );
-        source.paint_into(&mut sink);
+        source
+            .paint_after_validation(&mut sink)
+            .map_err(Error::InvalidScene)?;
         sink.finish()?;
         Ok(native)
     }
@@ -353,11 +339,11 @@ impl VelloRenderer {
     /// Lower a semantic [`imaging::record::Scene`] into an encoded [`VelloScene`].
     pub fn encode_scene(
         &self,
-        scene: &Scene,
+        mut scene: &Scene,
         width: u32,
         height: u32,
     ) -> Result<VelloScene, Error> {
-        self.state.encode_scene(scene, width, height)
+        self.state.encode_source(&mut scene, width, height)
     }
 
     fn encode_source<S: RenderSource + ?Sized>(
