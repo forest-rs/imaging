@@ -2058,12 +2058,6 @@ mod tests {
         Blob, Brush, Color, Fill, FontData, ImageAlphaType, ImageData, ImageFormat, Style,
     };
     use std::sync::{Arc, OnceLock};
-    #[cfg(feature = "gpu")]
-    use std::{
-        future::Future,
-        pin::pin,
-        task::{Context, Poll, Waker},
-    };
 
     const TEST_FONT_BYTES: &[u8] = include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -2616,19 +2610,6 @@ mod tests {
     }
 
     #[cfg(feature = "gpu")]
-    fn block_on<F: Future>(future: F) -> F::Output {
-        let waker = Waker::noop();
-        let mut cx = Context::from_waker(waker);
-        let mut future = pin!(future);
-        loop {
-            match future.as_mut().poll(&mut cx) {
-                Poll::Ready(value) => return value,
-                Poll::Pending => std::thread::yield_now(),
-            }
-        }
-    }
-
-    #[cfg(feature = "gpu")]
     pub(super) fn try_init_gpu_renderer() -> Option<SkiaRenderer> {
         try_init_gpu_renderer_with_device().map(|(renderer, _)| renderer)
     }
@@ -2636,7 +2617,7 @@ mod tests {
     #[cfg(feature = "gpu")]
     fn try_init_gpu_renderer_with_device() -> Option<(SkiaRenderer, wgpu::Device)> {
         let result = (|| -> Result<_, Box<dyn core::error::Error>> {
-            let gpu = block_on(imaging_wgpu::request_headless_device())?;
+            let gpu = pollster::block_on(imaging_wgpu::request_headless_device())?;
             let renderer = SkiaRenderer::new(gpu.adapter, gpu.device.clone(), gpu.queue)?;
             Ok((renderer, gpu.device))
         })();

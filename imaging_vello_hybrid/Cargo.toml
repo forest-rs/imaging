@@ -27,7 +27,7 @@ wgpu = { features = [
 workspace = true
 
 [dev-dependencies]
-pollster = "0.4.0"
+pollster.workspace = true
 wgpu = { default-features = true, workspace = true }
 
 [package.metadata.docs.rs]
