@@ -586,15 +586,14 @@ fn skia_alpha_masks() {
 }
 
 #[cfg(any(feature = "vello", feature = "vello_hybrid"))]
-mod gpu;
+use imaging_snapshot_tests::gpu;
 
 #[test]
 #[cfg(feature = "vello")]
 fn vello_alpha_masks() {
-    let Some((device, queue)) = gpu::device() else {
+    let Some(mut renderer) = gpu::vello() else {
         return;
     };
-    let mut renderer = imaging_vello::VelloRenderer::new(device, queue).unwrap();
     check_alpha_mask_contract(&mut renderer);
     check_filter_graph_rejection(&mut renderer);
 }
@@ -602,10 +601,9 @@ fn vello_alpha_masks() {
 #[test]
 #[cfg(feature = "vello_hybrid")]
 fn hybrid_alpha_masks() {
-    let Some((device, queue)) = gpu::device() else {
+    let Some(mut renderer) = gpu::vello_hybrid() else {
         return;
     };
-    let mut renderer = imaging_vello_hybrid::VelloHybridRenderer::new(device, queue);
     check_alpha_mask_contract(&mut renderer);
     check_filter_contract(&mut renderer);
     check_filter_graph_rejection(&mut renderer);

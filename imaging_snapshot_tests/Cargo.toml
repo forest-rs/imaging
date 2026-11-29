@@ -19,6 +19,7 @@ imaging_vello_hybrid = { optional = true, workspace = true }
 imaging_wgpu = { optional = true, workspace = true }
 kurbo = { default-features = true, workspace = true }
 peniko = { default-features = true, workspace = true }
+pollster = { optional = true, workspace = true }
 skrifa = "0.49.0"
 svg_imaging = { workspace = true }
 wgpu = { default-features = true, optional = true, workspace = true }
@@ -28,12 +29,11 @@ workspace = true
 
 [dev-dependencies]
 kompari = { git = "https://github.com/linebender/kompari.git", rev = "4b851413e1b17307064aa48c50e59d7e29656543" }
-pollster.workspace = true
 
 [features]
 default = []
 vello_cpu = ["dep:imaging_vello_cpu"]
 skia = ["dep:imaging_skia"]
 tiny_skia = ["dep:imaging_tiny_skia"]
-vello_hybrid = ["dep:imaging_vello_hybrid", "dep:imaging_wgpu", "dep:wgpu"]
-vello = ["dep:imaging_vello", "dep:imaging_wgpu", "dep:wgpu"]
+vello_hybrid = ["dep:imaging_vello_hybrid", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]
+vello = ["dep:imaging_vello", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]

@@ -9,13 +9,13 @@ use std::sync::Arc;
 
 use imaging::Painter;
 use imaging_snapshot_tests::cases::{DEFAULT_HEIGHT, DEFAULT_WIDTH, build_scene};
-use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, VelloHybridSceneSink};
+use imaging_vello_hybrid::{VelloHybridScene, VelloHybridSceneSink};
 use kurbo::Rect;
 use peniko::{Blob, Brush, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
 mod common;
 
-mod gpu;
+use imaging_snapshot_tests::gpu;
 
 #[test]
 fn snapshots() {
@@ -24,10 +24,9 @@ fn snapshots() {
     let w = f64::from(width);
     let h = f64::from(height);
 
-    let Some((device, queue)) = gpu::device() else {
+    let Some(mut renderer) = gpu::vello_hybrid() else {
         return;
     };
-    let mut renderer = VelloHybridRenderer::new(device, queue);
 
     let mut errors = Vec::new();
     common::run_cases_with(
@@ -49,10 +48,9 @@ fn snapshots() {
 
 #[test]
 fn native_scene_sink_supports_image_brushes_with_renderer() {
-    let Some((device, queue)) = gpu::device() else {
+    let Some(mut renderer) = gpu::vello_hybrid() else {
         return;
     };
-    let mut renderer = VelloHybridRenderer::new(device, queue);
 
     let mut scene = VelloHybridScene::new(32, 32);
     scene.reset();

@@ -676,6 +676,7 @@ mod tests {
         Painter,
         render::{ImageBufferTarget, ImageTargetError},
     };
+    use imaging_wgpu::HeadlessInitError;
     use kurbo::Rect;
     use peniko::Color;
     use pollster::block_on;
@@ -701,8 +702,7 @@ mod tests {
         }
     }
 
-    fn try_init_device_and_queue()
-    -> Result<(wgpu::Device, wgpu::Queue), imaging_wgpu::HeadlessInitError> {
+    fn try_init_device_and_queue() -> Result<(wgpu::Device, wgpu::Queue), HeadlessInitError> {
         block_on(imaging_wgpu::request_headless_device()).map(|gpu| (gpu.device, gpu.queue))
     }
 
