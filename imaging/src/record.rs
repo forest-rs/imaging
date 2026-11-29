@@ -8,6 +8,11 @@
 
 use alloc::{boxed::Box, string::String, vec::Vec};
 
+use crate::validation::ValidationError;
+
+/// The shared error returned when validating a recording or command stream.
+pub use crate::validation::ValidationError as ValidateError;
+
 use crate::Brush;
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke, Vec2};
 use peniko::{Fill, FontData, Style};
@@ -15,7 +20,7 @@ use peniko::{Fill, FontData, Style};
 use crate::{
     BlurredRoundedRect, ClipRef, Composite, ContextKindRef, ContextRef, ContextValueRef, FillRef,
     GlyphRunRef, GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
-    filter::{FilterEffects, FilterEffectsRef, FilterGraphError, FilterPrimitiveKind},
+    filter::{FilterEffects, FilterPrimitiveKind},
 };
 
 /// A geometry payload stored in a recording.
@@ -582,6 +587,10 @@ impl Scene {
         &self.masks[id.0 as usize]
     }
 
+    pub(crate) fn masks(&self) -> &[Mask] {
+        &self.masks
+    }
+
     /// Resolve a group payload by ID.
     #[inline]
     pub fn group(&self, id: GroupId) -> &Group {
@@ -723,110 +732,14 @@ impl Scene {
         FileId(idx)
     }
 
-    pub(crate) fn context_notes_for_stack(&self, stack: &[ContextId]) -> Vec<ContextNote> {
-        stack
-            .iter()
-            .map(|id| {
-                let context = self.context(*id);
-                ContextNote {
-                    label: context.as_ref(self).format(),
-                    source: context
-                        .source
-                        .as_ref()
-                        .map(|source| ResolvedSourceLocation {
-                            file: self.file(source.file).into(),
-                            line: source.line,
-                            column: source.column,
-                        }),
-                }
-            })
-            .collect()
-    }
-
-    /// Validate well-nested stacks, filter parameters and transforms, and retained scenes.
-    pub fn validate(&self) -> Result<(), ValidateError> {
-        let mut context_depth = 0_u32;
-        let mut context_stack = Vec::new();
-        let mut clip_depth = 0_u32;
-        let mut group_depth = 0_u32;
-
-        for mask in &self.masks {
-            mask.scene
-                .validate()
-                .map_err(|err| ValidateError::InvalidMask(Box::new(err)))?;
-        }
-
-        for cmd in &self.commands {
-            match cmd {
-                Command::PushContext(id) => {
-                    context_depth += 1;
-                    context_stack.push(*id);
-                }
-                Command::PopContext => {
-                    context_depth = context_depth.checked_sub(1).ok_or_else(|| {
-                        ValidateError::UnbalancedPopContext {
-                            contexts: self.context_notes_for_stack(&context_stack),
-                        }
-                    })?;
-                    context_stack.pop();
-                }
-                Command::PushClip(_) => clip_depth += 1,
-                Command::PopClip => {
-                    clip_depth = clip_depth.checked_sub(1).ok_or_else(|| {
-                        ValidateError::UnbalancedPopClip {
-                            contexts: self.context_notes_for_stack(&context_stack),
-                        }
-                    })?;
-                }
-                Command::PushGroup(id) => {
-                    let group = self.group(*id);
-                    if !group.filter_transform.is_finite()
-                        || matches!(group.filters.as_ref(), FilterEffectsRef::Chain(filters)
-                        if filters.iter().any(|filter| {
-                            !crate::validation::filter_is_valid(filter, group.filter_transform)
-                        }))
-                    {
-                        return Err(ValidateError::InvalidFilter {
-                            contexts: self.context_notes_for_stack(&context_stack),
-                        });
-                    }
-                    if let FilterEffectsRef::Graph(graph) = group.filters.as_ref() {
-                        graph
-                            .validate_transformed(group.filter_transform)
-                            .map_err(|error| ValidateError::InvalidFilterGraph {
-                                error,
-                                contexts: self.context_notes_for_stack(&context_stack),
-                            })?;
-                    }
-                    group_depth += 1;
-                }
-                Command::PopGroup => {
-                    group_depth = group_depth.checked_sub(1).ok_or_else(|| {
-                        ValidateError::UnbalancedPopGroup {
-                            contexts: self.context_notes_for_stack(&context_stack),
-                        }
-                    })?;
-                }
-                Command::Draw(_) => {}
-            }
-        }
-
-        if context_depth != 0 {
-            return Err(ValidateError::UnclosedContexts {
-                contexts: self.context_notes_for_stack(&context_stack),
-            });
-        }
-        if clip_depth != 0 {
-            return Err(ValidateError::UnclosedClips {
-                contexts: self.context_notes_for_stack(&context_stack),
-            });
-        }
-        if group_depth != 0 {
-            return Err(ValidateError::UnclosedGroups {
-                contexts: self.context_notes_for_stack(&context_stack),
-            });
-        }
-        Ok(())
+    /// Validate this scene against the shared `imaging` validity rules.
+    ///
+    /// Checks commands with [`crate::validation::ValidatingSink`]. Masks and filter image
+    /// scenes report errors in the context where they are used. Unused mask definitions are also checked.
+    ///
+    /// Context, clip, and group stacks are independent: interleaving them is valid.
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        crate::validation::validate_scene(self)
     }
 
     /// Append another retained scene with an extra transform applied to its commands.
@@ -911,116 +824,18 @@ where
     crate::paint::replay_transformed(scene, sink, transform);
 }
 
-/// Errors returned by [`Scene::validate`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ValidateError {
-    /// A `PopClip` occurred without a matching prior `PushClip`.
-    UnbalancedPopClip {
-        /// Enclosing context stack active at the point of failure.
-        contexts: Vec<ContextNote>,
-    },
-    /// A `PopGroup` occurred without a matching prior `PushGroup`.
-    UnbalancedPopGroup {
-        /// Enclosing context stack active at the point of failure.
-        contexts: Vec<ContextNote>,
-    },
-    /// A `PopContext` occurred without a matching prior `PushContext`.
-    UnbalancedPopContext {
-        /// Enclosing context stack active at the point of failure.
-        contexts: Vec<ContextNote>,
-    },
-    /// The command stream ended with open clips.
-    UnclosedClips {
-        /// Enclosing context stack still open at the end of validation.
-        contexts: Vec<ContextNote>,
-    },
-    /// The command stream ended with open groups.
-    UnclosedGroups {
-        /// Enclosing context stack still open at the end of validation.
-        contexts: Vec<ContextNote>,
-    },
-    /// The command stream ended with open contexts.
-    UnclosedContexts {
-        /// Enclosing context stack still open at the end of validation.
-        contexts: Vec<ContextNote>,
-    },
-    /// A filter's parameters or transform were invalid.
-    InvalidFilter {
-        /// Enclosing context stack active at the point of failure.
-        contexts: Vec<ContextNote>,
-    },
-    /// A filter graph was invalid.
-    InvalidFilterGraph {
-        /// Error in the graph.
-        error: FilterGraphError,
-        /// Enclosing context stack active at the point of failure.
-        contexts: Vec<ContextNote>,
-    },
-    /// A retained mask definition was invalid.
-    InvalidMask(Box<Self>),
-}
-
-impl core::fmt::Display for ValidateError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::UnbalancedPopClip { .. } => {
-                f.write_str("scene validation failed: pop_clip without matching push_clip")
-            }
-            Self::UnbalancedPopGroup { .. } => {
-                f.write_str("scene validation failed: pop_group without matching push_group")
-            }
-            Self::UnbalancedPopContext { .. } => {
-                f.write_str("scene validation failed: pop_context without matching push_context")
-            }
-            Self::UnclosedClips { .. } => {
-                f.write_str("scene validation failed: scene ended with unclosed clips")
-            }
-            Self::UnclosedGroups { .. } => {
-                f.write_str("scene validation failed: scene ended with unclosed groups")
-            }
-            Self::UnclosedContexts { .. } => {
-                f.write_str("scene validation failed: scene ended with unclosed contexts")
-            }
-            Self::InvalidFilter { .. } => {
-                f.write_str("scene validation failed: invalid filter parameters or transform")
-            }
-            Self::InvalidFilterGraph { error, .. } => {
-                write!(f, "scene filter graph validation failed ({error})")
-            }
-            Self::InvalidMask(_) => {
-                f.write_str("scene validation failed: retained mask definition is invalid")
-            }
-        }
-    }
-}
-
-impl core::error::Error for ValidateError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::InvalidMask(error) => Some(error.as_ref()),
-            Self::InvalidFilterGraph { error, .. } => Some(error),
-            Self::InvalidFilter { .. }
-            | Self::UnbalancedPopClip { .. }
-            | Self::UnbalancedPopGroup { .. }
-            | Self::UnbalancedPopContext { .. }
-            | Self::UnclosedClips { .. }
-            | Self::UnclosedGroups { .. }
-            | Self::UnclosedContexts { .. } => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::MaskRef;
+    use crate::validation::ValidationErrorKind;
     use alloc::sync::Arc;
     use alloc::vec;
 
     #[test]
     fn filter_graph_replay_preserves_local_coordinates_and_external_resources() {
         use crate::filter::{
-            FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive,
+            FilterColorSpace, FilterEffectsRef, FilterGraph, FilterId, FilterInput, FilterPrimitive,
         };
         use crate::{ExternalImage, ImageBrush, Painter};
 
@@ -1106,9 +921,7 @@ mod tests {
         s.pop_clip();
         assert_eq!(
             s.validate(),
-            Err(ValidateError::UnbalancedPopClip {
-                contexts: Vec::new()
-            })
+            Err(ValidationError::new(ValidationErrorKind::UnbalancedPopClip))
         );
     }
 
@@ -1255,15 +1068,113 @@ mod tests {
         invalid_mask.pop_clip();
 
         let mut scene = Scene::new();
-        scene.define_mask(Mask::new(MaskMode::Alpha, invalid_mask));
+        let mask = scene.define_mask(Mask::new(MaskMode::Alpha, invalid_mask));
+        scene.push_group(Group {
+            mask: Some(AppliedMask::new(mask)),
+            ..Group::default()
+        });
+        scene.pop_group();
 
         assert_eq!(
             scene.validate(),
-            Err(ValidateError::InvalidMask(Box::new(
-                ValidateError::UnbalancedPopClip {
-                    contexts: Vec::new()
-                }
+            Err(ValidationError::new(ValidationErrorKind::InvalidMask(
+                Box::new(ValidationError::new(ValidationErrorKind::UnbalancedPopClip))
             )))
+        );
+    }
+
+    #[test]
+    fn validate_reports_a_missing_mask_in_context() {
+        let mut scene = Scene::new();
+        let mask = scene.define_mask(Mask::new(MaskMode::Alpha, Scene::new()));
+        scene.clear();
+        scene.push_context("panel", None);
+        scene.push_group(Group {
+            mask: Some(AppliedMask::new(mask)),
+            ..Group::default()
+        });
+        scene.pop_group();
+        scene.pop_context();
+
+        let err = scene.validate().unwrap_err();
+        assert_eq!(err.kind, ValidationErrorKind::UndefinedMask(mask));
+        assert_eq!(
+            err.contexts.as_slice(),
+            &[ContextNote {
+                label: "panel".into(),
+                source: None
+            }]
+        );
+    }
+
+    #[test]
+    fn validate_checks_each_application_of_a_shared_mask() {
+        let mut scene = Scene::new();
+        let mask = scene.define_mask(Mask::new(MaskMode::Alpha, Scene::new()));
+        for transform in [Affine::IDENTITY, Affine::scale(f64::NAN)] {
+            scene.push_group(Group {
+                mask: Some(AppliedMask { mask, transform }),
+                ..Group::default()
+            });
+            scene.pop_group();
+        }
+        assert_eq!(
+            scene.validate().unwrap_err().kind,
+            ValidationErrorKind::NonFinite {
+                what: "Group::mask::transform"
+            }
+        );
+    }
+
+    #[test]
+    fn validate_checks_unapplied_mask_definitions() {
+        let mut invalid_mask = Scene::new();
+        invalid_mask.pop_clip();
+
+        let mut scene = Scene::new();
+        scene.define_mask(Mask::new(MaskMode::Alpha, invalid_mask));
+
+        assert_eq!(
+            scene.validate().unwrap_err().kind,
+            ValidationErrorKind::InvalidMask(Box::new(ValidationError::new(
+                ValidationErrorKind::UnbalancedPopClip
+            )))
+        );
+    }
+
+    #[test]
+    fn validate_checks_draw_payloads() {
+        let mut scene = Scene::new();
+        scene.draw(Draw::Fill {
+            transform: Affine::translate((f64::NAN, 0.0)),
+            fill_rule: Fill::NonZero,
+            brush: Brush::Solid(peniko::Color::WHITE),
+            brush_transform: None,
+            shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
+            composite: Composite::default(),
+        });
+        assert_eq!(
+            scene.validate(),
+            Err(ValidationError::new(ValidationErrorKind::NonFinite {
+                what: "Draw::Fill::transform"
+            }))
+        );
+
+        let mut scene = Scene::new();
+        scene.draw(Draw::Fill {
+            transform: Affine::IDENTITY,
+            fill_rule: Fill::NonZero,
+            brush: Brush::Solid(peniko::Color::WHITE),
+            brush_transform: None,
+            shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
+            composite: Composite {
+                alpha: 2.0,
+                ..Composite::default()
+            },
+        });
+        assert_eq!(
+            scene.validate(),
+            Err(ValidationError::new(ValidationErrorKind::InvalidAlpha))
         );
     }
 
@@ -1302,7 +1213,8 @@ mod tests {
 
         assert_eq!(
             scene.validate(),
-            Err(ValidateError::UnbalancedPopClip {
+            Err(ValidationError {
+                kind: ValidationErrorKind::UnbalancedPopClip,
                 contexts: vec![
                     ContextNote {
                         label: "window".into(),

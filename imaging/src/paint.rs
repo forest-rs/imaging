@@ -16,8 +16,8 @@ use crate::{
     BlurredRoundedRect, Composite, Filter, MaskMode, NormalizedCoord,
     filter::{FilterEffectsRef, FilterGraph},
     record::{
-        AppliedMask, Clip, ClipId, Command, Draw, DrawId, Geometry, Glyph, GlyphRun, Group,
-        GroupId, Mask, MaskId, Scene,
+        AppliedMask, Clip, Command, Draw, DrawId, Geometry, Glyph, GlyphRun, Group, Mask, MaskId,
+        Scene,
     },
 };
 
@@ -956,6 +956,28 @@ pub trait PaintSink {
     fn blurred_rounded_rect(&mut self, draw: BlurredRoundedRect);
 }
 
+/// A sink that discards every command.
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct NullSink;
+
+impl PaintSink for NullSink {
+    fn push_clip(&mut self, _clip: ClipRef<'_>) {}
+
+    fn pop_clip(&mut self) {}
+
+    fn push_group(&mut self, _group: GroupRef<'_>) {}
+
+    fn pop_group(&mut self) {}
+
+    fn fill(&mut self, _draw: FillRef<'_>) {}
+
+    fn stroke(&mut self, _draw: StrokeRef<'_>) {}
+
+    fn glyph_run(&mut self, _draw: GlyphRunRef<'_>, _glyphs: &mut dyn Iterator<Item = Glyph>) {}
+
+    fn blurred_rounded_rect(&mut self, _draw: BlurredRoundedRect) {}
+}
+
 impl Geometry {
     /// Borrow this geometry as a [`GeometryRef`].
     #[must_use]
@@ -997,18 +1019,34 @@ impl Clip {
 
 impl Group {
     /// Borrow this group as a [`GroupRef`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the group references a mask ID absent from `scene`.
     #[must_use]
     pub fn as_ref_with<'a>(&'a self, scene: &'a Scene) -> GroupRef<'a> {
-        GroupRef {
+        self.try_as_ref_with(scene)
+            .expect("group mask is not defined in this scene")
+    }
+
+    pub(crate) fn try_as_ref_with<'a>(&'a self, scene: &'a Scene) -> Result<GroupRef<'a>, MaskId> {
+        let mask = match &self.mask {
+            Some(applied) => {
+                let mask = scene
+                    .masks()
+                    .get(applied.mask.0 as usize)
+                    .ok_or(applied.mask)?;
+                Some(applied.as_ref(mask))
+            }
+            None => None,
+        };
+        Ok(GroupRef {
             clip: self.clip.as_ref().map(Clip::as_ref),
-            mask: self
-                .mask
-                .as_ref()
-                .map(|mask| mask.as_ref(scene.mask(mask.mask))),
+            mask,
             filters: self.filters.as_ref(),
             filter_transform: self.filter_transform,
             composite: self.composite,
-        }
+        })
     }
 }
 
@@ -1148,20 +1186,6 @@ where
     }
 }
 
-fn replay_clip<S>(scene: &Scene, id: ClipId, sink: &mut S)
-where
-    S: PaintSink + ?Sized,
-{
-    sink.push_clip(scene.clip(id).as_ref());
-}
-
-fn replay_group<S>(scene: &Scene, id: GroupId, sink: &mut S)
-where
-    S: PaintSink + ?Sized,
-{
-    sink.push_group(scene.group(id).as_ref_with(scene));
-}
-
 fn replay_draw<S>(scene: &Scene, id: DrawId, sink: &mut S)
 where
     S: PaintSink + ?Sized,
@@ -1200,15 +1224,19 @@ where
         transform,
     };
     for cmd in scene.commands() {
-        match *cmd {
-            Command::PushContext(id) => sink.push_context(scene.context(id).as_ref(scene)),
-            Command::PopContext => sink.pop_context(),
-            Command::PushClip(id) => replay_clip(scene, id, &mut sink),
-            Command::PopClip => sink.pop_clip(),
-            Command::PushGroup(id) => replay_group(scene, id, &mut sink),
-            Command::PopGroup => sink.pop_group(),
-            Command::Draw(id) => replay_draw(scene, id, &mut sink),
-        }
+        replay_command(scene, cmd, &mut sink);
+    }
+}
+
+pub(crate) fn replay_command<S: PaintSink + ?Sized>(scene: &Scene, cmd: &Command, sink: &mut S) {
+    match *cmd {
+        Command::PushContext(id) => sink.push_context(scene.context(id).as_ref(scene)),
+        Command::PopContext => sink.pop_context(),
+        Command::PushClip(id) => sink.push_clip(scene.clip(id).as_ref()),
+        Command::PopClip => sink.pop_clip(),
+        Command::PushGroup(id) => sink.push_group(scene.group(id).as_ref_with(scene)),
+        Command::PopGroup => sink.pop_group(),
+        Command::Draw(id) => replay_draw(scene, id, sink),
     }
 }
 

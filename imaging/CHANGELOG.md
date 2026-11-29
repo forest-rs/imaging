@@ -20,6 +20,12 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 ### Changed
 
+- `Scene::validate` and `ValidatingSink::finish` now return the same `validation::ValidationError`.
+  Match on `error.kind` using `ValidationErrorKind` and read the active context from `error.contexts`.
+  The existing `record::ValidateError` name also refers to this type.
+  Retained scenes now check draw payloads and applied masks with the streaming rules.
+  An undefined group mask ID returns `UndefinedMask`.
+
 - For struct literals and direct assignment, wrap `GroupRef::filters` in
   `FilterEffectsRef::Chain` and `record::Group::filters` in `FilterEffects::Chain`.
   `GroupRef::with_filters` accepts a simple filter slice.

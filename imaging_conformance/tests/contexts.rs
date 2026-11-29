@@ -8,7 +8,8 @@
 
 use imaging::{
     Painter, SourceLocationRef,
-    record::{ContextNote, ResolvedSourceLocation, Scene, ValidateError},
+    record::{ContextNote, ResolvedSourceLocation, Scene},
+    validation::{ValidationError, ValidationErrorKind},
 };
 use imaging_conformance::assert_validate_ok;
 
@@ -22,7 +23,8 @@ fn unclosed_context_reports_label_and_source() {
 
     assert_eq!(
         scene.validate(),
-        Err(ValidateError::UnclosedContexts {
+        Err(ValidationError {
+            kind: ValidationErrorKind::UnclosedContexts { depth: 1 },
             contexts: vec![ContextNote {
                 label: "toolbar/button".into(),
                 source: Some(ResolvedSourceLocation {
