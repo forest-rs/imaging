@@ -522,17 +522,15 @@ fn should_retain_glyph_entry(
     cache_color: CacheColor,
     #[cfg(feature = "std")] now: Instant,
 ) -> bool {
-    if entry.cache_color == cache_color {
-        return true;
-    }
-
+    let same_color = entry.cache_color == cache_color;
     #[cfg(feature = "std")]
     {
-        now.duration_since(entry.last_touched) < GLYPH_CACHE_MIN_TTL
+        same_color || now.duration_since(entry.last_touched) < GLYPH_CACHE_MIN_TTL
     }
-
     #[cfg(not(feature = "std"))]
-    false
+    {
+        same_color
+    }
 }
 
 #[derive(Hash, PartialEq, Eq)]
