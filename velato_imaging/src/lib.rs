@@ -28,6 +28,8 @@
 use imaging::{ClipRef, Composite, FillRef, GeometryRef, GroupRef, PaintSink, StrokeRef, record};
 use kurbo::{Affine, BezPath};
 
+use std::collections::HashMap;
+
 pub use velato;
 
 const DEFAULT_PATH_TOLERANCE: f64 = 0.1;
@@ -64,6 +66,7 @@ impl core::error::Error for Error {}
 pub struct ImagingSink<'a, S: PaintSink + ?Sized = dyn PaintSink + 'a> {
     sink: &'a mut S,
     tolerance: f64,
+    images: Option<&'a HashMap<String, peniko::ImageData>>,
     layer_stack: Vec<LayerKind>,
     error: Option<Error>,
 }
@@ -78,6 +81,7 @@ where
         Self {
             sink,
             tolerance: DEFAULT_PATH_TOLERANCE,
+            images: None,
             layer_stack: Vec::new(),
             error: None,
         }
@@ -87,6 +91,16 @@ where
     #[must_use]
     pub fn with_tolerance(mut self, tolerance: f64) -> Self {
         self.tolerance = tolerance;
+        self
+    }
+
+    /// Supply decoded raster images keyed by Lottie asset ID.
+    ///
+    /// Pass the configured sink to [`velato::Renderer::append`]. Image layers with no
+    /// matching entry are skipped. Images are centered and scaled to fit their authored size.
+    #[must_use]
+    pub fn with_images(mut self, images: &'a HashMap<String, peniko::ImageData>) -> Self {
+        self.images = Some(images);
         self
     }
 
@@ -168,6 +182,37 @@ where
         }
     }
 
+    fn draw_image(&mut self, asset: &velato::model::ImageAsset, mut transform: Affine, alpha: f64) {
+        if self.error.is_some() {
+            return;
+        }
+        let Some(image) = self.images.and_then(|images| images.get(&asset.id)) else {
+            return;
+        };
+        if let (Some(width), Some(height)) = (asset.width, asset.height)
+            && width > 0.0
+            && height > 0.0
+            && image.width > 0
+            && image.height > 0
+        {
+            let (w, h) = (f64::from(image.width), f64::from(image.height));
+            let scale = (width / w).min(height / h);
+            let offset = ((width - w * scale) * 0.5, (height - h * scale) * 0.5);
+            transform *= Affine::translate(offset) * Affine::scale(scale);
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Peniko stores opacity as f32"
+        )]
+        let opacity = if alpha.is_finite() {
+            alpha.clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let brush = peniko::ImageBrushRef::from(image).with_alpha(opacity);
+        imaging::Painter::new(self.sink).draw_image(brush, transform);
+    }
+
     fn draw(
         &mut self,
         stroke: Option<&velato::model::fixed::Stroke>,
@@ -191,6 +236,7 @@ where
 }
 
 /// Convenience methods for rendering Velato compositions into imaging sinks.
+/// For raster image layers, use [`ImagingSink::with_images`] with [`velato::Renderer::append`].
 pub trait RendererExt {
     /// Render and append a composition into an imaging sink.
     fn append_to_imaging<S>(
@@ -306,6 +352,50 @@ mod tests {
         );
         assert!(group.clip.is_some());
         assert!(matches!(scene.commands()[1], Command::PopGroup));
+    }
+
+    #[test]
+    fn imaging_sink_fits_resolved_images_in_the_authored_box() {
+        use velato::RenderSink;
+
+        let image = peniko::ImageData {
+            data: peniko::Blob::new(std::sync::Arc::new([255_u8; 8])),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 2,
+            height: 1,
+        };
+        let images = HashMap::from([(String::from("logo"), image.clone())]);
+        let mut asset = velato::model::ImageAsset {
+            id: String::from("missing"),
+            width: Some(4.0),
+            height: Some(4.0),
+            directory: None,
+            file_name: String::from("logo.png"),
+            embedded: false,
+        };
+        let transform = Affine::scale(3.0);
+        let mut scene = Scene::new();
+        let mut sink = ImagingSink::new(&mut scene).with_images(&images);
+        sink.draw_image(&asset, transform, 0.5);
+        asset.id = String::from("logo");
+        sink.draw_image(&asset, transform, 0.5);
+        sink.finish().unwrap();
+
+        let [Command::Draw(id)] = scene.commands() else {
+            panic!("expected one resolved image");
+        };
+        assert_eq!(
+            scene.draw_op(*id),
+            &record::Draw::Fill {
+                transform: transform * Affine::translate((0.0, 1.0)) * Affine::scale(2.0),
+                shape: record::Geometry::Rect(Rect::new(0.0, 0.0, 2.0, 1.0)),
+                fill_rule: peniko::Fill::NonZero,
+                brush: Brush::Image(peniko::ImageBrush::new(image).with_alpha(0.5)).into(),
+                brush_transform: None,
+                composite: Composite::default(),
+            }
+        );
     }
 
     #[test]
