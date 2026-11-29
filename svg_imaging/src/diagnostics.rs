@@ -3,8 +3,6 @@
 
 //! Unsupported-feature reporting for SVG rendering.
 
-use alloc::{string::String, vec::Vec};
-
 /// Kind of SVG feature that `svg_imaging` could not represent faithfully.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UnsupportedFeatureKind {

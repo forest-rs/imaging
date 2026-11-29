@@ -3,8 +3,6 @@
 
 //! Lower normalized SVG filter definitions into shared imaging graphs.
 
-use alloc::{boxed::Box, vec::Vec};
-
 use hashbrown::HashMap;
 use imaging::{
     Painter,

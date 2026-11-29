@@ -5,7 +5,6 @@
 
 mod filter;
 
-use alloc::{vec, vec::Vec};
 use hashbrown::HashMap;
 
 use imaging::{Filter, MaskMode};

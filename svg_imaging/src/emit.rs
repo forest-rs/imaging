@@ -3,8 +3,6 @@
 
 //! Emit a lowered SVG render plan through `imaging`.
 
-use alloc::{vec, vec::Vec};
-
 use imaging::{ClipRef, GroupRef, PaintSink, Painter, record};
 
 use crate::plan::{

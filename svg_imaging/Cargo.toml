@@ -13,18 +13,13 @@ categories = ["graphics", "rendering"]
 [dependencies]
 hashbrown.workspace = true
 image = { default-features = false, features = ["gif", "jpeg", "png", "webp"], workspace = true }
-imaging = { workspace = true }
+imaging = { features = ["std"], workspace = true }
 kurbo = { default-features = true, workspace = true }
 peniko = { default-features = true, workspace = true }
 usvg.workspace = true
 
 [lints]
 workspace = true
-
-[features]
-default = ["std"]
-std = ["imaging/std"]
-libm = ["imaging/libm"]
 
 [package.metadata.docs.rs]
 all-features = true
