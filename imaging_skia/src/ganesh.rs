@@ -137,13 +137,14 @@ impl GaneshBackend {
         }
     }
 
-    pub(crate) fn flush_surface(&mut self, surface: &mut sk::Surface) {
+    pub(crate) fn flush_surface(
+        &mut self,
+        surface: &mut sk::Surface,
+        sync_cpu: sk::gpu::SyncCpu,
+    ) -> Result<(), Error> {
         self.direct_context()
-            .flush_and_submit_surface(surface, sk::gpu::SyncCpu::No);
-    }
-
-    pub(crate) fn flush_surface_for_readback(&mut self, surface: &mut sk::Surface) {
-        self.direct_context()
-            .flush_and_submit_surface(surface, sk::gpu::SyncCpu::Yes);
+            .flush_and_submit_surface(surface, sync_cpu)
+            .map(|_| ())
+            .map_err(Error::FlushGpuSurface)
     }
 }

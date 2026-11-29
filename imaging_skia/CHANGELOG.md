@@ -13,6 +13,12 @@ The latest published `imaging_skia` release is [0.0.1](#001-2026-05-21), which w
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `skia-safe` to 0.158.0. GPU rendering now reports Ganesh flush and submission failures
+  before returning a texture or reading back pixels. Callers that exhaustively match
+  `imaging_skia::Error` with the `gpu` feature enabled should handle `FlushGpuSurface`.
+
 ## [0.0.1][] (2026-05-21)
 
 This release has an [MSRV][] of 1.92.
