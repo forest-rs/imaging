@@ -6,11 +6,10 @@
 #![cfg(feature = "vello")]
 
 use imaging_snapshot_tests::cases::{DEFAULT_HEIGHT, DEFAULT_WIDTH, build_scene};
-use imaging_vello::VelloRenderer;
 
 mod common;
 
-mod gpu;
+use imaging_snapshot_tests::gpu;
 
 #[test]
 fn snapshots() {
@@ -19,10 +18,9 @@ fn snapshots() {
     let w = f64::from(width);
     let h = f64::from(height);
 
-    let Some((device, queue)) = gpu::device() else {
+    let Some(mut renderer) = gpu::vello() else {
         return;
     };
-    let mut renderer = VelloRenderer::new(device, queue).expect("initialize Vello renderer");
 
     let mut errors = Vec::new();
     common::run_cases_with(

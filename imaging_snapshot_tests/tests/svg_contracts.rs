@@ -396,9 +396,8 @@ macro_rules! backend_tests {
             use super::*;
 
             fn check(contract: fn(&mut dyn ImageRenderer)) {
-                let renderer: Option<Box<dyn ImageRenderer>> = $renderer;
-                if let Some(mut renderer) = renderer {
-                    contract(renderer.as_mut());
+                if let Some(mut renderer) = $renderer {
+                    contract(&mut renderer);
                 }
             }
 
@@ -455,35 +454,19 @@ macro_rules! backend_tests {
 }
 
 #[cfg(feature = "tiny_skia")]
-backend_tests!(
-    tiny_skia,
-    Some(Box::new(imaging_tiny_skia::TinySkiaRenderer::new()))
-);
+backend_tests!(tiny_skia, Some(imaging_tiny_skia::TinySkiaRenderer::new()));
 #[cfg(feature = "vello_cpu")]
 backend_tests!(
     vello_cpu,
-    Some(Box::new(imaging_vello_cpu::VelloCpuRenderer::new(32, 16)))
+    Some(imaging_vello_cpu::VelloCpuRenderer::new(32, 16))
 );
 #[cfg(feature = "skia")]
-backend_tests!(skia, Some(Box::new(imaging_skia::SkiaCpuRenderer::new())));
+backend_tests!(skia, Some(imaging_skia::SkiaCpuRenderer::new()));
 
 #[cfg(any(feature = "vello", feature = "vello_hybrid"))]
-mod gpu;
+use imaging_snapshot_tests::gpu;
 
 #[cfg(feature = "vello")]
-backend_tests!(
-    vello,
-    gpu::device().map(|(device, queue)| {
-        Box::new(imaging_vello::VelloRenderer::new(device, queue).unwrap())
-            as Box<dyn ImageRenderer>
-    })
-);
+backend_tests!(vello, gpu::vello());
 #[cfg(feature = "vello_hybrid")]
-backend_tests!(
-    vello_hybrid,
-    gpu::device().map(|(device, queue)| {
-        Box::new(imaging_vello_hybrid::VelloHybridRenderer::new(
-            device, queue,
-        )) as Box<dyn ImageRenderer>
-    })
-);
+backend_tests!(vello_hybrid, gpu::vello_hybrid());

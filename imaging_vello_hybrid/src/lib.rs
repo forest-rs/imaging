@@ -799,6 +799,7 @@ impl imaging_wgpu::TextureImageRenderer for VelloHybridRenderer {
 mod tests {
     use super::*;
     use imaging::{Painter, record::Scene, render::ImageTargetError};
+    use imaging_wgpu::HeadlessInitError;
     use kurbo::Rect;
     use peniko::{Blob, Brush, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
     use pollster::block_on;
@@ -826,12 +827,11 @@ mod tests {
         }
     }
 
-    fn try_init_device_and_queue()
-    -> Result<(wgpu::Device, wgpu::Queue), imaging_wgpu::HeadlessInitError> {
+    fn try_init_device_and_queue() -> Result<(wgpu::Device, wgpu::Queue), HeadlessInitError> {
         block_on(imaging_wgpu::request_headless_device()).map(|gpu| (gpu.device, gpu.queue))
     }
 
-    fn image_test_renderer() -> Option<VelloHybridRenderer> {
+    fn test_renderer() -> Option<VelloHybridRenderer> {
         if std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() == Ok("no") {
             return None;
         }
@@ -1039,7 +1039,7 @@ mod tests {
 
     #[test]
     fn retained_images_survive_cache_clear() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         let old = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
@@ -1051,7 +1051,7 @@ mod tests {
 
     #[test]
     fn inline_image_reuses_the_upload_and_keeps_sampling_metadata() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         let source = ImageData {
@@ -1080,7 +1080,7 @@ mod tests {
 
     #[test]
     fn retained_images_survive_cache_eviction() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         renderer.state.image_registry = HybridImageRegistry::new(0);
@@ -1092,7 +1092,7 @@ mod tests {
 
     #[test]
     fn reset_releases_retained_image_allocations() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         let mut scene = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
@@ -1107,7 +1107,7 @@ mod tests {
 
     #[test]
     fn unused_images_are_still_evicted() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         renderer.state.image_registry = HybridImageRegistry::new(0);
@@ -1120,7 +1120,7 @@ mod tests {
 
     #[test]
     fn retained_images_reject_a_different_renderer() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         let scene = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
@@ -1135,7 +1135,7 @@ mod tests {
 
     #[test]
     fn unfinished_image_recording_is_discarded() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         let scene = solid_scene(Color::from_rgb8(255, 0, 0), 8.0, 8.0);
@@ -1159,10 +1159,9 @@ mod tests {
 
     #[test]
     fn render_renders_encoded_scene() {
-        let Ok((device, queue)) = try_init_device_and_queue() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device, queue);
 
         let mut scene = Scene::new();
         {
@@ -1183,7 +1182,7 @@ mod tests {
 
     #[test]
     fn one_axis_gaussian_blur_renders_in_device_space() {
-        let Some(mut renderer) = image_test_renderer() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
         for (filter_transform, blurred, sharp) in [
@@ -1214,10 +1213,9 @@ mod tests {
 
     #[test]
     fn render_source_renders_scene() {
-        let Ok((device, queue)) = try_init_device_and_queue() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device, queue);
 
         let mut scene = Scene::new();
         {
@@ -1238,10 +1236,9 @@ mod tests {
 
     #[test]
     fn standalone_sink_glyphs_render_without_renderer_resources() {
-        let Ok((device, queue)) = try_init_device_and_queue() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device, queue);
         let font = peniko::FontData::new(
             Blob::new(Arc::new(include_bytes!(
                 "../../test_assets/fonts/NotoSans-Regular.ttf"
@@ -1285,10 +1282,9 @@ mod tests {
 
     #[test]
     fn destructive_draws_only_affect_their_geometry() {
-        let Ok((device, queue)) = try_init_device_and_queue() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device, queue);
         let mut scene = solid_scene(Color::from_rgb8(255, 0, 0), 32.0, 32.0);
         {
             let mut painter = Painter::new(&mut scene);
@@ -1522,10 +1518,9 @@ mod tests {
 
     #[test]
     fn app_owned_wgpu_renders() {
-        let Ok((device, queue)) = try_init_device_and_queue() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device, queue);
 
         let mut scene = Scene::new();
         {
@@ -1546,10 +1541,9 @@ mod tests {
 
     #[test]
     fn native_scene_with_image_brush_survives_resize() {
-        let Ok((device, queue)) = try_init_device_and_queue() else {
+        let Some(mut renderer) = test_renderer() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device, queue);
 
         let image = ImageData {
             data: Blob::new(Arc::new([

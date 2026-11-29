@@ -135,15 +135,14 @@ fn skia_raster_images() {
 }
 
 #[cfg(any(feature = "vello", feature = "vello_hybrid"))]
-mod gpu;
+use imaging_snapshot_tests::gpu;
 
 #[test]
 #[cfg(feature = "vello")]
 fn vello_raster_images() {
-    let Some((device, queue)) = gpu::device() else {
+    let Some(mut renderer) = gpu::vello() else {
         return;
     };
-    let mut renderer = imaging_vello::VelloRenderer::new(device, queue).unwrap();
     check_raster_contract(|scene| {
         let encoded = renderer.encode_scene(scene, 2, 2).unwrap();
         renderer.render(&encoded, 2, 2).unwrap()
@@ -153,10 +152,9 @@ fn vello_raster_images() {
 #[test]
 #[cfg(feature = "vello_hybrid")]
 fn hybrid_raster_images() {
-    let Some((device, queue)) = gpu::device() else {
+    let Some(mut renderer) = gpu::vello_hybrid() else {
         return;
     };
-    let mut renderer = imaging_vello_hybrid::VelloHybridRenderer::new(device, queue);
     check_raster_contract(|scene| {
         let encoded = renderer.encode_scene(scene, 2, 2).unwrap();
         renderer.render(&encoded, 2, 2).unwrap()
