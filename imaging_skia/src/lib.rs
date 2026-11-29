@@ -220,6 +220,9 @@ pub enum Error {
     /// A caller-owned GPU texture could not be wrapped as a Skia surface.
     #[cfg(feature = "gpu")]
     CreateGpuSurface,
+    /// Ganesh failed to flush or submit the surface. Discard the rendered contents.
+    #[cfg(feature = "gpu")]
+    FlushGpuSurface(sk::gpu::FlushError),
     /// The target texture format cannot be represented through Skia Ganesh.
     #[cfg(feature = "gpu")]
     UnsupportedGpuTextureFormat,
@@ -248,7 +251,16 @@ impl core::fmt::Display for Error {
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            #[cfg(feature = "gpu")]
+            Self::FlushGpuSurface(err) => Some(err),
+            Self::InvalidScene(err) => Some(err),
+            _ => None,
+        }
+    }
+}
 
 /// Share Skia font and typeface caches across renderer instances.
 ///
@@ -851,8 +863,8 @@ impl SkiaGpuRendererState {
         let mut surface = self.backend.wrap_texture(texture)?;
         surface.canvas().clear(sk::Color::TRANSPARENT);
         surface.canvas().draw_picture(picture, None, None);
-        self.backend.flush_surface(&mut surface);
-        Ok(())
+        self.backend
+            .flush_surface(&mut surface, sk::gpu::SyncCpu::No)
     }
 
     fn render_source_into_texture(
@@ -872,8 +884,8 @@ impl SkiaGpuRendererState {
         sink.set_tolerance(self.tolerance);
         source.paint_into(&mut sink);
         sink.finish()?;
-        self.backend.flush_surface(&mut surface);
-        Ok(())
+        self.backend
+            .flush_surface(&mut surface, sk::gpu::SyncCpu::No)
     }
 
     fn render_picture_to_texture_for_readback(
@@ -885,8 +897,8 @@ impl SkiaGpuRendererState {
         let mut surface = self.backend.wrap_texture(texture)?;
         surface.canvas().clear(sk::Color::TRANSPARENT);
         surface.canvas().draw_picture(picture, None, None);
-        self.backend.flush_surface_for_readback(&mut surface);
-        Ok(())
+        self.backend
+            .flush_surface(&mut surface, sk::gpu::SyncCpu::Yes)
     }
 }
 
@@ -1140,7 +1152,10 @@ impl ImageRenderer for SkiaRenderer {
             .map_err(map_image_renderer_error)?;
         surface.canvas().clear(sk::Color::TRANSPARENT);
         surface.canvas().draw_picture(&picture, None, None);
-        self.state.backend.flush_surface_for_readback(&mut surface);
+        self.state
+            .backend
+            .flush_surface(&mut surface, sk::gpu::SyncCpu::Yes)
+            .map_err(map_image_renderer_error)?;
         drop(surface);
         read_texture_into_target(
             &self.state.device,
@@ -2815,6 +2830,24 @@ mod tests {
         assert_eq!(image.width, 16);
         assert_eq!(image.height, 16);
         assert_solid_rgba_image(&image, [0x11, 0x22, 0x33, 0xff]);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn abandoned_context_reports_flush_failure() {
+        let Some((mut renderer, device)) = try_init_gpu_renderer_with_device() else {
+            return;
+        };
+        let texture = gpu_render_target_texture(&device, 8, 8);
+        let backend = &mut renderer.state.backend;
+        let mut surface = backend.wrap_texture(&texture).unwrap();
+        backend.direct_context().release_resources_and_abandon();
+        for sync_cpu in [sk::gpu::SyncCpu::No, sk::gpu::SyncCpu::Yes] {
+            assert!(matches!(
+                backend.flush_surface(&mut surface, sync_cpu),
+                Err(Error::FlushGpuSurface(_))
+            ));
+        }
     }
 
     #[cfg(feature = "gpu")]
