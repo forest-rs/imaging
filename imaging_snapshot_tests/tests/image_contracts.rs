@@ -134,29 +134,28 @@ fn skia_raster_images() {
     check_external_rejection(&mut renderer);
 }
 
-#[cfg(any(feature = "vello", feature = "vello_hybrid"))]
-use imaging_snapshot_tests::gpu;
+#[cfg(any(feature = "skia_gpu", feature = "vello", feature = "vello_hybrid"))]
+fn check_gpu_raster_images<R: imaging_wgpu::TextureRenderer>() {
+    let Some(mut renderer) = imaging_snapshot_tests::gpu::renderer::<R>() else {
+        return;
+    };
+    check_raster_contract(|mut scene| renderer.render_source(&mut scene, 2, 2).unwrap());
+}
+
+#[test]
+#[cfg(feature = "skia_gpu")]
+fn skia_gpu_raster_images() {
+    check_gpu_raster_images::<imaging_skia::SkiaRenderer>();
+}
 
 #[test]
 #[cfg(feature = "vello")]
 fn vello_raster_images() {
-    let Some(mut renderer) = gpu::vello() else {
-        return;
-    };
-    check_raster_contract(|scene| {
-        let encoded = renderer.encode_scene(scene, 2, 2).unwrap();
-        renderer.render(&encoded, 2, 2).unwrap()
-    });
+    check_gpu_raster_images::<imaging_vello::VelloRenderer>();
 }
 
 #[test]
 #[cfg(feature = "vello_hybrid")]
 fn hybrid_raster_images() {
-    let Some(mut renderer) = gpu::vello_hybrid() else {
-        return;
-    };
-    check_raster_contract(|scene| {
-        let encoded = renderer.encode_scene(scene, 2, 2).unwrap();
-        renderer.render(&encoded, 2, 2).unwrap()
-    });
+    check_gpu_raster_images::<imaging_vello_hybrid::VelloHybridRenderer>();
 }

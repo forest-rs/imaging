@@ -17,6 +17,12 @@ The latest published `imaging_wgpu` release is [0.0.2](#002-2026-05-30), which w
 
 - Added `request_headless_device` to request an adapter, device, and queue for offscreen rendering.
 
+### Changed
+
+- `TextureRenderer` implementations must now implement `create(adapter, device, queue)`.
+  Delegate to the backend constructor and map initialization failures to `TextureRendererError`.
+  Existing callers can continue to use the concrete constructors.
+
 ## [0.0.2][] (2026-05-30)
 
 This release has an [MSRV][] of 1.92.

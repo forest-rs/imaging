@@ -402,6 +402,14 @@ impl TextureRenderer for VelloRenderer {
     type TextureTarget = TextureViewTarget;
     type Texture = wgpu::Texture;
 
+    fn create(
+        _adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Result<Self, TextureRendererError> {
+        Self::new(device, queue).map_err(map_texture_renderer_error)
+    }
+
     fn supported_texture_formats(&self) -> Vec<wgpu::TextureFormat> {
         supported_texture_formats()
     }
