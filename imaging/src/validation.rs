@@ -1,22 +1,19 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Defensive validation helpers for `imaging`.
+//! Validate streaming paint commands and retained scenes.
 //!
-//! This module provides [`ValidatingSink`], a wrapper around a [`PaintSink`] that checks streamed
-//! commands for common validity issues before forwarding them to the wrapped sink.
+//! [`ValidatingSink`] checks paint commands before forwarding them to a backend.
+//! [`crate::record::Scene::validate`] checks recorded commands with the same rules.
+//! Both report a [`ValidationError`] with the context stack active at the first failure.
 //!
-//! The intended integration point is the paint pass boundary around a backend sink:
-//! - construct the backend sink
-//! - wrap it in [`ValidatingSink`]
-//! - paint through [`crate::Painter`]
-//! - call [`ValidatingSink::finish`] to get the final validation result
-//! - unwrap the backend sink and finish it normally
+//! Clip, group, and context stacks are balanced independently. A renderer can impose additional
+//! constraints on the features it supports.
 //!
 //! ```rust
 //! use imaging::{
 //!     record,
-//!     validation::{ValidatingSink, ValidationError},
+//!     validation::{ValidatingSink, ValidationErrorKind},
 //!     Composite, Painter,
 //! };
 //! use kurbo::Rect;
@@ -35,12 +32,12 @@
 //!         .draw();
 //! }
 //!
-//! assert_eq!(sink.first_error(), Some(&ValidationError::InvalidAlpha));
-//! assert_eq!(sink.finish(), Err(ValidationError::InvalidAlpha));
+//! let error = sink.finish().unwrap_err();
+//! assert_eq!(error.kind, ValidationErrorKind::InvalidAlpha);
 //!
 //! let (scene, first_error) = sink.into_inner();
 //! assert!(scene.commands().is_empty());
-//! assert_eq!(first_error, Some(ValidationError::InvalidAlpha));
+//! assert_eq!(first_error, Some(error));
 //! ```
 //!
 //! ```rust
@@ -70,12 +67,15 @@
 //! assert_eq!(scene.commands().len(), 1);
 //! ```
 
+use alloc::{boxed::Box, vec::Vec};
+
 use crate::BrushRef;
 use crate::{
-    AppliedMaskRef, BlurredRoundedRect, ClipRef, Composite, FillRef, Filter, GlyphRunRef, GroupRef,
-    PaintSink, StrokeRef,
-    filter::{FilterEffectsRef, FilterGraph, FilterGraphError, FilterPrimitiveKind},
-    record::{self, Geometry, Glyph},
+    AppliedMaskRef, BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, Filter,
+    GeometryRef, GlyphRunRef, GroupRef, PaintSink, StrokeRef,
+    filter::{FilterEffectsRef, FilterGraph, FilterGraphError},
+    paint::NullSink,
+    record::{self, ContextNote, Glyph},
 };
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke, Vec2};
 
@@ -83,25 +83,51 @@ use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke, Vec2};
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ValidationDecision {
     /// Continue forwarding commands to the wrapped sink.
+    ///
+    /// Invalid draws and pushes are still forwarded; stack underflows are never forwarded.
     Continue,
     /// Abort: stop forwarding commands and record the first validation error.
     Abort,
 }
 
-/// A validation error reported by [`ValidatingSink`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum ValidationError {
+/// A validation failure, with the context stack active where it occurred.
+///
+/// Returned by [`crate::record::Scene::validate`] and [`ValidatingSink::finish`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidationError {
+    /// What was invalid.
+    pub kind: ValidationErrorKind,
+    /// Enclosing context stack at the point of failure, outermost first.
+    ///
+    /// For unclosed-stack errors this is the context stack still open at the end of the stream.
+    pub contexts: Vec<ContextNote>,
+}
+
+impl ValidationError {
+    /// Create an error with an empty context stack.
+    #[must_use]
+    pub const fn new(kind: ValidationErrorKind) -> Self {
+        Self {
+            kind,
+            contexts: Vec::new(),
+        }
+    }
+}
+
+/// The rule a [`ValidationError`] reports as violated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValidationErrorKind {
     /// A value that must be finite was NaN or infinite.
     NonFinite {
         /// Short label describing what was invalid.
         what: &'static str,
     },
-    /// A rectangle had invalid bounds.
+    /// A rectangle had inverted bounds.
     InvalidRect {
         /// Short label describing what was invalid.
         what: &'static str,
     },
-    /// A rounded rectangle had invalid radii.
+    /// A rounded rectangle had negative radii.
     InvalidRoundedRect {
         /// Short label describing what was invalid.
         what: &'static str,
@@ -110,9 +136,12 @@ pub enum ValidationError {
     InvalidAlpha,
     /// A stroke style had invalid parameters.
     InvalidStroke,
-    /// A filter had invalid parameters.
+    /// A filter's parameters were invalid under its filter transform.
     InvalidFilter,
-    /// A filter graph was invalid.
+    /// A filter graph was invalid under its filter transform.
+    ///
+    /// This includes an invalid scene retained by a [`crate::filter::FilterPrimitiveKind::Image`]
+    /// primitive, reported as [`FilterGraphError::InvalidImage`].
     InvalidFilterGraph(FilterGraphError),
     /// A brush payload had invalid parameters.
     InvalidBrush {
@@ -129,15 +158,23 @@ pub enum ValidationError {
         /// Short label describing what was invalid.
         what: &'static str,
     },
-    /// A mask had invalid parameters.
-    InvalidMask {
-        /// Short label describing what was invalid.
-        what: &'static str,
-    },
-    /// A stack pop occurred without a corresponding push.
-    StackUnderflow {
-        /// Which stack underflowed.
-        what: &'static str,
+    /// A group referenced a mask ID absent from this scene.
+    UndefinedMask(record::MaskId),
+    /// The scene of a group mask failed validation.
+    ///
+    /// The nested error carries the context stack inside the mask scene; the outer error carries
+    /// the context stack where the masked group was pushed.
+    InvalidMask(Box<ValidationError>),
+    /// A context pop occurred without a matching push.
+    UnbalancedPopContext,
+    /// A clip pop occurred without a matching push.
+    UnbalancedPopClip,
+    /// A group pop occurred without a matching push.
+    UnbalancedPopGroup,
+    /// The command stream ended with open contexts.
+    UnclosedContexts {
+        /// Remaining context depth.
+        depth: u32,
     },
     /// The command stream ended with open clips.
     UnclosedClips {
@@ -151,7 +188,65 @@ pub enum ValidationError {
     },
 }
 
-// Shared filter validity rules for retained preflight and streaming validation.
+impl core::fmt::Display for ValidationErrorKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NonFinite { what } => write!(f, "non-finite value in {what}"),
+            Self::InvalidRect { what } => write!(f, "inverted rectangle in {what}"),
+            Self::InvalidRoundedRect { what } => write!(f, "negative corner radius in {what}"),
+            Self::InvalidAlpha => f.write_str("composite alpha is not finite or outside 0..=1"),
+            Self::InvalidStroke => f.write_str("invalid stroke parameters"),
+            Self::InvalidFilter => f.write_str("invalid filter parameters or transform"),
+            Self::InvalidFilterGraph(error) => write!(f, "invalid filter graph: {error}"),
+            Self::InvalidBrush { what } => write!(f, "invalid brush: {what}"),
+            Self::InvalidGlyphRun { what } => write!(f, "invalid glyph run: {what}"),
+            Self::InvalidBlurredRoundedRect { what } => {
+                write!(f, "invalid blurred rounded rect: {what}")
+            }
+            Self::UndefinedMask(id) => write!(f, "undefined group mask {id:?}"),
+            Self::InvalidMask(_) => f.write_str("group mask scene is invalid"),
+            Self::UnbalancedPopContext => f.write_str("pop_context without matching push_context"),
+            Self::UnbalancedPopClip => f.write_str("pop_clip without matching push_clip"),
+            Self::UnbalancedPopGroup => f.write_str("pop_group without matching push_group"),
+            Self::UnclosedContexts { depth } => {
+                write!(f, "stream ended with {depth} unclosed context(s)")
+            }
+            Self::UnclosedClips { depth } => {
+                write!(f, "stream ended with {depth} unclosed clip(s)")
+            }
+            Self::UnclosedGroups { depth } => {
+                write!(f, "stream ended with {depth} unclosed group(s)")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for ValidationError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "validation failed: {}", self.kind)?;
+        for (index, note) in self.contexts.iter().enumerate() {
+            f.write_str(if index == 0 { " in " } else { " > " })?;
+            f.write_str(&note.label)?;
+            if let Some(source) = &note.source {
+                write!(f, " ({}:{}:{})", source.file, source.line, source.column)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl core::error::Error for ValidationError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match &self.kind {
+            ValidationErrorKind::InvalidMask(error) => Some(error.as_ref()),
+            ValidationErrorKind::InvalidFilterGraph(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+// Filter validity rule. Kept as a free function because it is the one rule that needs the
+// combination of filter parameters and the group's filter transform.
 pub(crate) fn filter_is_valid(filter: &Filter, transform: Affine) -> bool {
     let [a, b, c, d, ..] = transform.as_coeffs();
     let offset_is_valid = |dx: f64, dy: f64| {
@@ -185,26 +280,67 @@ pub(crate) fn filter_is_valid(filter: &Filter, transform: Affine) -> bool {
     }
 }
 
+/// Check the command stream and each retained mask definition once.
+pub(crate) fn validate_scene(scene: &record::Scene) -> Result<(), ValidationError> {
+    let mut sink = ValidatingSink::new(NullSink);
+    let mut checked_masks = alloc::vec![false; scene.masks().len()];
+    for command in scene.commands() {
+        if let record::Command::PushGroup(id) = command {
+            let group = scene.group(*id);
+            match group.try_as_ref_with(scene) {
+                Ok(borrowed) => {
+                    // Mask transforms belong to the application and are checked at every use.
+                    let already_checked = group.mask.as_ref().is_some_and(|applied| {
+                        core::mem::replace(&mut checked_masks[applied.mask.0 as usize], true)
+                    });
+                    sink.push_group_with_mask_state(borrowed, already_checked);
+                }
+                Err(id) => sink.note_error(ValidationErrorKind::UndefinedMask(id)),
+            }
+        } else {
+            crate::paint::replay_command(scene, command, &mut sink);
+        }
+        if sink.first_error().is_some() {
+            return sink.finish();
+        }
+    }
+    sink.finish()?;
+    for (mask, checked) in scene.masks().iter().zip(checked_masks) {
+        if !checked {
+            mask.scene.validate().map_err(|err| {
+                ValidationError::new(ValidationErrorKind::InvalidMask(Box::new(err)))
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// Default violation hook for [`ValidatingSink`].
 #[inline]
 pub fn default_validation_hook(_: &ValidationError) -> ValidationDecision {
     ValidationDecision::Abort
 }
 
-/// A wrapper around a [`PaintSink`] that validates inputs before forwarding them.
+/// A [`PaintSink`] wrapper that validates commands before forwarding them.
 ///
-/// This is intended as a defensive layer around a streaming backend sink. The usual flow is:
-/// create the backend sink, wrap it in `ValidatingSink`, paint through [`crate::Painter`], call
-/// [`Self::finish`] to get the final validation result for the whole stream, then unwrap the
-/// backend sink with [`Self::into_inner`] and finish or consume it normally.
+/// This type defines what valid `imaging` content is; see the [module docs](self) for the rules.
+/// The usual flow is: create the backend sink, wrap it in `ValidatingSink`, paint through
+/// [`crate::Painter`], call [`Self::finish`] to get the final validation result for the whole
+/// stream, then unwrap the backend sink with [`Self::into_inner`] and finish or consume it
+/// normally.
+///
+/// With the default hook, the first violation stops forwarding, so the wrapped sink only ever
+/// receives a valid prefix of the stream (which may still have open contexts, clips, or groups).
 #[derive(Debug)]
 pub struct ValidatingSink<S, H = fn(&ValidationError) -> ValidationDecision> {
     inner: S,
     hook: H,
     first_error: Option<ValidationError>,
     aborted: bool,
+    contexts: Vec<ContextNote>,
     clip_depth: u32,
     group_depth: u32,
+    glyphs: Vec<Glyph>,
 }
 
 impl<S> ValidatingSink<S> {
@@ -227,8 +363,10 @@ where
             hook,
             first_error: None,
             aborted: false,
+            contexts: Vec::new(),
             clip_depth: 0,
             group_depth: 0,
+            glyphs: Vec::new(),
         }
     }
 
@@ -258,20 +396,22 @@ where
 
     /// Return the final validation result for the stream.
     ///
-    /// This checks end-of-stream clip/group balance and also returns any earlier validation error
-    /// recorded while forwarding commands.
+    /// This checks end-of-stream context, clip, and group balance and also returns any earlier
+    /// validation error recorded while forwarding commands.
     pub fn finish(&mut self) -> Result<(), ValidationError> {
+        let contexts = u32::try_from(self.contexts.len()).unwrap_or(u32::MAX);
+        if contexts != 0 {
+            self.note_error(ValidationErrorKind::UnclosedContexts { depth: contexts });
+        }
         if self.clip_depth != 0 {
-            let err = ValidationError::UnclosedClips {
+            self.note_error(ValidationErrorKind::UnclosedClips {
                 depth: self.clip_depth,
-            };
-            self.note_error(err.clone());
+            });
         }
         if self.group_depth != 0 {
-            let err = ValidationError::UnclosedGroups {
+            self.note_error(ValidationErrorKind::UnclosedGroups {
                 depth: self.group_depth,
-            };
-            self.note_error(err.clone());
+            });
         }
         match &self.first_error {
             Some(err) => Err(err.clone()),
@@ -279,15 +419,27 @@ where
         }
     }
 
-    fn note_error(&mut self, err: ValidationError) {
+    fn note_error(&mut self, kind: ValidationErrorKind) {
         if self.first_error.is_none() {
-            self.first_error = Some(err);
+            self.first_error = Some(ValidationError {
+                kind,
+                contexts: self.contexts.clone(),
+            });
         }
     }
 
-    fn violate(&mut self, err: ValidationError) -> bool {
-        self.note_error(err.clone());
-        match (self.hook)(&err) {
+    /// Report a violation. Returns `true` when forwarding should stop.
+    #[cold]
+    fn violate(&mut self, kind: ValidationErrorKind) -> bool {
+        let err = ValidationError {
+            kind,
+            contexts: self.contexts.clone(),
+        };
+        let decision = (self.hook)(&err);
+        if self.first_error.is_none() {
+            self.first_error = Some(err);
+        }
+        match decision {
             ValidationDecision::Continue => false,
             ValidationDecision::Abort => {
                 self.aborted = true;
@@ -296,56 +448,51 @@ where
         }
     }
 
+    /// Check one rule. Returns `true` when the command may still be forwarded.
+    #[inline]
+    fn check(&mut self, ok: bool, kind: impl FnOnce() -> ValidationErrorKind) -> bool {
+        ok || !self.violate(kind())
+    }
+
     fn validate_affine(&mut self, what: &'static str, xf: &Affine) -> bool {
-        if xf.is_finite() {
-            true
-        } else {
-            !self.violate(ValidationError::NonFinite { what })
-        }
+        self.check(xf.is_finite(), || ValidationErrorKind::NonFinite { what })
     }
 
     fn validate_rect(&mut self, what: &'static str, rect: &Rect) -> bool {
         if !rect.is_finite() {
-            return !self.violate(ValidationError::NonFinite { what });
+            return !self.violate(ValidationErrorKind::NonFinite { what });
         }
-        if rect.x0 <= rect.x1 && rect.y0 <= rect.y1 {
-            true
-        } else {
-            !self.violate(ValidationError::InvalidRect { what })
-        }
+        self.check(rect.x0 <= rect.x1 && rect.y0 <= rect.y1, || {
+            ValidationErrorKind::InvalidRect { what }
+        })
     }
 
     fn validate_rounded_rect(&mut self, what: &'static str, rounded_rect: &RoundedRect) -> bool {
         if !rounded_rect.is_finite() {
-            return !self.violate(ValidationError::NonFinite { what });
+            return !self.violate(ValidationErrorKind::NonFinite { what });
         }
         let radii = rounded_rect.radii();
-        if radii.top_left >= 0.0
-            && radii.top_right >= 0.0
-            && radii.bottom_right >= 0.0
-            && radii.bottom_left >= 0.0
-        {
-            true
-        } else {
-            !self.violate(ValidationError::InvalidRoundedRect { what })
-        }
+        self.check(
+            radii.top_left >= 0.0
+                && radii.top_right >= 0.0
+                && radii.bottom_right >= 0.0
+                && radii.bottom_left >= 0.0,
+            || ValidationErrorKind::InvalidRoundedRect { what },
+        )
     }
 
     fn validate_path(&mut self, what: &'static str, path: &BezPath) -> bool {
-        if path.is_finite() {
-            true
-        } else {
-            !self.violate(ValidationError::NonFinite { what })
-        }
+        self.check(path.is_finite(), || ValidationErrorKind::NonFinite { what })
     }
 
-    fn validate_geometry(&mut self, geometry: &Geometry) -> bool {
+    fn validate_geometry(&mut self, geometry: &GeometryRef<'_>) -> bool {
         match geometry {
-            Geometry::Rect(rect) => self.validate_rect("Geometry::Rect", rect),
-            Geometry::RoundedRect(rounded_rect) => {
+            GeometryRef::Rect(rect) => self.validate_rect("Geometry::Rect", rect),
+            GeometryRef::RoundedRect(rounded_rect) => {
                 self.validate_rounded_rect("Geometry::RoundedRect", rounded_rect)
             }
-            Geometry::Path(path) => self.validate_path("Geometry::Path", path),
+            GeometryRef::Path(path) => self.validate_path("Geometry::Path", path),
+            GeometryRef::OwnedPath(path) => self.validate_path("Geometry::Path", path),
         }
     }
 
@@ -358,42 +505,21 @@ where
                 .dash_pattern
                 .iter()
                 .all(|value| value.is_finite() && *value >= 0.0);
-        if ok {
-            true
-        } else {
-            !self.violate(ValidationError::InvalidStroke)
-        }
+        self.check(ok, || ValidationErrorKind::InvalidStroke)
     }
 
     fn validate_composite(&mut self, composite: &Composite) -> bool {
-        let alpha = composite.alpha;
-        if alpha.is_finite() && (0.0..=1.0).contains(&alpha) {
-            true
-        } else {
-            !self.violate(ValidationError::InvalidAlpha)
-        }
-    }
-
-    fn validate_filter(&mut self, filter: &Filter, transform: Affine) -> bool {
-        let ok = filter_is_valid(filter, transform);
-        if ok {
-            true
-        } else {
-            !self.violate(ValidationError::InvalidFilter)
-        }
+        // `contains` is false for NaN, so this also rejects non-finite alpha.
+        self.check((0.0..=1.0).contains(&composite.alpha), || {
+            ValidationErrorKind::InvalidAlpha
+        })
     }
 
     fn validate_filter_graph(&mut self, graph: &FilterGraph, transform: Affine) -> bool {
-        if let Err(error) = graph.validate_transformed(transform) {
-            return !self.violate(ValidationError::InvalidFilterGraph(error));
+        match graph.validate_transformed(transform) {
+            Ok(()) => true,
+            Err(error) => !self.violate(ValidationErrorKind::InvalidFilterGraph(error)),
         }
-        let mut ok = true;
-        for primitive in &graph.primitives {
-            if let FilterPrimitiveKind::Image { scene } = &primitive.kind {
-                ok &= self.validate_recorded_scene_stream(scene);
-            }
-        }
-        ok
     }
 
     fn validate_brush(&mut self, brush: BrushRef<'_>) -> bool {
@@ -405,37 +531,26 @@ where
     }
 
     fn validate_gradient(&mut self, gradient: &peniko::Gradient) -> bool {
+        let invalid = |what| ValidationErrorKind::InvalidBrush { what };
         if gradient.stops.is_empty() {
-            return !self.violate(ValidationError::InvalidBrush {
-                what: "Brush::Gradient::stops",
-            });
+            return !self.violate(invalid("Brush::Gradient::stops"));
         }
-
-        if let Some(stop) = gradient.stops.iter().find(|stop| !stop.offset.is_finite()) {
-            let _ = stop;
-            return !self.violate(ValidationError::InvalidBrush {
-                what: "Brush::Gradient::stop_offset",
-            });
+        if !gradient.stops.iter().all(|stop| stop.offset.is_finite()) {
+            return !self.violate(invalid("Brush::Gradient::stop_offset"));
         }
-
         if !gradient
             .stops
             .windows(2)
             .all(|pair| pair[0].offset <= pair[1].offset)
         {
-            return !self.violate(ValidationError::InvalidBrush {
-                what: "Brush::Gradient::stop_order",
-            });
+            return !self.violate(invalid("Brush::Gradient::stop_order"));
         }
-
         if !gradient
             .stops
             .iter()
             .all(|stop| (0.0..=1.0).contains(&stop.offset))
         {
-            return !self.violate(ValidationError::InvalidBrush {
-                what: "Brush::Gradient::stop_range",
-            });
+            return !self.violate(invalid("Brush::Gradient::stop_range"));
         }
 
         let kind_ok = match &gradient.kind {
@@ -462,141 +577,133 @@ where
                     && sweep.end_angle.is_finite()
             }
         };
-        if kind_ok {
-            true
-        } else {
-            !self.violate(ValidationError::InvalidBrush {
-                what: "Brush::Gradient::kind",
-            })
-        }
+        self.check(kind_ok, || invalid("Brush::Gradient::kind"))
     }
 
     fn validate_image_brush(&mut self, image_brush: crate::ImageBrushRef<'_>) -> bool {
+        let invalid = |what| ValidationErrorKind::InvalidBrush { what };
         if !(image_brush.sampler.alpha.is_finite() && image_brush.sampler.alpha >= 0.0) {
-            return !self.violate(ValidationError::InvalidBrush {
-                what: "Brush::Image::alpha",
-            });
+            return !self.violate(invalid("Brush::Image::alpha"));
         }
 
         let crate::ImageRef::Raster(image) = image_brush.image else {
-            return (image_brush.image.width() != 0 && image_brush.image.height() != 0)
-                || !self.violate(ValidationError::InvalidBrush {
-                    what: "Brush::Image::dimensions",
-                });
+            return self.check(
+                image_brush.image.width() != 0 && image_brush.image.height() != 0,
+                || invalid("Brush::Image::dimensions"),
+            );
         };
-        if image
-            .format
-            .size_in_bytes(image.width, image.height)
-            .is_none_or(|expected| expected != image.data.len())
-        {
-            return !self.violate(ValidationError::InvalidBrush {
-                what: "Brush::Image::data_len",
-            });
-        }
-
-        true
+        self.check(
+            image
+                .format
+                .size_in_bytes(image.width, image.height)
+                .is_some_and(|expected| expected == image.data.len()),
+            || invalid("Brush::Image::data_len"),
+        )
     }
 
-    fn validate_glyph_run(&mut self, glyph_run: GlyphRunRef<'_>, glyphs: &[Glyph]) -> bool {
-        let glyphs_ok = glyphs
-            .iter()
-            .all(|glyph| glyph.x.is_finite() && glyph.y.is_finite());
-        let font_size_ok = glyph_run.font_size.is_finite() && glyph_run.font_size >= 0.0;
-        let embolden_ok = glyph_run.font_embolden.is_finite()
-            && glyph_run.font_embolden.x >= 0.0
-            && glyph_run.font_embolden.y >= 0.0;
-        let ok = self.validate_affine("GlyphRun::transform", &glyph_run.transform)
+    fn validate_glyph_run(&mut self, glyph_run: &GlyphRunRef<'_>, glyphs: &[Glyph]) -> bool {
+        let invalid = |what| ValidationErrorKind::InvalidGlyphRun { what };
+        self.validate_affine("GlyphRun::transform", &glyph_run.transform)
             && glyph_run.glyph_transform.as_ref().is_none_or(|transform| {
                 self.validate_affine("GlyphRun::glyph_transform", transform)
             })
             && glyph_run.brush_transform.as_ref().is_none_or(|transform| {
                 self.validate_affine("GlyphRun::brush_transform", transform)
             })
-            && font_size_ok
-            && embolden_ok
-            && glyphs_ok
+            && self.check(
+                glyph_run.font_size.is_finite() && glyph_run.font_size >= 0.0,
+                || invalid("GlyphRun::font_size"),
+            )
+            && self.check(
+                glyph_run.font_embolden.is_finite()
+                    && glyph_run.font_embolden.x >= 0.0
+                    && glyph_run.font_embolden.y >= 0.0,
+                || invalid("GlyphRun::font_embolden"),
+            )
+            && self.check(
+                glyphs
+                    .iter()
+                    .all(|glyph| glyph.x.is_finite() && glyph.y.is_finite()),
+                || invalid("GlyphRun::glyphs"),
+            )
             && self.validate_brush(glyph_run.brush)
             && match glyph_run.style {
                 peniko::Style::Fill(_) => true,
                 peniko::Style::Stroke(stroke) => self.validate_stroke(stroke),
             }
-            && self.validate_composite(&glyph_run.composite);
-        if ok {
-            true
-        } else if !font_size_ok {
-            !self.violate(ValidationError::InvalidGlyphRun {
-                what: "GlyphRun::font_size",
-            })
-        } else if !embolden_ok {
-            !self.violate(ValidationError::InvalidGlyphRun {
-                what: "GlyphRun::font_embolden",
-            })
-        } else if !glyphs_ok {
-            !self.violate(ValidationError::InvalidGlyphRun {
-                what: "GlyphRun::glyphs",
-            })
-        } else {
-            false
-        }
+            && self.validate_composite(&glyph_run.composite)
     }
 
     fn validate_blurred_rounded_rect(&mut self, draw: &BlurredRoundedRect) -> bool {
-        let radius_ok = draw.radius.is_finite() && draw.radius >= 0.0;
-        let std_dev_ok = draw.std_dev.is_finite() && draw.std_dev >= 0.0;
-        let ok = self.validate_affine("BlurredRoundedRect::transform", &draw.transform)
+        let invalid = |what| ValidationErrorKind::InvalidBlurredRoundedRect { what };
+        self.validate_affine("BlurredRoundedRect::transform", &draw.transform)
             && self.validate_rect("BlurredRoundedRect::rect", &draw.rect)
             && self.validate_composite(&draw.composite)
-            && radius_ok
-            && std_dev_ok;
-        if ok {
-            true
-        } else if !radius_ok {
-            !self.violate(ValidationError::InvalidBlurredRoundedRect {
-                what: "BlurredRoundedRect::radius",
+            && self.check(draw.radius.is_finite() && draw.radius >= 0.0, || {
+                invalid("BlurredRoundedRect::radius")
             })
-        } else if !std_dev_ok {
-            !self.violate(ValidationError::InvalidBlurredRoundedRect {
-                what: "BlurredRoundedRect::std_dev",
+            && self.check(draw.std_dev.is_finite() && draw.std_dev >= 0.0, || {
+                invalid("BlurredRoundedRect::std_dev")
             })
-        } else {
-            false
-        }
     }
 
-    fn validate_clip(&mut self, clip: ClipRef<'_>, transform_name: &'static str) -> bool {
+    fn validate_clip(&mut self, clip: &ClipRef<'_>, transform_name: &'static str) -> bool {
         match clip {
             ClipRef::Fill {
                 transform, shape, ..
-            } => {
-                self.validate_affine(transform_name, &transform)
-                    && self.validate_geometry(&shape.to_owned())
-            }
+            } => self.validate_affine(transform_name, transform) && self.validate_geometry(shape),
             ClipRef::Stroke {
                 transform,
                 shape,
                 stroke,
             } => {
-                self.validate_affine(transform_name, &transform)
-                    && self.validate_geometry(&shape.to_owned())
+                self.validate_affine(transform_name, transform)
+                    && self.validate_geometry(shape)
                     && self.validate_stroke(stroke)
             }
         }
     }
 
-    fn validate_recorded_scene_stream(&mut self, scene: &record::Scene) -> bool {
-        let mut sink = ValidatingSink::new(record::Scene::new());
-        record::replay(scene, &mut sink);
-        if let Err(err) = sink.finish() {
-            !self.violate(err)
-        } else {
-            true
-        }
+    fn validate_group_mask(&mut self, mask: &AppliedMaskRef<'_>, already_checked: bool) -> bool {
+        self.validate_affine("Group::mask::transform", &mask.transform)
+            && (already_checked
+                || match mask.mask.scene.validate() {
+                    Ok(()) => true,
+                    Err(err) => !self.violate(ValidationErrorKind::InvalidMask(Box::new(err))),
+                })
     }
 
-    fn validate_group_mask(&mut self, mask: &AppliedMaskRef<'_>) -> bool {
-        let mut ok = self.validate_affine("Group::mask::transform", &mask.transform);
-        ok &= self.validate_recorded_scene_stream(mask.mask.scene);
-        ok
+    fn validate_group(&mut self, group: &GroupRef<'_>, mask_scene_checked: bool) -> bool {
+        self.validate_composite(&group.composite)
+            && self.validate_affine("Group::filter_transform", &group.filter_transform)
+            && group
+                .clip
+                .as_ref()
+                .is_none_or(|clip| self.validate_clip(clip, "Group::clip::transform"))
+            && group
+                .mask
+                .as_ref()
+                .is_none_or(|mask| self.validate_group_mask(mask, mask_scene_checked))
+            && match group.filters {
+                FilterEffectsRef::Chain(filters) => filters.iter().all(|filter| {
+                    self.check(filter_is_valid(filter, group.filter_transform), || {
+                        ValidationErrorKind::InvalidFilter
+                    })
+                }),
+                FilterEffectsRef::Graph(graph) => {
+                    self.validate_filter_graph(graph, group.filter_transform)
+                }
+            }
+    }
+    fn push_group_with_mask_state(&mut self, group: GroupRef<'_>, mask_scene_checked: bool)
+    where
+        S: PaintSink,
+    {
+        if self.aborted || !self.validate_group(&group, mask_scene_checked) {
+            return;
+        }
+        self.group_depth += 1;
+        self.inner.push_group(group);
     }
 }
 
@@ -605,15 +712,30 @@ where
     S: PaintSink,
     H: FnMut(&ValidationError) -> ValidationDecision,
 {
-    fn push_clip(&mut self, clip: ClipRef<'_>) {
+    fn push_context(&mut self, context: ContextRef<'_>) {
         if self.aborted {
             return;
         }
+        self.contexts
+            .push(crate::diagnostics::context_note(context));
+        self.inner.push_context(context);
+    }
 
-        if !self.validate_clip(clip.clone(), "Clip::transform") {
+    fn pop_context(&mut self) {
+        if self.aborted {
             return;
         }
+        if self.contexts.pop().is_none() {
+            let _ = self.violate(ValidationErrorKind::UnbalancedPopContext);
+            return;
+        }
+        self.inner.pop_context();
+    }
 
+    fn push_clip(&mut self, clip: ClipRef<'_>) {
+        if self.aborted || !self.validate_clip(&clip, "Clip::transform") {
+            return;
+        }
         self.clip_depth += 1;
         self.inner.push_clip(clip);
     }
@@ -623,7 +745,7 @@ where
             return;
         }
         if self.clip_depth == 0 {
-            let _ = self.violate(ValidationError::StackUnderflow { what: "clip" });
+            let _ = self.violate(ValidationErrorKind::UnbalancedPopClip);
             return;
         }
         self.clip_depth -= 1;
@@ -631,34 +753,7 @@ where
     }
 
     fn push_group(&mut self, group: GroupRef<'_>) {
-        if self.aborted {
-            return;
-        }
-
-        let mut ok = self.validate_composite(&group.composite);
-        ok &= self.validate_affine("Group::filter_transform", &group.filter_transform);
-        if let Some(clip) = group.clip.clone() {
-            ok &= self.validate_clip(clip, "Group::clip::transform");
-        }
-        if let Some(mask) = group.mask.as_ref() {
-            ok &= self.validate_group_mask(mask);
-        }
-        match group.filters {
-            FilterEffectsRef::Chain(filters) => {
-                for filter in filters {
-                    ok &= self.validate_filter(filter, group.filter_transform);
-                }
-            }
-            FilterEffectsRef::Graph(graph) => {
-                ok &= self.validate_filter_graph(graph, group.filter_transform);
-            }
-        }
-        if !ok {
-            return;
-        }
-
-        self.group_depth += 1;
-        self.inner.push_group(group);
+        self.push_group_with_mask_state(group, false);
     }
 
     fn pop_group(&mut self) {
@@ -666,7 +761,7 @@ where
             return;
         }
         if self.group_depth == 0 {
-            let _ = self.violate(ValidationError::StackUnderflow { what: "group" });
+            let _ = self.violate(ValidationErrorKind::UnbalancedPopGroup);
             return;
         }
         self.group_depth -= 1;
@@ -677,27 +772,23 @@ where
         if self.aborted {
             return;
         }
-
         let ok = self.validate_affine("Draw::Fill::transform", &draw.transform)
             && self.validate_brush(draw.brush)
             && draw
                 .brush_transform
                 .as_ref()
                 .is_none_or(|xf| self.validate_affine("Draw::Fill::brush_transform", xf))
-            && self.validate_geometry(&draw.shape.clone().to_owned())
+            && self.validate_geometry(&draw.shape)
             && self.validate_composite(&draw.composite);
-        if !ok {
-            return;
+        if ok {
+            self.inner.fill(draw);
         }
-
-        self.inner.fill(draw);
     }
 
     fn stroke(&mut self, draw: StrokeRef<'_>) {
         if self.aborted {
             return;
         }
-
         let ok = self.validate_affine("Draw::Stroke::transform", &draw.transform)
             && self.validate_brush(draw.brush)
             && draw
@@ -705,31 +796,30 @@ where
                 .as_ref()
                 .is_none_or(|xf| self.validate_affine("Draw::Stroke::brush_transform", xf))
             && self.validate_stroke(draw.stroke)
-            && self.validate_geometry(&draw.shape.clone().to_owned())
+            && self.validate_geometry(&draw.shape)
             && self.validate_composite(&draw.composite);
-        if !ok {
-            return;
+        if ok {
+            self.inner.stroke(draw);
         }
-
-        self.inner.stroke(draw);
     }
 
     fn glyph_run(&mut self, draw: GlyphRunRef<'_>, glyphs: &mut dyn Iterator<Item = Glyph>) {
         if self.aborted {
             return;
         }
-        let glyphs = glyphs.collect::<alloc::vec::Vec<_>>();
-        if !self.validate_glyph_run(draw.clone(), &glyphs) {
-            return;
+        // Glyphs must be checked before the inner sink consumes them. Buffer them in a reusable
+        // scratch vector so steady-state glyph runs do not allocate.
+        let mut buffered = core::mem::take(&mut self.glyphs);
+        buffered.clear();
+        buffered.extend(glyphs);
+        if self.validate_glyph_run(&draw, &buffered) {
+            self.inner.glyph_run(draw, &mut buffered.iter().copied());
         }
-        self.inner.glyph_run(draw, &mut glyphs.into_iter());
+        self.glyphs = buffered;
     }
 
     fn blurred_rounded_rect(&mut self, draw: BlurredRoundedRect) {
-        if self.aborted {
-            return;
-        }
-        if !self.validate_blurred_rounded_rect(&draw) {
+        if self.aborted || !self.validate_blurred_rounded_rect(&draw) {
             return;
         }
         self.inner.blurred_rounded_rect(draw);
@@ -740,8 +830,8 @@ where
 mod tests {
     use super::*;
     use crate::{
-        ClipRef, Composite, FillRef, GlyphRunRef,
-        record::{Geometry, Glyph, Scene},
+        ClipRef, Composite, FillRef, GlyphRunRef, MaskMode, MaskRef, SourceLocationRef,
+        record::{Geometry, Glyph, ResolvedSourceLocation, Scene},
     };
     use alloc::sync::Arc;
     use alloc::vec;
@@ -751,13 +841,20 @@ mod tests {
         ImageFormat,
     };
 
+    fn first_kind<S, H>(sink: &ValidatingSink<S, H>) -> Option<&ValidationErrorKind>
+    where
+        H: FnMut(&ValidationError) -> ValidationDecision,
+    {
+        sink.first_error().map(|err| &err.kind)
+    }
+
     #[test]
     fn group_filter_transform_must_be_finite() {
         let mut sink = ValidatingSink::new(Scene::new());
         sink.push_group(GroupRef::new().with_filter_transform(Affine::scale(f64::NAN)));
         assert!(matches!(
-            sink.first_error(),
-            Some(ValidationError::NonFinite { .. })
+            first_kind(&sink),
+            Some(ValidationErrorKind::NonFinite { .. })
         ));
         assert!(sink.inner().commands().is_empty());
     }
@@ -782,7 +879,7 @@ mod tests {
                     .with_filters(&[filter])
                     .with_filter_transform(transform),
             );
-            assert_eq!(sink.first_error(), Some(&ValidationError::InvalidFilter));
+            assert_eq!(first_kind(&sink), Some(&ValidationErrorKind::InvalidFilter));
             assert!(sink.inner().commands().is_empty());
 
             let mut scene = Scene::new();
@@ -795,7 +892,7 @@ mod tests {
             PaintSink::pop_group(&mut scene);
             assert_eq!(
                 scene.validate(),
-                Err(record::ValidateError::InvalidFilter { contexts: vec![] })
+                Err(ValidationError::new(ValidationErrorKind::InvalidFilter))
             );
         }
     }
@@ -828,13 +925,13 @@ mod tests {
                 .transform(Affine::translate((f64::NAN, 0.0))),
         );
         assert!(matches!(
-            sink.first_error(),
-            Some(ValidationError::NonFinite { .. })
+            first_kind(&sink),
+            Some(ValidationErrorKind::NonFinite { .. })
         ));
         assert!(sink.inner().commands().is_empty());
         assert!(matches!(
-            sink.finish(),
-            Err(ValidationError::NonFinite { .. })
+            sink.finish().map_err(|err| err.kind),
+            Err(ValidationErrorKind::NonFinite { .. })
         ));
     }
 
@@ -850,8 +947,8 @@ mod tests {
         assert!(sink.first_error().is_some());
         assert_eq!(sink.inner().commands().len(), 1);
         assert!(matches!(
-            sink.finish(),
-            Err(ValidationError::NonFinite { .. })
+            sink.finish().map_err(|err| err.kind),
+            Err(ValidationErrorKind::NonFinite { .. })
         ));
     }
 
@@ -860,14 +957,9 @@ mod tests {
         let inner = Scene::new();
         let mut sink = ValidatingSink::new(inner);
         sink.push_clip(ClipRef::fill(Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0))));
-        assert_eq!(
-            sink.finish(),
-            Err(ValidationError::UnclosedClips { depth: 1 })
-        );
-        assert_eq!(
-            sink.first_error(),
-            Some(&ValidationError::UnclosedClips { depth: 1 })
-        );
+        let expected = ValidationError::new(ValidationErrorKind::UnclosedClips { depth: 1 });
+        assert_eq!(sink.finish(), Err(expected.clone()));
+        assert_eq!(sink.first_error(), Some(&expected));
     }
 
     #[test]
@@ -881,9 +973,105 @@ mod tests {
         );
 
         assert!(matches!(
-            sink.finish(),
-            Err(ValidationError::NonFinite { .. })
+            sink.finish().map_err(|err| err.kind),
+            Err(ValidationErrorKind::NonFinite { .. })
         ));
+    }
+
+    #[test]
+    fn contexts_are_forwarded_and_attached_to_errors() {
+        let mut sink = ValidatingSink::new(Scene::new());
+        sink.push_context(ContextRef::label(
+            "toolbar",
+            Some(SourceLocationRef::new("widgets.rs", 3, 7)),
+        ));
+        sink.push_context(ContextRef::widget(42, None));
+        sink.pop_context();
+        sink.push_context(ContextRef::named_str("slot-kind", "icon", None));
+        sink.pop_clip();
+
+        assert_eq!(
+            sink.first_error(),
+            Some(&ValidationError {
+                kind: ValidationErrorKind::UnbalancedPopClip,
+                contexts: vec![
+                    ContextNote {
+                        label: "toolbar".into(),
+                        source: Some(ResolvedSourceLocation {
+                            file: "widgets.rs".into(),
+                            line: 3,
+                            column: 7,
+                        }),
+                    },
+                    ContextNote {
+                        label: "slot-kind=icon".into(),
+                        source: None,
+                    },
+                ],
+            })
+        );
+        // Contexts reach the wrapped sink; the invalid pop does not.
+        assert_eq!(sink.inner().commands().len(), 4);
+    }
+
+    #[test]
+    fn unbalanced_and_unclosed_contexts_are_rejected() {
+        let mut sink = ValidatingSink::new(Scene::new());
+        sink.pop_context();
+        assert_eq!(
+            sink.finish(),
+            Err(ValidationError::new(
+                ValidationErrorKind::UnbalancedPopContext
+            ))
+        );
+
+        let mut sink = ValidatingSink::new(Scene::new());
+        sink.push_context(ContextRef::label("open", None));
+        assert_eq!(
+            sink.finish().map_err(|err| err.kind),
+            Err(ValidationErrorKind::UnclosedContexts { depth: 1 })
+        );
+    }
+
+    #[test]
+    fn interleaved_clip_and_group_stacks_are_valid() {
+        let mut sink = ValidatingSink::new(Scene::new());
+        sink.push_clip(ClipRef::fill(Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0))));
+        sink.push_group(GroupRef::new());
+        sink.pop_clip();
+        sink.pop_group();
+        assert_eq!(sink.finish(), Ok(()));
+        assert_eq!(sink.inner().validate(), Ok(()));
+    }
+
+    #[test]
+    fn invalid_mask_scene_reports_nested_error() {
+        let mut mask = Scene::new();
+        mask.push_context("mask", None);
+        mask.pop_group();
+        mask.pop_context();
+
+        let mut sink = ValidatingSink::new(Scene::new());
+        sink.push_context(ContextRef::label("outer", None));
+        sink.push_group(GroupRef::new().with_mask(MaskRef::new(MaskMode::Alpha, &mask)));
+
+        let nested = ValidationError {
+            kind: ValidationErrorKind::UnbalancedPopGroup,
+            contexts: vec![ContextNote {
+                label: "mask".into(),
+                source: None,
+            }],
+        };
+        assert_eq!(
+            sink.first_error(),
+            Some(&ValidationError {
+                kind: ValidationErrorKind::InvalidMask(Box::new(nested)),
+                contexts: vec![ContextNote {
+                    label: "outer".into(),
+                    source: None,
+                }],
+            })
+        );
     }
 
     #[test]
@@ -915,11 +1103,45 @@ mod tests {
             &mut glyphs.into_iter(),
         );
         assert_eq!(
-            sink.first_error(),
-            Some(&ValidationError::InvalidGlyphRun {
+            first_kind(&sink),
+            Some(&ValidationErrorKind::InvalidGlyphRun {
                 what: "GlyphRun::font_size",
             })
         );
+    }
+
+    #[test]
+    fn glyph_runs_forward_buffered_glyphs() {
+        let mut sink = ValidatingSink::new(Scene::new());
+        let font = FontData::new(Blob::new(Arc::new([0_u8; 4])), 0);
+        let style = peniko::Style::Fill(Fill::NonZero);
+        let glyphs = [
+            Glyph {
+                id: 1,
+                x: 0.0,
+                y: 0.0,
+            },
+            Glyph {
+                id: 2,
+                x: 4.0,
+                y: 0.0,
+            },
+        ];
+        for _ in 0..2 {
+            sink.glyph_run(
+                GlyphRunRef::new(&font, &style, Color::BLACK),
+                &mut glyphs.iter().copied(),
+            );
+        }
+        assert_eq!(sink.finish(), Ok(()));
+        let scene = sink.inner();
+        assert_eq!(scene.commands().len(), 2);
+        for id in 0..2 {
+            let record::Draw::GlyphRun(run) = scene.draw_op(record::DrawId(id)) else {
+                panic!("expected glyph run");
+            };
+            assert_eq!(run.glyphs, glyphs);
+        }
     }
 
     #[test]
@@ -937,8 +1159,8 @@ mod tests {
             run.font_embolden = amount;
             sink.glyph_run(run, &mut core::iter::empty());
             assert_eq!(
-                sink.first_error(),
-                Some(&ValidationError::InvalidGlyphRun {
+                first_kind(&sink),
+                Some(&ValidationErrorKind::InvalidGlyphRun {
                     what: "GlyphRun::font_embolden",
                 })
             );
@@ -964,8 +1186,8 @@ mod tests {
         );
 
         assert_eq!(
-            sink.first_error(),
-            Some(&ValidationError::NonFinite {
+            first_kind(&sink),
+            Some(&ValidationErrorKind::NonFinite {
                 what: "GlyphRun::brush_transform"
             })
         );
@@ -984,8 +1206,8 @@ mod tests {
             composite: Composite::default(),
         });
         assert_eq!(
-            sink.first_error(),
-            Some(&ValidationError::InvalidBlurredRoundedRect {
+            first_kind(&sink),
+            Some(&ValidationErrorKind::InvalidBlurredRoundedRect {
                 what: "BlurredRoundedRect::std_dev",
             })
         );
@@ -1004,8 +1226,8 @@ mod tests {
             &paint,
         ));
         assert_eq!(
-            sink.first_error(),
-            Some(&ValidationError::InvalidBrush {
+            first_kind(&sink),
+            Some(&ValidationErrorKind::InvalidBrush {
                 what: "Brush::Gradient::stop_order",
             })
         );
@@ -1027,10 +1249,36 @@ mod tests {
             &paint,
         ));
         assert_eq!(
-            sink.first_error(),
-            Some(&ValidationError::InvalidBrush {
+            first_kind(&sink),
+            Some(&ValidationErrorKind::InvalidBrush {
                 what: "Brush::Image::data_len",
             })
+        );
+    }
+
+    #[test]
+    fn display_includes_context_stack() {
+        let err = ValidationError {
+            kind: ValidationErrorKind::InvalidAlpha,
+            contexts: vec![
+                ContextNote {
+                    label: "window".into(),
+                    source: None,
+                },
+                ContextNote {
+                    label: "button".into(),
+                    source: Some(ResolvedSourceLocation {
+                        file: "widgets.rs".into(),
+                        line: 4,
+                        column: 2,
+                    }),
+                },
+            ],
+        };
+        assert_eq!(
+            alloc::format!("{err}"),
+            "validation failed: composite alpha is not finite or outside 0..=1 \
+             in window > button (widgets.rs:4:2)"
         );
     }
 }

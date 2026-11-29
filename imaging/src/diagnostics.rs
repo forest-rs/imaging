@@ -17,6 +17,7 @@ use crate::BrushRef;
 use crate::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GlyphRunRef, GroupRef, PaintSink,
     SourceLocationRef, StrokeRef,
+    paint::NullSink,
     record::{ContextNote, ResolvedSourceLocation, Scene},
 };
 
@@ -344,7 +345,7 @@ impl Scene {
     }
 }
 
-fn context_note(context: ContextRef<'_>) -> ContextNote {
+pub(crate) fn context_note(context: ContextRef<'_>) -> ContextNote {
     ContextNote {
         label: context.format(),
         source: context.source.map(resolved_source_location),
@@ -436,32 +437,6 @@ fn brush_ref_is_fully_transparent(brush: BrushRef<'_>) -> bool {
         BrushRef::Solid(color) => color.components[3] <= 0.0,
         BrushRef::Gradient(_) | BrushRef::Image(_) => false,
     }
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-struct NullSink;
-
-impl PaintSink for NullSink {
-    fn push_clip(&mut self, _clip: ClipRef<'_>) {}
-
-    fn pop_clip(&mut self) {}
-
-    fn push_group(&mut self, _group: GroupRef<'_>) {}
-
-    fn pop_group(&mut self) {}
-
-    fn fill(&mut self, _draw: FillRef<'_>) {}
-
-    fn stroke(&mut self, _draw: StrokeRef<'_>) {}
-
-    fn glyph_run(
-        &mut self,
-        _draw: GlyphRunRef<'_>,
-        _glyphs: &mut dyn Iterator<Item = crate::record::Glyph>,
-    ) {
-    }
-
-    fn blurred_rounded_rect(&mut self, _draw: BlurredRoundedRect) {}
 }
 
 #[cfg(test)]

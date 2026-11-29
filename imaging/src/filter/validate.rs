@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 use core::fmt;
 use kurbo::{Affine, Rect};
 
-use crate::{record::ValidateError, validation::filter_is_valid};
+use crate::validation::{ValidationError, filter_is_valid};
 
 use super::{
     ColorMatrix, CompositeOperator, Filter, FilterGraph, FilterId, FilterInput,
@@ -35,7 +35,7 @@ pub enum FilterGraphError {
         /// Image primitive with an invalid scene.
         primitive: FilterId,
         /// Error in the retained scene.
-        error: Box<ValidateError>,
+        error: Box<ValidationError>,
     },
 }
 
@@ -272,7 +272,7 @@ mod tests {
     use crate::{
         GroupRef, PaintSink, Painter,
         record::Scene,
-        validation::{ValidatingSink, ValidationError},
+        validation::{ValidatingSink, ValidationErrorKind},
     };
 
     fn graph() -> FilterGraph {
@@ -385,13 +385,15 @@ mod tests {
             graph.validate(),
             Err(FilterGraphError::InvalidImage {
                 primitive: FilterId(0),
-                error: Box::new(ValidateError::UnbalancedPopGroup { contexts: vec![] }),
+                error: Box::new(ValidationError::new(
+                    ValidationErrorKind::UnbalancedPopGroup
+                )),
             })
         );
     }
 
     #[test]
-    fn streaming_and_retained_preflight_report_graph_errors() {
+    fn streaming_and_retained_validation_report_graph_errors() {
         let mut graph = graph();
         graph.output = FilterInput::Result(FilterId(9));
         let group = GroupRef::new().with_filter_graph(&graph);
@@ -400,7 +402,9 @@ mod tests {
         sink.push_group(group.clone());
         assert_eq!(
             sink.finish(),
-            Err(ValidationError::InvalidFilterGraph(error.clone()))
+            Err(ValidationError::new(
+                ValidationErrorKind::InvalidFilterGraph(error.clone())
+            ))
         );
         assert!(sink.inner().is_empty());
 
@@ -408,14 +412,11 @@ mod tests {
         Painter::new(&mut scene).with_context("graphic", None, |painter| {
             painter.with_group(group, |_| {});
         });
-        let Err(ValidateError::InvalidFilterGraph {
-            error: retained_error,
-            contexts,
-        }) = scene.validate()
-        else {
-            panic!("expected graph validation error");
-        };
-        assert_eq!(retained_error, error);
-        assert_eq!(contexts[0].label, "graphic");
+        let retained = scene.validate().unwrap_err();
+        assert_eq!(
+            retained.kind,
+            ValidationErrorKind::InvalidFilterGraph(error)
+        );
+        assert_eq!(retained.contexts[0].label, "graphic");
     }
 }
