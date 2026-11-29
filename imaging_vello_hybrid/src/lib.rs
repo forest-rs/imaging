@@ -232,7 +232,11 @@ pub use imaging_wgpu::wgpu;
 use imaging_wgpu::{TextureRenderer, TextureViewTarget};
 use imaging_wgpu::{TextureRendererError, TextureTargetError};
 use std::sync::Arc;
-use vello_gpu::{RenderError, RenderOptions, RenderTarget, RenderTargetConfig, TextureBindings};
+use vello_common::geometry::SizeU16;
+use vello_gpu::{
+    MemorySettings, RenderError, RenderOptions, RenderSettings, RenderTarget, RenderTargetConfig,
+    TextureBindings,
+};
 use wgpu::{CommandEncoderDescriptor, TextureFormat};
 
 use crate::wgpu_support::{
@@ -309,7 +313,10 @@ impl VelloHybridRendererState {
     }
 
     fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
-        let (renderer, resources) = vello_gpu::Renderer::new(
+        let mut memory = MemorySettings::default();
+        // Vello clamps this ceiling to the device limit and grows layer textures on demand.
+        memory.layers_config.max_texture_size = SizeU16::new(u16::MAX);
+        let (renderer, resources) = vello_gpu::Renderer::new_with(
             &device,
             &queue,
             &RenderTargetConfig {
@@ -317,6 +324,7 @@ impl VelloHybridRendererState {
                 width: 1,
                 height: 1,
             },
+            RenderSettings::default().with_memory_settings(memory),
         );
 
         Self {
@@ -1217,6 +1225,23 @@ mod tests {
             );
             assert_eq!(alpha(sharp), 0, "the other axis must remain sharp");
         }
+    }
+
+    #[test]
+    fn translucent_group_renders_past_4096_pixels() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let (width, height) = (4800_u16, 8_u16);
+        let bounds = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
+        let mut scene = Scene::new();
+        let group = imaging::GroupRef::new()
+            .with_composite(imaging::Composite::new(peniko::BlendMode::default(), 0.5));
+        Painter::new(&mut scene).with_group(group, |p| p.fill_rect(bounds, Color::WHITE));
+
+        let native = renderer.encode_scene(&scene, width, height).unwrap();
+        let image = renderer.render(&native, width, height).unwrap();
+        assert_solid_rgba_image(&image, [255, 255, 255, 128]);
     }
 
     #[test]
