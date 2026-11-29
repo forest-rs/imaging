@@ -232,10 +232,10 @@ pub use imaging_wgpu::wgpu;
 use imaging_wgpu::{TextureRenderer, TextureViewTarget};
 use imaging_wgpu::{TextureRendererError, TextureTargetError};
 use std::sync::Arc;
-use vello_common::geometry::SizeU16;
+pub use vello_gpu;
 use vello_gpu::{
-    MemorySettings, RenderError, RenderOptions, RenderSettings, RenderTarget, RenderTargetConfig,
-    TextureBindings,
+    Level, MemorySettings, RenderError, RenderOptions, RenderSettings, RenderTarget,
+    RenderTargetConfig, SizeU16, TextureBindings,
 };
 use wgpu::{CommandEncoderDescriptor, TextureFormat};
 
@@ -286,6 +286,7 @@ impl core::error::Error for Error {}
 pub(crate) struct VelloHybridRendererState {
     identity: Arc<()>,
     renderer: vello_gpu::Renderer,
+    level: Level,
     resources: vello_gpu::Resources,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -312,10 +313,8 @@ impl VelloHybridRendererState {
         Ok((width, height))
     }
 
-    fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
-        let mut memory = MemorySettings::default();
-        // Vello clamps this ceiling to the device limit and grows layer textures on demand.
-        memory.layers_config.max_texture_size = SizeU16::new(u16::MAX);
+    fn new(device: wgpu::Device, queue: wgpu::Queue, settings: RenderSettings) -> Self {
+        let level = settings.level();
         let (renderer, resources) = vello_gpu::Renderer::new_with(
             &device,
             &queue,
@@ -324,12 +323,13 @@ impl VelloHybridRendererState {
                 width: 1,
                 height: 1,
             },
-            RenderSettings::default().with_memory_settings(memory),
+            settings,
         );
 
         Self {
             identity: Arc::new(()),
             renderer,
+            level,
             resources,
             device,
             queue,
@@ -395,11 +395,50 @@ impl VelloHybridRendererState {
 }
 
 impl VelloHybridRenderer {
-    /// Create a renderer bound to an existing `wgpu` device and queue.
+    /// Create a renderer using [`Self::default_memory_settings`] and Vello's other defaults.
     #[must_use]
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        let settings =
+            RenderSettings::default().with_memory_settings(Self::default_memory_settings());
+        Self::new_with_settings(device, queue, settings)
+    }
+
+    /// Return the memory settings used by [`Self::new`].
+    ///
+    /// Intermediate textures grow on demand up to the device's 2D texture limit.
+    /// Start here to tune the glyph atlas or layer budget while retaining the other defaults.
+    #[must_use]
+    pub fn default_memory_settings() -> MemorySettings {
+        let mut memory = MemorySettings::default();
+        // Vello clamps the ceiling to the device limit during initialization.
+        memory.layers_config.max_texture_size = SizeU16::new(u16::MAX);
+        memory
+    }
+
+    /// Create a renderer with caller-supplied Vello settings.
+    ///
+    /// Vello applies the supplied memory policy and pipeline cache. Scenes encoded by this
+    /// renderer also use the selected SIMD level. To build on Imaging's layer limits, pass
+    /// [`Self::default_memory_settings`] to [`RenderSettings::with_memory_settings`].
+    ///
+    /// ```
+    /// use imaging_vello_hybrid::{VelloHybridRenderer, vello_gpu::RenderSettings, wgpu};
+    ///
+    /// # fn renderer(device: wgpu::Device, queue: wgpu::Queue) -> VelloHybridRenderer {
+    /// let mut memory = VelloHybridRenderer::default_memory_settings();
+    /// memory.layers_config.max_textures = Some(8);
+    /// let settings = RenderSettings::default().with_memory_settings(memory);
+    /// VelloHybridRenderer::new_with_settings(device, queue, settings)
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn new_with_settings(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        settings: RenderSettings,
+    ) -> Self {
         Self {
-            state: VelloHybridRendererState::new(device, queue),
+            state: VelloHybridRendererState::new(device, queue, settings),
             target: None,
         }
     }
@@ -425,7 +464,7 @@ impl VelloHybridRenderer {
         height: u16,
     ) -> Result<VelloHybridScene, Error> {
         scene.validate().map_err(Error::InvalidScene)?;
-        let mut native = VelloHybridScene::new(width, height);
+        let mut native = VelloHybridScene::new_with_level(width, height, self.state.level);
         native.reset();
         let tolerance = self.state.tolerance;
         {
@@ -445,7 +484,7 @@ impl VelloHybridRenderer {
     ) -> Result<VelloHybridScene, Error> {
         source.validate().map_err(Error::InvalidScene)?;
         let (width, height) = VelloHybridRendererState::checked_size(width, height)?;
-        let mut native = VelloHybridScene::new(width, height);
+        let mut native = VelloHybridScene::new_with_level(width, height, self.state.level);
         native.reset();
         let tolerance = self.state.tolerance;
         {
@@ -1228,7 +1267,7 @@ mod tests {
     }
 
     #[test]
-    fn translucent_group_renders_past_4096_pixels() {
+    fn wide_group_respects_renderer_layer_limits() {
         let Some(mut renderer) = test_renderer() else {
             return;
         };
@@ -1242,6 +1281,24 @@ mod tests {
         let native = renderer.encode_scene(&scene, width, height).unwrap();
         let image = renderer.render(&native, width, height).unwrap();
         assert_solid_rgba_image(&image, [255, 255, 255, 128]);
+
+        let mut memory = VelloHybridRenderer::default_memory_settings();
+        memory.layers_config.max_texture_size = SizeU16::new(1024);
+        let mut limited = VelloHybridRenderer::new_with_settings(
+            renderer.state.device.clone(),
+            renderer.state.queue.clone(),
+            RenderSettings::default().with_memory_settings(memory),
+        );
+        let native = limited.encode_scene(&scene, width, height).unwrap();
+        assert!(matches!(
+            limited.render(&native, width, height),
+            Err(Error::Render(RenderError::IntermediateTexture(
+                vello_gpu::IntermediateTextureError::TooLarge {
+                    max_width: 1024,
+                    ..
+                }
+            )))
+        ));
     }
 
     #[test]
