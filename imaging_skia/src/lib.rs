@@ -1004,7 +1004,6 @@ fn supported_image_formats() -> Vec<ImageBufferFormat> {
 #[cfg(feature = "gpu")]
 impl TextureRenderer for SkiaRenderer {
     type TextureTarget = wgpu::Texture;
-    type Texture = wgpu::Texture;
 
     fn create(
         adapter: wgpu::Adapter,
@@ -1033,7 +1032,7 @@ impl TextureRenderer for SkiaRenderer {
         source: &mut dyn RenderSource,
         width: u32,
         height: u32,
-    ) -> Result<Self::Texture, TextureRendererError> {
+    ) -> Result<wgpu::Texture, TextureRendererError> {
         let texture = ScratchTexture::new(
             &self.state.device,
             width,

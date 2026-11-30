@@ -386,7 +386,6 @@ fn supported_image_formats() -> Vec<ImageBufferFormat> {
 
 impl TextureRenderer for VelloRenderer {
     type TextureTarget = TextureViewTarget;
-    type Texture = wgpu::Texture;
 
     fn create(
         _adapter: wgpu::Adapter,
@@ -417,7 +416,7 @@ impl TextureRenderer for VelloRenderer {
         source: &mut dyn RenderSource,
         width: u32,
         height: u32,
-    ) -> Result<Self::Texture, TextureRendererError> {
+    ) -> Result<wgpu::Texture, TextureRendererError> {
         let native = self
             .encode_source(source, width, height)
             .map_err(map_texture_renderer_error)?;

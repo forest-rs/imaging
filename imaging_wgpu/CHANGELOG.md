@@ -23,6 +23,10 @@ The latest published `imaging_wgpu` release is [0.0.2](#002-2026-05-30), which w
   Delegate to the backend constructor and map initialization failures to `TextureRendererError`.
   Existing callers can continue to use the concrete constructors.
 
+- `TextureRenderer::render_source_texture` now returns `wgpu::Texture` directly. Remove
+  `type Texture` from trait implementations, replace `R::Texture` with `wgpu::Texture`,
+  and simplify bounds such as `R: TextureRenderer<Texture = wgpu::Texture>` to `R: TextureRenderer`.
+
 ## [0.0.2][] (2026-05-30)
 
 This release has an [MSRV][] of 1.92.
