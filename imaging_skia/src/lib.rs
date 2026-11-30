@@ -210,7 +210,7 @@ pub use wgpu;
 #[derive(Debug)]
 pub enum Error {
     /// The source failed shared paint validation.
-    InvalidScene(ValidateError),
+    InvalidSource(ValidateError),
     /// No supported Ganesh backend was available for the active platform or `wgpu` backend.
     #[cfg(feature = "gpu")]
     UnsupportedGpuBackend,
@@ -256,7 +256,7 @@ impl core::error::Error for Error {
         match self {
             #[cfg(feature = "gpu")]
             Self::FlushGpuSurface(err) => Some(err),
-            Self::InvalidScene(err) => Some(err),
+            Self::InvalidSource(err) => Some(err),
             _ => None,
         }
     }
@@ -669,7 +669,7 @@ impl SkiaCpuRenderer {
         height: u16,
         image: &mut RgbaImage,
     ) -> Result<(), Error> {
-        scene.validate().map_err(Error::InvalidScene)?;
+        scene.validate().map_err(Error::InvalidSource)?;
         self.resize(i32::from(width), i32::from(height));
         self.reset();
         let mut sink = SkCanvasSink::new_with_caches(
@@ -740,7 +740,7 @@ impl ImageRenderer for SkiaCpuRenderer {
             Self::checked_size(target.width, target.height).map_err(map_image_renderer_error)?;
         source
             .validate()
-            .map_err(Error::InvalidScene)
+            .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
         self.resize(width, height);
         self.reset();
@@ -752,7 +752,7 @@ impl ImageRenderer for SkiaCpuRenderer {
         sink.set_tolerance(self.tolerance);
         source
             .paint_after_validation(&mut sink)
-            .map_err(Error::InvalidScene)
+            .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
         sink.finish().map_err(map_image_renderer_error)?;
         self.read_into_target(target)
@@ -769,13 +769,13 @@ fn encode_source_to_picture<S: RenderSource + ?Sized>(
     image_cache: Rc<RefCell<ImageCache>>,
     font_cache: SkiaFontCache,
 ) -> Result<sk::Picture, Error> {
-    source.validate().map_err(Error::InvalidScene)?;
+    source.validate().map_err(Error::InvalidSource)?;
     let bounds = kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
     let mut sink = SkPictureRecorderSink::new_with_caches(bounds, Some(image_cache), font_cache);
     sink.set_tolerance(tolerance);
     source
         .paint_after_validation(&mut sink)
-        .map_err(Error::InvalidScene)?;
+        .map_err(Error::InvalidSource)?;
     sink.finish_picture()
 }
 
@@ -877,7 +877,7 @@ impl SkiaGpuRendererState {
         source: &mut dyn RenderSource,
         texture: &wgpu::Texture,
     ) -> Result<(), Error> {
-        source.validate().map_err(Error::InvalidScene)?;
+        source.validate().map_err(Error::InvalidSource)?;
         self.prepare_texture_for_skia(texture)?;
         let mut surface = self.backend.wrap_texture(texture)?;
         surface.canvas().clear(sk::Color::TRANSPARENT);
@@ -889,7 +889,7 @@ impl SkiaGpuRendererState {
         sink.set_tolerance(self.tolerance);
         source
             .paint_after_validation(&mut sink)
-            .map_err(Error::InvalidScene)?;
+            .map_err(Error::InvalidSource)?;
         sink.finish()?;
         self.backend
             .flush_surface(&mut surface, sk::gpu::SyncCpu::No)
@@ -1179,8 +1179,8 @@ impl ImageRenderer for SkiaRenderer {
 
 fn map_image_renderer_error(error: Error) -> ImageRendererError {
     match error {
-        Error::InvalidScene(error) => {
-            ImageRendererError::Content(RenderContentError::InvalidScene(error))
+        Error::InvalidSource(error) => {
+            ImageRendererError::Content(RenderContentError::InvalidSource(error))
         }
         Error::UnsupportedExternalImage => {
             ImageRendererError::Unsupported(RenderUnsupportedError::ExternalImage)
@@ -1243,8 +1243,8 @@ fn map_readback_image_error(error: ReadbackError) -> ImageRendererError {
 #[cfg(feature = "gpu")]
 fn map_texture_renderer_error(error: Error) -> TextureRendererError {
     match error {
-        Error::InvalidScene(error) => {
-            TextureRendererError::Content(RenderContentError::InvalidScene(error))
+        Error::InvalidSource(error) => {
+            TextureRendererError::Content(RenderContentError::InvalidSource(error))
         }
         Error::UnsupportedExternalImage => {
             TextureRendererError::Unsupported(RenderUnsupportedError::ExternalImage)

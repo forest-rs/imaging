@@ -255,7 +255,7 @@ pub enum Error {
     /// An external image has no binding on this renderer.
     UnboundImage(imaging::ExternalImage),
     /// The source failed shared paint validation.
-    InvalidScene(ValidateError),
+    InvalidSource(ValidateError),
     /// The requested dimensions differ from the render target texture's dimensions.
     InvalidTargetDimensions,
     /// An inline image brush could not be uploaded or requires a renderer-backed sink.
@@ -472,7 +472,7 @@ impl VelloHybridRenderer {
         width: u32,
         height: u32,
     ) -> Result<VelloHybridScene, Error> {
-        source.validate().map_err(Error::InvalidScene)?;
+        source.validate().map_err(Error::InvalidSource)?;
         let (width, height) = VelloHybridRendererState::checked_size(width, height)?;
         let mut native = VelloHybridScene::new_with_level(width, height, self.state.level);
         native.reset();
@@ -482,7 +482,7 @@ impl VelloHybridRenderer {
             sink.set_tolerance(tolerance);
             source
                 .paint_after_validation(&mut sink)
-                .map_err(Error::InvalidScene)?;
+                .map_err(Error::InvalidSource)?;
             sink.finish()?;
         }
         Ok(native)
@@ -716,8 +716,8 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         Error::UnboundImage(image) => {
             TextureRendererError::Content(RenderContentError::UnboundImage(image))
         }
-        Error::InvalidScene(error) => {
-            TextureRendererError::Content(RenderContentError::InvalidScene(error))
+        Error::InvalidSource(error) => {
+            TextureRendererError::Content(RenderContentError::InvalidSource(error))
         }
         Error::InvalidTargetDimensions => {
             TextureRendererError::Target(TextureTargetError::InvalidTarget(
