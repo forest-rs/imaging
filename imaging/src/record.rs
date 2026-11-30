@@ -1167,10 +1167,7 @@ mod tests {
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
-            composite: Composite {
-                alpha: 2.0,
-                ..Composite::default()
-            },
+            composite: Composite::new(peniko::BlendMode::default(), 2.0),
         });
         assert_eq!(
             scene.validate(),

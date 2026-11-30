@@ -156,7 +156,7 @@ where
             .with_transform(transform);
         let group = GroupRef::new()
             .with_clip(clip)
-            .with_composite(Composite::new(blend.into(), alpha));
+            .with_composite(Composite::new(blend.into(), alpha.clamp(0.0, 1.0)));
         self.sink.push_group(group);
         self.layer_stack.push(LayerKind::Group);
     }
@@ -327,31 +327,33 @@ mod tests {
 
     #[test]
     fn imaging_sink_translates_isolated_groups() {
-        let mut scene = Scene::new();
-        {
-            let mut sink = ImagingSink::new(&mut scene);
-            velato::RenderSink::push_layer(
-                &mut sink,
-                BlendMode::from(Mix::Multiply),
-                0.5,
-                Affine::translate((4.0, 6.0)),
-                &Rect::new(0.0, 0.0, 8.0, 9.0),
-            );
-            velato::RenderSink::pop_layer(&mut sink);
-            sink.finish().expect("balanced sink");
-        }
+        for (opacity, expected) in [(-0.5, 0.0), (0.5, 0.5), (1.5, 1.0)] {
+            let mut scene = Scene::new();
+            {
+                let mut sink = ImagingSink::new(&mut scene);
+                velato::RenderSink::push_layer(
+                    &mut sink,
+                    BlendMode::from(Mix::Multiply),
+                    opacity,
+                    Affine::translate((4.0, 6.0)),
+                    &Rect::new(0.0, 0.0, 8.0, 9.0),
+                );
+                velato::RenderSink::pop_layer(&mut sink);
+                sink.finish().expect("balanced sink");
+            }
 
-        assert_eq!(scene.validate(), Ok(()));
-        let Command::PushGroup(group_id) = scene.commands()[0] else {
-            panic!("expected push group");
-        };
-        let group = scene.group(group_id);
-        assert_eq!(
-            group.composite,
-            Composite::new(BlendMode::from(Mix::Multiply), 0.5)
-        );
-        assert!(group.clip.is_some());
-        assert!(matches!(scene.commands()[1], Command::PopGroup));
+            assert_eq!(scene.validate(), Ok(()));
+            let Command::PushGroup(group_id) = scene.commands()[0] else {
+                panic!("expected push group");
+            };
+            let group = scene.group(group_id);
+            assert_eq!(
+                group.composite,
+                Composite::new(BlendMode::from(Mix::Multiply), expected)
+            );
+            assert!(group.clip.is_some());
+            assert!(matches!(scene.commands()[1], Command::PopGroup));
+        }
     }
 
     #[test]

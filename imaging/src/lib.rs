@@ -270,18 +270,19 @@ impl BlurredRoundedRect {
 pub struct Composite {
     /// Blend mode used by the draw.
     pub blend: BlendMode,
-    /// Alpha multiplier in `0..=1`.
+    /// Alpha multiplier. Validation requires a finite value in `0..=1`.
     pub alpha: f32,
 }
 
 impl Composite {
-    /// Create compositing state with a blend mode and alpha multiplier.
+    /// Create compositing state, preserving the supplied alpha for validation.
+    ///
+    /// An alpha outside `0..=1` or a NaN produces
+    /// [`ValidationErrorKind::InvalidAlpha`](crate::validation::ValidationErrorKind::InvalidAlpha)
+    /// when the command is validated.
     #[inline]
-    pub fn new(blend: BlendMode, alpha: f32) -> Self {
-        Self {
-            blend,
-            alpha: alpha.clamp(0.0, 1.0),
-        }
+    pub const fn new(blend: BlendMode, alpha: f32) -> Self {
+        Self { blend, alpha }
     }
 }
 
