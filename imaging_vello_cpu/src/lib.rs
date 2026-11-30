@@ -93,6 +93,7 @@ use vello_cpu::{Glyph as VelloGlyph, Pixmap, PixmapMut, RenderContext, RenderSet
 
 /// Errors that can occur when rendering via Vello CPU.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
@@ -106,11 +107,25 @@ pub enum Error {
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidSource(err) => core::fmt::Display::fmt(err, f),
+            Self::UnsupportedExternalImage => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
+            }
+            Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::Internal(message) => write!(f, "Vello CPU renderer error: {message}"),
+        }
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::InvalidSource(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Renderer that executes `imaging` commands using `vello_cpu`.
 #[derive(Debug)]

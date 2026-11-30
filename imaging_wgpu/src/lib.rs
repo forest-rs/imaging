@@ -20,6 +20,7 @@ pub use wgpu;
 
 /// Failure to bind a texture to an external image.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextureImageError {
     /// Texture dimensions, usage, or layout do not match the image.
     InvalidTexture(&'static str),
@@ -91,6 +92,7 @@ pub fn validate_image_texture(
 
 /// Shared texture-render-target failures surfaced by texture renderers.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum TextureTargetError {
     /// The supplied texture target is not compatible with the renderer.
     InvalidTarget(&'static str),
@@ -129,6 +131,7 @@ impl core::error::Error for TextureTargetError {}
 
 /// Shared texture-rendering error type for `wgpu` texture renderers.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum TextureRendererError {
     /// Source/content-related failure.
     Content(imaging::render::RenderContentError),

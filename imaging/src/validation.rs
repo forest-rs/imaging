@@ -33,7 +33,10 @@
 //! }
 //!
 //! let error = sink.finish().unwrap_err();
-//! assert_eq!(error.kind, ValidationErrorKind::InvalidAlpha);
+//! match error.kind {
+//!     ValidationErrorKind::InvalidAlpha => {}
+//!     _ => panic!("unexpected validation error: {error}"),
+//! }
 //!
 //! let (scene, first_error) = sink.into_inner();
 //! assert!(scene.commands().is_empty());
@@ -116,6 +119,7 @@ impl ValidationError {
 
 /// The rule a [`ValidationError`] reports as violated.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ValidationErrorKind {
     /// A value that must be finite was NaN or infinite.
     NonFinite {

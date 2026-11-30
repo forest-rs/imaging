@@ -14,6 +14,7 @@ use super::{
 
 /// Invalid data in a filter graph.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FilterGraphError {
     /// The overall filter region was invalid.
     InvalidRegion,

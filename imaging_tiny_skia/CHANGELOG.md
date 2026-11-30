@@ -15,6 +15,9 @@ on 2026-XX-XX. You can find its changes [documented below](#001-2026-xx-xx).
 
 ### Changed
 
+- `Error` is now non-exhaustive. Add a fallback arm to downstream matches. Error messages describe
+  the failure, and `Error::source` exposes wrapped causes.
+
 - Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
 
 ## [0.0.1][] (2026-XX-XX)

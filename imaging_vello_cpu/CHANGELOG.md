@@ -23,6 +23,9 @@ on 2026-05-30. You can find its changes [documented below](#002-2026-05-30).
 
 ### Changed
 
+- `Error` is now non-exhaustive. Add a fallback arm to downstream matches. Error messages describe
+  the failure, and `Error::source` exposes wrapped causes.
+
 - Updated to `vello_cpu` 0.4, `vello_common` 0.4, and Glifo 0.5. ([#83][])
 - Use `imaging::Image::Raster` for image brushes on this backend. Renderer-bound images return
   `Error::UnsupportedExternalImage`. ([#74][])
