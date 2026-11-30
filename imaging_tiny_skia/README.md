@@ -29,6 +29,9 @@ This crate provides a CPU renderer that consumes `imaging::record::Scene` values
 The implementation was integrated from Floem's tiny-skia renderer and adapted to match the
 public renderer shape used by the other `imaging_*` backends.
 
+The default `std` feature enables standard-library support. For an alloc-only build,
+disable default features and enable `libm`.
+
 Group filters are evaluated in destination coordinates. Transforms that require a rotated
 anisotropic or sheared blur kernel return [`Error::UnsupportedFilter`].
 
@@ -47,8 +50,8 @@ Licensed under either of
 
 at your option.
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you,
-as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Portions of this adapter derive from Floem's tiny-skia renderer and carry the
+[Floem MIT license notice](LICENSE-FLOEM).
 
 ## Contribution
 

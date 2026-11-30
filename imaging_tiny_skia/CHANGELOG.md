@@ -8,30 +8,26 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest published `imaging_tiny_skia` release is [0.0.1](#001-2026-xx-xx), which was released
-on 2026-XX-XX. You can find its changes [documented below](#001-2026-xx-xx).
+## Unreleased
 
-## [Unreleased]
+This is the first crates.io release of the tiny-skia CPU backend.
 
-### Changed
+- Render recorded scenes and streaming commands into RGBA8 buffers with `TinySkiaRenderer`.
+  The default configuration uses `std`. For alloc-only targets, disable default features and
+  enable `libm`.
+- Supports alpha and luminance masks, ordered group filter chains, and synthetic glyph
+  emboldening. Group filter graphs return `Error::UnsupportedFilter`. ([#94][])
+- For users of the Git version, update pattern matches from `Error::InvalidScene` to
+  `Error::InvalidSource`.
 
 - `Error` is now non-exhaustive. Add a fallback arm to downstream matches. Error messages describe
   the failure, and `Error::source` exposes wrapped causes.
-
-- Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
 
 ### Fixed
 
 - Empty clip paths and zero-area clip intersections suppress drawing until popped. Isolated groups
   preserve inherited clips when popping their own clips.
 
-## [0.0.1][] (2026-XX-XX)
-
-This release has an [MSRV][] of 1.92.
-
-This is the initial release.
-
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_tiny_skia-v0.0.1...HEAD
-[0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_tiny_skia-v0.0.1
+[#94]: https://github.com/forest-rs/imaging/pull/94
 
 [MSRV]: README.md#minimum-supported-rust-version-msrv
