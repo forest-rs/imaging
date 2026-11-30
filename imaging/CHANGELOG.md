@@ -20,6 +20,9 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 ### Changed
 
+- `Composite::new` preserves its alpha argument. Validation reports `InvalidAlpha` for values
+  outside `0..=1` and for NaN. Callers that rely on saturation can pass `alpha.clamp(0.0, 1.0)`.
+
 - Renamed `RenderContentError::InvalidScene` to `RenderContentError::InvalidSource`. Update pattern matches to the new name.
 
 - Renderer implementations should call `RenderSource::paint_after_validation` after
