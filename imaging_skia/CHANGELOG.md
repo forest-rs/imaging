@@ -8,10 +8,13 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest published `imaging_skia` release is [0.0.1](#001-2026-05-21), which was released on
-2026-05-21. You can find its changes [documented below](#001-2026-05-21).
+The latest release notes for `imaging_skia` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
+
+## [0.0.2][] (2026-12-01)
+
+This release has an [MSRV][] of 1.92.
 
 ### Added
 
@@ -26,7 +29,7 @@ The latest published `imaging_skia` release is [0.0.1](#001-2026-05-21), which w
 ### Changed
 
 - `Error` is now non-exhaustive. Add a fallback arm to downstream matches. Error messages describe
-  the failure, and `Error::source` exposes wrapped causes.
+  the failure, and `Error::source` exposes wrapped causes. ([#113][] by [@waywardmonkeys][])
 
 - Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
 - Updated `skia-safe` to 0.158.0. GPU rendering now reports Ganesh flush and submission failures
@@ -67,7 +70,10 @@ This is the initial release.
 [#99]: https://github.com/forest-rs/imaging/pull/99
 [#104]: https://github.com/forest-rs/imaging/pull/104
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.1...HEAD
+[#113]: https://github.com/forest-rs/imaging/pull/113
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.2...HEAD
+[0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.1...imaging_skia-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_skia-v0.0.1
 
 [MSRV]: README.md#minimum-supported-rust-version-msrv

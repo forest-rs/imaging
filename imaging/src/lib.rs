@@ -76,7 +76,7 @@
 //! `no_std` builds, disable default features and enable `libm`:
 //!
 //! ```toml
-//! imaging = { version = "0.0.1", default-features = false, features = ["libm"] }
+//! imaging = { version = "0.0.2", default-features = false, features = ["libm"] }
 //! ```
 //!
 //! Images use [`ImageBrush`] and [`ImageBrushRef`] throughout fills, strokes, glyph runs, and

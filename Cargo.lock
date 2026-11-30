@@ -1095,7 +1095,7 @@ checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
 name = "imaging"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "kurbo",
  "peniko",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_conformance"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "imaging",
  "kurbo",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_examples"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "image",
  "imaging",
@@ -1120,7 +1120,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_skia"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ash",
  "imaging",
@@ -1136,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_snapshot_tests"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "imaging",
  "imaging_skia",
@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_tiny_skia"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "bytemuck",
  "core_maths",
@@ -1171,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_vello"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "imaging",
  "imaging_wgpu",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_vello_cpu"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "glifo",
  "imaging",
@@ -1196,7 +1196,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_vello_hybrid"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "glifo",
  "imaging",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_wgpu"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "imaging",
  "wgpu",
@@ -1219,7 +1219,7 @@ dependencies = [
 
 [[package]]
 name = "imaging_wind_tunnel"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "indexmap"
@@ -2529,7 +2529,7 @@ checksum = "0193cc4331cfd2f3d2011ef287590868599a2f33c3e69bc22c1a3d3acf9e02fb"
 
 [[package]]
 name = "svg_imaging"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "hashbrown 0.17.2",
  "image",
@@ -2896,7 +2896,7 @@ dependencies = [
 
 [[package]]
 name = "velato_imaging"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "imaging",
  "kurbo",
@@ -3513,7 +3513,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "clap",
  "kompari",
