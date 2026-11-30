@@ -12,6 +12,9 @@
 //! The implementation was integrated from Floem's tiny-skia renderer and adapted to match the
 //! public renderer shape used by the other `imaging_*` backends.
 //!
+//! The default `std` feature enables standard-library support. For an alloc-only build,
+//! disable default features and enable `libm`.
+//!
 //! Group filters are evaluated in destination coordinates. Transforms that require a rotated
 //! anisotropic or sheared blur kernel return [`Error::UnsupportedFilter`].
 
