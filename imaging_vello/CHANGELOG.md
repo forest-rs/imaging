@@ -13,15 +13,35 @@ The latest published `imaging_vello` release is [0.0.2](#002-2026-05-30), which 
 
 ## [Unreleased]
 
+### Added
+
+- Added alpha masks and synthetic glyph emboldening.
+  ([#75][] and [#79][] by [@waywardmonkeys][])
+- Bind caller-owned textures with `imaging_wgpu::TextureImageRenderer` and draw them as
+  `imaging::ExternalImage` values. Encoded scenes retain their bindings and sample live
+  texture contents. ([#74][] by [@waywardmonkeys][])
+- `VelloRenderer` implements `TextureRenderer::create(adapter, device, queue)` for GPU resources owned by the caller. The backend uses the supplied device and queue. ([#99][])
+
 ### Changed
 
 - `Error` is now non-exhaustive. Add a fallback arm to downstream matches. Error messages describe
   the failure, and `Error::source` exposes wrapped causes.
 
 - Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
-
 - Applications select graphics backends through their `wgpu` 30 dependency. Add `wgpu = "30.0.2"`
   to keep using the default backends.
+- Updated to Vello 0.12 and `wgpu` 30.0.2. Remove the `vello-0-7`, `vello-0-8`, and
+  `vello-0-9` features and upgrade caller-owned GPU handles to `wgpu` 30.
+- Use `VelloScene` for encoding, recording, and rendering. Wrap native `vello::Scene`
+  commands with `VelloScene::from`, or use `VelloSceneSink::with_renderer` to record
+  with external images. Call `finish()` to consume the sink and commit the recording.
+  Render scenes that reference external images with the renderer that encoded them.
+  ([#74][] by [@waywardmonkeys][])
+- Groups containing a filter graph return `Error::UnsupportedFilter`. ([#94][])
+
+### Fixed
+
+- Glyph compositing applies opacity once. ([#73][] by [@waywardmonkeys][])
 
 ## [0.0.2][] (2026-05-30)
 
@@ -44,6 +64,13 @@ This is the initial release.
 [@waywardmonkeys]: https://github.com/waywardmonkeys
 
 [#64]: https://github.com/forest-rs/imaging/pull/64
+
+[#73]: https://github.com/forest-rs/imaging/pull/73
+[#74]: https://github.com/forest-rs/imaging/pull/74
+[#75]: https://github.com/forest-rs/imaging/pull/75
+[#79]: https://github.com/forest-rs/imaging/pull/79
+[#94]: https://github.com/forest-rs/imaging/pull/94
+[#99]: https://github.com/forest-rs/imaging/pull/99
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.2...HEAD
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.1...imaging_vello-v0.0.2

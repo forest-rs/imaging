@@ -21,6 +21,11 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 - Isolated groups can retain a filter graph with `GroupRef::with_filter_graph`. Filter graphs
   describe filter regions, primitive inputs, color interpolation, and a selected output.
+- Added `Image`, `ImageRef`, and `ExternalImage` so fills, strokes, glyph runs, and
+  `Painter::draw_image` can sample either shared raster pixels or a resource bound by a
+  renderer. Use `Scene::has_external_images` when deciding whether to cache rendered output.
+  ([#74][] by [@waywardmonkeys][])
+- Added a learning path, a guide to recording and rendering, and runnable examples. ([#51][])
 
 ### Changed
 
@@ -29,22 +34,36 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 - `Composite::new` preserves its alpha argument. Validation reports `InvalidAlpha` for values
   outside `0..=1` and for NaN. Callers that rely on saturation can pass `alpha.clamp(0.0, 1.0)`.
-
 - Renamed `RenderContentError::InvalidScene` to `RenderContentError::InvalidSource`. Update pattern matches to the new name.
-
 - Renderer implementations should call `RenderSource::paint_after_validation` after
   `RenderSource::validate` succeeds. Closure and custom sources now receive the shared
   validation checks while drawing. A recorded scene is checked once before drawing.
-
 - `Scene::validate` and `ValidatingSink::finish` now return the same `validation::ValidationError`.
   Match on `error.kind` using `ValidationErrorKind` and read the active context from `error.contexts`.
   The existing `record::ValidateError` name also refers to this type.
   Retained scenes now check draw payloads and applied masks with the streaming rules.
   An undefined group mask ID returns `UndefinedMask`.
-
 - For struct literals and direct assignment, wrap `GroupRef::filters` in
   `FilterEffectsRef::Chain` and `record::Group::filters` in `FilterEffects::Chain`.
   `GroupRef::with_filters` accepts a simple filter slice.
+- Paint commands and retained scenes now use `imaging::Brush`, `BrushRef`, `ImageBrush`,
+  and `ImageBrushRef`. Update explicit types and pattern matches in command sinks and
+  retained-scene code. The `Painter` builders and `draw_image` still accept Peniko inputs
+  through conversions. ([#74][] by [@waywardmonkeys][])
+- Filter offsets and standard deviations now use `f64`. Convert existing `f32` inputs
+  and set `filter_transform` to `Affine::IDENTITY` in group struct literals when filters
+  already use destination coordinates. Use `GroupRef::with_filter_transform` for filters
+  authored in local coordinates. Scene replay carries that transform with the group, and
+  validation checks filter parameters and transforms. ([#77][] by [@waywardmonkeys][])
+- Defined synthetic glyph emboldening as finite, nonnegative outline expansion along each
+  glyph-local axis in font-size pixels. Adjust values previously supplied in device units.
+  ([#79][] by [@waywardmonkeys][])
+- Clarified how to configure the fill, stroke, and glyph-run builders.
+  ([#70][] by [@ratmice][])
+
+### Fixed
+
+- A quarter turn correctly swaps the axes of a one-dimensional Gaussian blur.
 
 - `DiagnosticKind` is now non-exhaustive. Add a wildcard arm such as
   `_ => report(diagnostic.summary())` to handle new diagnostic kinds in downstream matches.
@@ -63,6 +82,14 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 This release has an [MSRV][] of 1.92.
 
 This is the initial release.
+
+[@ratmice]: https://github.com/ratmice
+[@waywardmonkeys]: https://github.com/waywardmonkeys
+[#51]: https://github.com/forest-rs/imaging/pull/51
+[#70]: https://github.com/forest-rs/imaging/pull/70
+[#74]: https://github.com/forest-rs/imaging/pull/74
+[#77]: https://github.com/forest-rs/imaging/pull/77
+[#79]: https://github.com/forest-rs/imaging/pull/79
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging-v0.0.1...HEAD
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging-v0.0.1
