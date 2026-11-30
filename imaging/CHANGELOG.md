@@ -52,6 +52,12 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 - `TransparentDraw` now requires normal source-over blending. For glyph runs, it checks
   composite opacity, since color glyphs can paint with a transparent foreground brush.
 
+### Fixed
+
+- Diagnostics for empty clips, empty groups, and identity groups report the context active at
+  the opening command when context and drawing scopes cross.
+- Clips attached to groups report the same geometry diagnostics as standalone clips.
+
 ## [0.0.1][] (2026-05-21)
 
 This release has an [MSRV][] of 1.92.

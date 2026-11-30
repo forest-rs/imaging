@@ -10,7 +10,7 @@
 //! [`crate::record::Scene::diagnose`] is the retained convenience entry point; it replays the
 //! scene into a `DiagnosingSink` and may add retained-only findings in the future.
 
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
 
 use peniko::BlendMode;
 
@@ -57,6 +57,8 @@ pub enum DiagnosticKind {
     /// An unfiltered group uses normal source-over blending with zero opacity.
     TransparentGroup,
     /// An isolated group has no clip, no mask, no filters, and default compositing.
+    /// Isolation can still affect how the contents blend with the backdrop. Removing the group
+    /// can change the rendered pixels.
     IdentityGroup,
     /// A group references a retained mask with no draws or filters that can generate pixels.
     EmptyMaskScene,
@@ -124,11 +126,20 @@ pub struct Diagnostic {
     pub kind: DiagnosticKind,
     /// Command index associated with the finding.
     pub command_index: u32,
-    /// Active context stack at the point of the finding.
+    /// Context stack active at the associated command, outermost first.
     pub contexts: Vec<ContextNote>,
 }
 
 impl Diagnostic {
+    fn at(kind: DiagnosticKind, command_index: u32, contexts: &[ContextFrame]) -> Self {
+        Self {
+            level: DiagnosticLevel::Warning,
+            kind,
+            command_index,
+            contexts: contexts.iter().map(|frame| frame.note.clone()).collect(),
+        }
+    }
+
     /// Short human-readable description of the finding.
     #[must_use]
     pub const fn summary(&self) -> &'static str {
@@ -136,16 +147,29 @@ impl Diagnostic {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
-struct ScopeFrame {
+#[derive(Clone, Debug)]
+struct ContextFrame {
+    note: ContextNote,
     command_index: u32,
     draw_count: u32,
 }
 
-#[derive(Copy, Clone, Debug)]
-struct GroupFrame {
+#[derive(Debug)]
+struct ScopeFrame {
     command_index: u32,
     draw_count: u32,
+    contexts: Arc<Vec<ContextFrame>>,
+}
+
+impl ScopeFrame {
+    fn diagnostic(&self, kind: DiagnosticKind) -> Diagnostic {
+        Diagnostic::at(kind, self.command_index, &self.contexts)
+    }
+}
+
+#[derive(Debug)]
+struct GroupFrame {
+    scope: ScopeFrame,
     is_identity: bool,
 }
 
@@ -163,8 +187,8 @@ pub struct DiagnosingSink<S> {
     diagnostics: Vec<Diagnostic>,
     command_index: u32,
     draw_count: u32,
-    context_stack: Vec<ContextNote>,
-    context_frames: Vec<ScopeFrame>,
+    // Open clips and groups share this stack until a context changes.
+    context_stack: Arc<Vec<ContextFrame>>,
     clip_frames: Vec<ScopeFrame>,
     group_frames: Vec<GroupFrame>,
 }
@@ -178,8 +202,7 @@ impl<S> DiagnosingSink<S> {
             diagnostics: Vec::new(),
             command_index: 0,
             draw_count: 0,
-            context_stack: Vec::new(),
-            context_frames: Vec::new(),
+            context_stack: Arc::default(),
             clip_frames: Vec::new(),
             group_frames: Vec::new(),
         }
@@ -210,12 +233,33 @@ impl<S> DiagnosingSink<S> {
     }
 
     fn push_diagnostic(&mut self, kind: DiagnosticKind) {
-        self.diagnostics.push(Diagnostic {
-            level: DiagnosticLevel::Warning,
+        self.diagnostics.push(Diagnostic::at(
             kind,
+            self.command_index,
+            &self.context_stack,
+        ));
+    }
+
+    fn scope_frame(&self) -> ScopeFrame {
+        ScopeFrame {
             command_index: self.command_index,
-            contexts: self.context_stack.clone(),
-        });
+            draw_count: self.draw_count,
+            contexts: Arc::clone(&self.context_stack),
+        }
+    }
+
+    fn diagnose_clip(&mut self, clip: &ClipRef<'_>) {
+        if let ClipRef::Fill { shape, .. } = clip
+            && geometry_ref_is_zero_area_rect(shape)
+        {
+            self.push_diagnostic(DiagnosticKind::ZeroAreaRect);
+        }
+        if clip_uses_empty_path(clip) {
+            self.push_diagnostic(DiagnosticKind::EmptyPath);
+        }
+        if clip_uses_zero_width_stroke(clip) {
+            self.push_diagnostic(DiagnosticKind::ZeroWidthStroke);
+        }
     }
 
     fn finish_command(&mut self) {
@@ -231,8 +275,8 @@ where
     S: PaintSink,
 {
     fn push_context(&mut self, context: ContextRef<'_>) {
-        self.context_stack.push(context_note(context));
-        self.context_frames.push(ScopeFrame {
+        Arc::make_mut(&mut self.context_stack).push(ContextFrame {
+            note: context_note(context),
             command_index: self.command_index,
             draw_count: self.draw_count,
         });
@@ -241,36 +285,23 @@ where
     }
 
     fn pop_context(&mut self) {
-        if let Some(frame) = self.context_frames.pop()
+        if let Some(frame) = self.context_stack.last()
             && frame.draw_count == self.draw_count
         {
-            self.push_diagnostic(DiagnosticKind::EmptyContext);
-            self.diagnostics
-                .last_mut()
-                .expect("just pushed diagnostic")
-                .command_index = frame.command_index;
+            self.diagnostics.push(Diagnostic::at(
+                DiagnosticKind::EmptyContext,
+                frame.command_index,
+                &self.context_stack,
+            ));
         }
         self.inner.pop_context();
-        self.context_stack.pop();
+        Arc::make_mut(&mut self.context_stack).pop();
         self.finish_command();
     }
 
     fn push_clip(&mut self, clip: ClipRef<'_>) {
-        if let ClipRef::Fill { shape, .. } = &clip
-            && geometry_ref_is_zero_area_rect(shape)
-        {
-            self.push_diagnostic(DiagnosticKind::ZeroAreaRect);
-        }
-        if clip_uses_empty_path(&clip) {
-            self.push_diagnostic(DiagnosticKind::EmptyPath);
-        }
-        if clip_uses_zero_width_stroke(&clip) {
-            self.push_diagnostic(DiagnosticKind::ZeroWidthStroke);
-        }
-        self.clip_frames.push(ScopeFrame {
-            command_index: self.command_index,
-            draw_count: self.draw_count,
-        });
+        self.diagnose_clip(&clip);
+        self.clip_frames.push(self.scope_frame());
         self.inner.push_clip(clip);
         self.finish_command();
     }
@@ -279,17 +310,17 @@ where
         if let Some(frame) = self.clip_frames.pop()
             && frame.draw_count == self.draw_count
         {
-            self.push_diagnostic(DiagnosticKind::EmptyClip);
             self.diagnostics
-                .last_mut()
-                .expect("just pushed diagnostic")
-                .command_index = frame.command_index;
+                .push(frame.diagnostic(DiagnosticKind::EmptyClip));
         }
         self.inner.pop_clip();
         self.finish_command();
     }
 
     fn push_group(&mut self, group: GroupRef<'_>) {
+        if let Some(clip) = &group.clip {
+            self.diagnose_clip(clip);
+        }
         if group.filters.is_empty()
             && is_normal_source_over(group.composite)
             && group.composite.alpha == 0.0
@@ -302,8 +333,7 @@ where
             self.push_diagnostic(DiagnosticKind::EmptyMaskScene);
         }
         self.group_frames.push(GroupFrame {
-            command_index: self.command_index,
-            draw_count: self.draw_count,
+            scope: self.scope_frame(),
             is_identity: group_is_identity(&group),
         });
         if filters_can_paint(group.filters) {
@@ -315,18 +345,12 @@ where
 
     fn pop_group(&mut self) {
         if let Some(frame) = self.group_frames.pop() {
-            if frame.draw_count == self.draw_count {
-                self.push_diagnostic(DiagnosticKind::EmptyGroup);
+            if frame.scope.draw_count == self.draw_count {
                 self.diagnostics
-                    .last_mut()
-                    .expect("just pushed diagnostic")
-                    .command_index = frame.command_index;
+                    .push(frame.scope.diagnostic(DiagnosticKind::EmptyGroup));
             } else if frame.is_identity {
-                self.push_diagnostic(DiagnosticKind::IdentityGroup);
                 self.diagnostics
-                    .last_mut()
-                    .expect("just pushed diagnostic")
-                    .command_index = frame.command_index;
+                    .push(frame.scope.diagnostic(DiagnosticKind::IdentityGroup));
             }
         }
         self.inner.pop_group();
@@ -422,6 +446,12 @@ impl Scene {
     /// produced by replaying this scene into a [`DiagnosingSink`]. Future
     /// [`DiagnosticScope::RetainedScene`] findings may be appended here without affecting the
     /// streaming API.
+    ///
+    /// Call [`Scene::validate`] first when the scene may contain invalid resource references.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a group references a mask ID absent from this scene.
     #[must_use]
     pub fn diagnose(&self) -> Vec<Diagnostic> {
         let mut sink = DiagnosingSink::new(NullSink);
@@ -549,6 +579,82 @@ mod tests {
     use crate::record::{
         AppliedMask, Clip, ContextId, Draw, Geometry, Group, Mask, ResolvedSourceLocation,
     };
+
+    #[test]
+    fn scope_findings_keep_the_context_at_the_opening_command() {
+        let mut sink = DiagnosingSink::new(Scene::new());
+        let rect = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let opener = ContextRef::label("opener", Some(SourceLocationRef::new("scene.rs", 3, 1)));
+        let closer = ContextRef::label("closer", Some(SourceLocationRef::new("scene.rs", 8, 1)));
+
+        sink.push_context(opener);
+        sink.push_group(GroupRef::new());
+        sink.push_clip(ClipRef::fill(rect));
+        sink.push_group(GroupRef::new());
+        sink.pop_context();
+        sink.push_context(closer);
+        sink.pop_group();
+        sink.pop_clip();
+        Painter::new(&mut sink).fill_rect(rect, Color::WHITE);
+        sink.pop_group();
+        sink.pop_context();
+
+        let (scene, findings) = sink.into_inner();
+        scene.validate().unwrap();
+        assert_eq!(scene.diagnose(), findings);
+        assert_eq!(
+            findings
+                .iter()
+                .map(|d| (d.kind, d.command_index))
+                .collect::<Vec<_>>(),
+            [
+                (DiagnosticKind::EmptyContext, 0),
+                (DiagnosticKind::EmptyGroup, 3),
+                (DiagnosticKind::EmptyClip, 2),
+                (DiagnosticKind::IdentityGroup, 1),
+            ]
+        );
+        for finding in findings {
+            assert_eq!(finding.contexts, [context_note(opener)]);
+        }
+    }
+
+    #[test]
+    fn group_clips_report_the_same_geometry_findings_as_standalone_clips() {
+        let mut sink = DiagnosingSink::new(Scene::new());
+        let rect = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let empty = BezPath::new();
+        let stroke = Stroke::new(0.0);
+        for clip in [
+            ClipRef::fill(Rect::new(1.0, 1.0, 1.0, 5.0)),
+            ClipRef::stroke(&empty, &stroke),
+        ] {
+            sink.push_clip(clip.clone());
+            Painter::new(&mut sink).fill_rect(rect, Color::WHITE);
+            sink.pop_clip();
+            sink.push_group(GroupRef::new().with_clip(clip));
+            Painter::new(&mut sink).fill_rect(rect, Color::WHITE);
+            sink.pop_group();
+        }
+
+        let (scene, findings) = sink.into_inner();
+        scene.validate().unwrap();
+        assert_eq!(scene.diagnose(), findings);
+        assert_eq!(
+            findings
+                .iter()
+                .map(|d| (d.kind, d.command_index))
+                .collect::<Vec<_>>(),
+            [
+                (DiagnosticKind::ZeroAreaRect, 0),
+                (DiagnosticKind::ZeroAreaRect, 3),
+                (DiagnosticKind::EmptyPath, 6),
+                (DiagnosticKind::ZeroWidthStroke, 6),
+                (DiagnosticKind::EmptyPath, 9),
+                (DiagnosticKind::ZeroWidthStroke, 9),
+            ]
+        );
+    }
 
     #[test]
     fn diagnose_reports_zero_area_for_filled_rectangles() {
