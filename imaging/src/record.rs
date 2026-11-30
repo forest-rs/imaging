@@ -744,8 +744,8 @@ impl Scene {
 
     /// Append another retained scene with an extra transform applied to its commands.
     ///
-    /// The extra transform prefixes clip transforms, draw transforms, group clip transforms, and
-    /// Existing brush transforms are preserved as-is.
+    /// As in [`replay_transformed`], the extra transform prefixes clip, draw, mask, and filter
+    /// transforms. Brush transforms are preserved.
     pub fn append_transformed(&mut self, other: &Self, transform: Affine) {
         self.reserve_like(other);
         replay_transformed(other, self, transform);
