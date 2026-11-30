@@ -165,8 +165,8 @@ pub struct CpuBufferTarget<'a> {
     pub format: CpuBufferFormat,
 }
 
-/// Cache key for rasterized glyphs, replacing cosmic-text's `CacheKey`.
-/// Uses Parley's font blob identity + swash-compatible glyph parameters.
+/// Identifies a rasterized glyph by font face, glyph ID, size, subpixel position,
+/// hinting, and synthetic style.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphCacheKey {
     font_blob_id: u64,
