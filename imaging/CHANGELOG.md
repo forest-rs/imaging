@@ -24,12 +24,6 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 ### Changed
 
-- `DiagnosticKind` is now non-exhaustive. Add a wildcard arm such as
-  `_ => report(diagnostic.summary())` to handle new diagnostic kinds in downstream matches.
-
-- `TransparentDraw` now requires normal source-over blending. For glyph runs, it checks
-  composite opacity, since color glyphs can paint with a transparent foreground brush.
-
 - `Composite::new` preserves its alpha argument. Validation reports `InvalidAlpha` for values
   outside `0..=1` and for NaN. Callers that rely on saturation can pass `alpha.clamp(0.0, 1.0)`.
 
@@ -48,6 +42,12 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 - For struct literals and direct assignment, wrap `GroupRef::filters` in
   `FilterEffectsRef::Chain` and `record::Group::filters` in `FilterEffects::Chain`.
   `GroupRef::with_filters` accepts a simple filter slice.
+
+- `DiagnosticKind` is now non-exhaustive. Add a wildcard arm such as
+  `_ => report(diagnostic.summary())` to handle new diagnostic kinds in downstream matches.
+
+- `TransparentDraw` now requires normal source-over blending. For glyph runs, it checks
+  composite opacity, since color glyphs can paint with a transparent foreground brush.
 
 ## [0.0.1][] (2026-05-21)
 
