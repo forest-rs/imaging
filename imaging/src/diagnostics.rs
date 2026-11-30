@@ -12,13 +12,15 @@
 
 use alloc::vec::Vec;
 
-use crate::BrushRef;
+use peniko::BlendMode;
+
+use crate::{BrushRef, GeometryRef};
 
 use crate::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GlyphRunRef, GroupRef, PaintSink,
     SourceLocationRef, StrokeRef,
     paint::NullSink,
-    record::{ContextNote, ResolvedSourceLocation, Scene},
+    record::{ContextNote, Glyph, ResolvedSourceLocation, Scene},
 };
 
 /// Scope of a diagnostic kind.
@@ -47,16 +49,22 @@ pub enum DiagnosticKind {
     EmptyClip,
     /// An isolated group contains no draws or filters that can generate pixels.
     EmptyGroup,
-    /// A draw is fully transparent and will not contribute visible output.
+    /// A draw uses normal source-over blending with a fully transparent source.
     TransparentDraw,
+    /// An unfiltered group uses normal source-over blending with zero opacity.
+    TransparentGroup,
     /// An isolated group has no clip, no mask, no filters, and default compositing.
     IdentityGroup,
     /// A group references a retained mask with no draws or filters that can generate pixels.
     EmptyMaskScene,
     /// A path-backed clip or draw contains no path elements.
     EmptyPath,
+    /// A filled rectangle or rounded rectangle has zero width or height.
+    ZeroAreaRect,
     /// A stroke-backed clip or draw has zero width.
     ZeroWidthStroke,
+    /// A glyph run contains no positioned glyphs.
+    EmptyGlyphRun,
     /// A blurred rounded rectangle uses a zero standard deviation.
     ZeroBlurredRoundedRect,
 }
@@ -71,11 +79,35 @@ impl DiagnosticKind {
             | Self::EmptyClip
             | Self::EmptyGroup
             | Self::TransparentDraw
+            | Self::TransparentGroup
             | Self::IdentityGroup
             | Self::EmptyMaskScene
             | Self::EmptyPath
+            | Self::ZeroAreaRect
             | Self::ZeroWidthStroke
+            | Self::EmptyGlyphRun
             | Self::ZeroBlurredRoundedRect => DiagnosticScope::StreamLocal,
+        }
+    }
+
+    /// Short human-readable description of the finding.
+    #[must_use]
+    pub const fn summary(self) -> &'static str {
+        match self {
+            Self::EmptyContext => "context contains no draws or pixel-generating filters",
+            Self::EmptyClip => "clip contains no draws or pixel-generating filters",
+            Self::EmptyGroup => "group contains no draws or pixel-generating filters",
+            Self::TransparentDraw => "source-over draw is fully transparent",
+            Self::TransparentGroup => "unfiltered source-over group has zero opacity",
+            Self::IdentityGroup => {
+                "isolated group uses default compositing without clip, mask, or filters"
+            }
+            Self::EmptyMaskScene => "group mask contains no draws or pixel-generating filters",
+            Self::EmptyPath => "path contains no elements",
+            Self::ZeroAreaRect => "filled rectangle has zero width or height",
+            Self::ZeroWidthStroke => "stroke has zero width",
+            Self::EmptyGlyphRun => "glyph run contains no glyphs",
+            Self::ZeroBlurredRoundedRect => "blurred rounded rectangle uses zero blur",
         }
     }
 }
@@ -91,6 +123,14 @@ pub struct Diagnostic {
     pub command_index: u32,
     /// Active context stack at the point of the finding.
     pub contexts: Vec<ContextNote>,
+}
+
+impl Diagnostic {
+    /// Short human-readable description of the finding.
+    #[must_use]
+    pub const fn summary(&self) -> &'static str {
+        self.kind.summary()
+    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -111,6 +151,9 @@ struct GroupFrame {
 /// This is the stream-local counterpart to [`Scene::diagnose`]. It observes the same borrowed
 /// command stream a backend sink would receive and records non-fatal findings such as empty scopes,
 /// transparent draws, and other no-op or suspicious constructs.
+///
+/// An empty glyph run can be detected from the iterator's upper bound or when the wrapped sink
+/// requests its first glyph. The wrapper does not advance the iterator on its own.
 #[derive(Debug)]
 pub struct DiagnosingSink<S> {
     inner: S,
@@ -210,6 +253,11 @@ where
     }
 
     fn push_clip(&mut self, clip: ClipRef<'_>) {
+        if let ClipRef::Fill { shape, .. } = &clip
+            && geometry_ref_is_zero_area_rect(shape)
+        {
+            self.push_diagnostic(DiagnosticKind::ZeroAreaRect);
+        }
         if clip_uses_empty_path(&clip) {
             self.push_diagnostic(DiagnosticKind::EmptyPath);
         }
@@ -239,6 +287,12 @@ where
     }
 
     fn push_group(&mut self, group: GroupRef<'_>) {
+        if group.filters.is_empty()
+            && is_normal_source_over(group.composite)
+            && group.composite.alpha == 0.0
+        {
+            self.push_diagnostic(DiagnosticKind::TransparentGroup);
+        }
         if let Some(mask) = &group.mask
             && !scene_has_paint(mask.mask.scene)
         {
@@ -278,10 +332,13 @@ where
 
     fn fill(&mut self, draw: FillRef<'_>) {
         self.draw_count += 1;
+        if geometry_ref_is_zero_area_rect(&draw.shape) {
+            self.push_diagnostic(DiagnosticKind::ZeroAreaRect);
+        }
         if draw_uses_empty_path_fill(&draw) {
             self.push_diagnostic(DiagnosticKind::EmptyPath);
         }
-        if draw_is_fully_transparent_fill(&draw) {
+        if draw_is_fully_transparent(draw.composite, draw.brush) {
             self.push_diagnostic(DiagnosticKind::TransparentDraw);
         }
         self.inner.fill(draw);
@@ -296,23 +353,28 @@ where
         if draw.stroke.width <= 0.0 {
             self.push_diagnostic(DiagnosticKind::ZeroWidthStroke);
         }
-        if draw_is_fully_transparent_stroke(&draw) {
+        if draw_is_fully_transparent(draw.composite, draw.brush) {
             self.push_diagnostic(DiagnosticKind::TransparentDraw);
         }
         self.inner.stroke(draw);
         self.finish_command();
     }
 
-    fn glyph_run(
-        &mut self,
-        draw: GlyphRunRef<'_>,
-        glyphs: &mut dyn Iterator<Item = crate::record::Glyph>,
-    ) {
+    fn glyph_run(&mut self, draw: GlyphRunRef<'_>, glyphs: &mut dyn Iterator<Item = Glyph>) {
         self.draw_count += 1;
-        if draw_is_fully_transparent_glyph_run(&draw) {
+        // A transparent foreground brush can still be used with a color glyph.
+        if is_normal_source_over(draw.composite) && draw.composite.alpha == 0.0 {
             self.push_diagnostic(DiagnosticKind::TransparentDraw);
         }
-        self.inner.glyph_run(draw, glyphs);
+        let mut observed = ObservedGlyphs {
+            first_is_empty: None,
+            glyphs,
+        };
+        let known_empty = observed.size_hint().1 == Some(0);
+        self.inner.glyph_run(draw, &mut observed);
+        if observed.first_is_empty.unwrap_or(known_empty) {
+            self.push_diagnostic(DiagnosticKind::EmptyGlyphRun);
+        }
         self.finish_command();
     }
 
@@ -321,11 +383,32 @@ where
         if draw.std_dev == 0.0 {
             self.push_diagnostic(DiagnosticKind::ZeroBlurredRoundedRect);
         }
-        if draw.composite.alpha <= 0.0 || draw.color.components[3] <= 0.0 {
+        if is_normal_source_over(draw.composite)
+            && (draw.composite.alpha == 0.0 || draw.color.components[3] == 0.0)
+        {
             self.push_diagnostic(DiagnosticKind::TransparentDraw);
         }
         self.inner.blurred_rounded_rect(draw);
         self.finish_command();
+    }
+}
+
+struct ObservedGlyphs<'a> {
+    glyphs: &'a mut dyn Iterator<Item = Glyph>,
+    first_is_empty: Option<bool>,
+}
+
+impl Iterator for ObservedGlyphs<'_> {
+    type Item = Glyph;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let next = self.glyphs.next();
+        self.first_is_empty.get_or_insert(next.is_none());
+        next
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.glyphs.size_hint()
     }
 }
 
@@ -412,29 +495,38 @@ fn draw_uses_empty_path_stroke(draw: &StrokeRef<'_>) -> bool {
     geometry_ref_is_empty_path(&draw.shape)
 }
 
-fn geometry_ref_is_empty_path(geometry: &crate::GeometryRef<'_>) -> bool {
+fn geometry_ref_is_empty_path(geometry: &GeometryRef<'_>) -> bool {
     match geometry {
-        crate::GeometryRef::Path(path) => path.is_empty(),
-        crate::GeometryRef::OwnedPath(path) => path.is_empty(),
-        crate::GeometryRef::Rect(_) | crate::GeometryRef::RoundedRect(_) => false,
+        GeometryRef::Path(path) => path.is_empty(),
+        GeometryRef::OwnedPath(path) => path.is_empty(),
+        GeometryRef::Rect(_) | GeometryRef::RoundedRect(_) => false,
     }
 }
 
-fn draw_is_fully_transparent_fill(draw: &FillRef<'_>) -> bool {
-    draw.composite.alpha <= 0.0 || brush_ref_is_fully_transparent(draw.brush)
+fn geometry_ref_is_zero_area_rect(geometry: &GeometryRef<'_>) -> bool {
+    let rect = match geometry {
+        GeometryRef::Rect(rect) => *rect,
+        GeometryRef::RoundedRect(rounded) => rounded.rect(),
+        GeometryRef::Path(_) | GeometryRef::OwnedPath(_) => return false,
+    };
+    rect.is_finite()
+        && rect.x0 <= rect.x1
+        && rect.y0 <= rect.y1
+        && (rect.x0 == rect.x1 || rect.y0 == rect.y1)
 }
 
-fn draw_is_fully_transparent_stroke(draw: &StrokeRef<'_>) -> bool {
-    draw.composite.alpha <= 0.0 || brush_ref_is_fully_transparent(draw.brush)
+fn is_normal_source_over(composite: Composite) -> bool {
+    composite.blend == BlendMode::default()
 }
 
-fn draw_is_fully_transparent_glyph_run(draw: &GlyphRunRef<'_>) -> bool {
-    draw.composite.alpha <= 0.0 || brush_ref_is_fully_transparent(draw.brush)
+fn draw_is_fully_transparent(composite: Composite, brush: BrushRef<'_>) -> bool {
+    is_normal_source_over(composite)
+        && (composite.alpha == 0.0 || brush_ref_is_fully_transparent(brush))
 }
 
 fn brush_ref_is_fully_transparent(brush: BrushRef<'_>) -> bool {
     match brush {
-        BrushRef::Solid(color) => color.components[3] <= 0.0,
+        BrushRef::Solid(color) => color.components[3] == 0.0,
         BrushRef::Gradient(_) | BrushRef::Image(_) => false,
     }
 }
@@ -454,6 +546,126 @@ mod tests {
     use crate::record::{
         AppliedMask, Clip, ContextId, Draw, Geometry, Group, Mask, ResolvedSourceLocation,
     };
+
+    #[test]
+    fn diagnose_reports_zero_area_for_filled_rectangles() {
+        let mut scene = Scene::new();
+        let rect = Rect::new(1.0, 1.0, 1.0, 5.0);
+        let line = Stroke::new(2.0);
+        let mut painter = Painter::new(&mut scene);
+        painter.push_clip(ClipRef::fill(rect.to_rounded_rect(1.0)));
+        painter.fill_rect(rect, Color::WHITE);
+        painter.pop_clip();
+        painter.push_clip(ClipRef::stroke(rect, &line));
+        painter.stroke(rect, &line, Color::WHITE).draw();
+        painter.fill_rect(Rect::new(3.0, 3.0, 1.0, 1.0), Color::WHITE);
+        painter.pop_clip();
+
+        let diagnostics = scene.diagnose();
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|d| (d.command_index, d.kind))
+                .collect::<Vec<_>>(),
+            [
+                (0, DiagnosticKind::ZeroAreaRect),
+                (1, DiagnosticKind::ZeroAreaRect)
+            ],
+        );
+        assert_eq!(
+            diagnostics[0].summary(),
+            "filled rectangle has zero width or height"
+        );
+    }
+
+    #[test]
+    fn diagnose_limits_transparency_findings_to_normal_source_over() {
+        use peniko::{Compose, Mix};
+
+        let mut scene = Scene::new();
+        let rect = Rect::new(0.0, 0.0, 4.0, 4.0);
+        let transparent = Composite::new(BlendMode::default(), 0.0);
+        let copy = Composite::new(BlendMode::new(Mix::Normal, Compose::Copy), 0.0);
+        let mut painter = Painter::new(&mut scene);
+        painter.with_group(GroupRef::new().with_composite(transparent), |p| {
+            p.fill_rect(rect, Color::WHITE);
+        });
+        painter.with_group(GroupRef::new().with_composite(copy), |p| {
+            p.fill_rect(rect, Color::WHITE);
+        });
+        let filters = [crate::Filter::flood(Color::WHITE)];
+        painter.with_group(
+            GroupRef::new()
+                .with_filters(&filters)
+                .with_composite(transparent),
+            |_| {},
+        );
+        painter
+            .fill(rect, Color::TRANSPARENT)
+            .composite(copy)
+            .draw();
+        painter.fill(rect, Color::TRANSPARENT).draw();
+
+        assert_eq!(
+            scene
+                .diagnose()
+                .iter()
+                .map(|d| (d.command_index, d.kind))
+                .collect::<Vec<_>>(),
+            [
+                (0, DiagnosticKind::TransparentGroup),
+                (9, DiagnosticKind::TransparentDraw)
+            ],
+        );
+    }
+
+    #[test]
+    fn diagnosing_glyph_runs_preserves_forwarding_and_replay() {
+        use alloc::sync::Arc;
+        use peniko::{Blob, FontData, Style};
+
+        let font = FontData::new(Blob::new(Arc::new([0_u8; 4])), 0);
+        let style = Style::Fill(Fill::NonZero);
+        let draw = || GlyphRunRef::new(&font, &style, Color::TRANSPARENT);
+        let mut sink = DiagnosingSink::new(Scene::new());
+        let expected_glyphs = [
+            Glyph {
+                id: 1,
+                x: 2.0,
+                y: 3.0,
+            },
+            Glyph {
+                id: 4,
+                x: 5.0,
+                y: 6.0,
+            },
+        ];
+        let mut glyphs = expected_glyphs.into_iter();
+        sink.glyph_run(draw(), &mut glyphs);
+        sink.glyph_run(draw(), &mut core::iter::from_fn(|| None));
+
+        let (scene, diagnostics) = sink.into_inner();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].command_index, 1);
+        assert_eq!(diagnostics[0].kind, DiagnosticKind::EmptyGlyphRun);
+        assert_eq!(scene.diagnose(), diagnostics);
+        let crate::record::Command::Draw(id) = scene.commands()[0] else {
+            panic!("expected a draw command");
+        };
+        let Draw::GlyphRun(run) = scene.draw_op(id) else {
+            panic!("expected a glyph run");
+        };
+        assert_eq!(run.glyphs, expected_glyphs);
+
+        let mut ignoring_sink = DiagnosingSink::new(NullSink);
+        ignoring_sink.glyph_run(
+            draw(),
+            &mut core::iter::from_fn(|| {
+                panic!("the wrapped sink never asks for a glyph");
+            }),
+        );
+        assert!(ignoring_sink.diagnostics().is_empty());
+    }
 
     #[test]
     fn diagnose_treats_source_independent_graphs_as_paint() {

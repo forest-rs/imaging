@@ -15,10 +15,18 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 ### Added
 
+- Diagnostics report zero-area filled rectangles, zero-opacity unfiltered source-over groups,
+  and empty glyph runs. Update exhaustive `DiagnosticKind` matches for `ZeroAreaRect`,
+  `TransparentGroup`, and `EmptyGlyphRun`. Use `Diagnostic::summary` or
+  `DiagnosticKind::summary` to display a short message.
+
 - Isolated groups can retain a filter graph with `GroupRef::with_filter_graph`. Filter graphs
   describe filter regions, primitive inputs, color interpolation, and a selected output.
 
 ### Changed
+
+- `TransparentDraw` now requires normal source-over blending. For glyph runs, it checks
+  composite opacity, since color glyphs can paint with a transparent foreground brush.
 
 - `Composite::new` preserves its alpha argument. Validation reports `InvalidAlpha` for values
   outside `0..=1` and for NaN. Callers that rely on saturation can pass `alpha.clamp(0.0, 1.0)`.
