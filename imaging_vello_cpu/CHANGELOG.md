@@ -13,7 +13,19 @@ on 2026-05-30. You can find its changes [documented below](#002-2026-05-30).
 
 ## [Unreleased]
 
+### Added
+
+- Groups support ordered filter chains. Gaussian blurs accept independent horizontal and vertical
+  standard deviations in destination coordinates. Drop shadows require equal deviations. Filters
+  that need a non-axis-aligned blur kernel return `Error::UnsupportedFilter`. ([#75][], [#77][])
+- Glyph runs support synthetic emboldening along each glyph-local axis in font-size pixels.
+  ([#79][])
+
 ### Changed
+
+- Updated to `vello_cpu` 0.4, `vello_common` 0.4, and Glifo 0.5. ([#83][])
+- Use `imaging::Image::Raster` for image brushes on this backend. Renderer-bound images return
+  `Error::UnsupportedExternalImage`. ([#74][])
 
 - Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
 
@@ -35,6 +47,11 @@ This is the initial release.
 [@waywardmonkeys]: https://github.com/waywardmonkeys
 
 [#64]: https://github.com/forest-rs/imaging/pull/64
+[#74]: https://github.com/forest-rs/imaging/pull/74
+[#75]: https://github.com/forest-rs/imaging/pull/75
+[#77]: https://github.com/forest-rs/imaging/pull/77
+[#79]: https://github.com/forest-rs/imaging/pull/79
+[#83]: https://github.com/forest-rs/imaging/pull/83
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello_cpu-v0.0.2...HEAD
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_vello_cpu-v0.0.1...imaging_vello_cpu-v0.0.2
