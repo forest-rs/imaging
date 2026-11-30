@@ -204,9 +204,6 @@ pub trait TextureRenderer: ImageRenderer {
     /// Concrete caller-owned target type consumed by this renderer.
     type TextureTarget;
 
-    /// Owned texture type returned by [`Self::render_source_texture`].
-    type Texture;
-
     /// Create a renderer using an existing wgpu adapter, device, and queue.
     ///
     /// Supply the adapter that created the device and the queue returned with that device.
@@ -235,11 +232,11 @@ pub trait TextureRenderer: ImageRenderer {
         target: Self::TextureTarget,
     ) -> Result<(), TextureRendererError>;
 
-    /// Render a source and return a backend-owned texture.
+    /// Render a source and return the resulting [`wgpu::Texture`].
     fn render_source_texture(
         &mut self,
         source: &mut dyn RenderSource,
         width: u32,
         height: u32,
-    ) -> Result<Self::Texture, TextureRendererError>;
+    ) -> Result<wgpu::Texture, TextureRendererError>;
 }
