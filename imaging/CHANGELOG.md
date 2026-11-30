@@ -8,16 +8,19 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was released on
-2026-05-21. You can find its changes [documented below](#001-2026-05-21).
+The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
+
+## [0.0.2][] (2026-12-01)
+
+This release has an [MSRV][] of 1.92.
 
 ### Added
 
 - Diagnostics report zero-area filled rectangles, zero-opacity unfiltered source-over groups,
   and empty glyph runs. Use `Diagnostic::summary` or `DiagnosticKind::summary` to display a
-  short message.
+  short message. ([#114][] by [@waywardmonkeys][])
 
 - Isolated groups can retain a filter graph with `GroupRef::with_filter_graph`. Filter graphs
   describe filter regions, primitive inputs, color interpolation, and a selected output.
@@ -29,8 +32,11 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 ### Changed
 
+- `DiagnosticKind` is now non-exhaustive. Add a wildcard arm such as
+  `_ => report(diagnostic.summary())` to handle new diagnostic kinds in downstream matches. ([#114][] by [@waywardmonkeys][])
+
 - The validation, filter graph, and renderer error enums are now non-exhaustive. Add a fallback
-  arm to downstream matches on these enums.
+  arm to downstream matches on these enums. ([#113][] by [@waywardmonkeys][])
 
 - `Composite::new` preserves its alpha argument. Validation reports `InvalidAlpha` for values
   outside `0..=1` and for NaN. Callers that rely on saturation can pass `alpha.clamp(0.0, 1.0)`.
@@ -65,17 +71,12 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 - A quarter turn correctly swaps the axes of a one-dimensional Gaussian blur.
 
-- `DiagnosticKind` is now non-exhaustive. Add a wildcard arm such as
-  `_ => report(diagnostic.summary())` to handle new diagnostic kinds in downstream matches.
-
 - `TransparentDraw` now requires normal source-over blending. For glyph runs, it checks
-  composite opacity, since color glyphs can paint with a transparent foreground brush.
-
-### Fixed
-
+  composite opacity, since color glyphs can paint with a transparent foreground brush. ([#114][] by [@waywardmonkeys][])
 - Diagnostics for empty clips, empty groups, and identity groups report the context active at
   the opening command when context and drawing scopes cross.
 - Clips attached to groups report the same geometry diagnostics as standalone clips.
+  ([#115][] by [@waywardmonkeys][])
 
 ## [0.0.1][] (2026-05-21)
 
@@ -91,7 +92,12 @@ This is the initial release.
 [#77]: https://github.com/forest-rs/imaging/pull/77
 [#79]: https://github.com/forest-rs/imaging/pull/79
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging-v0.0.1...HEAD
+[#113]: https://github.com/forest-rs/imaging/pull/113
+[#114]: https://github.com/forest-rs/imaging/pull/114
+[#115]: https://github.com/forest-rs/imaging/pull/115
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging-v0.0.2...HEAD
+[0.0.2]: https://github.com/forest-rs/imaging/compare/imaging-v0.0.1...imaging-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging-v0.0.1
 
 [MSRV]: README.md#minimum-supported-rust-version-msrv

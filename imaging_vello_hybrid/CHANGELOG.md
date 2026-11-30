@@ -8,10 +8,13 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest published `imaging_vello_hybrid` release is [0.0.2](#002-2026-05-30), which was
-released on 2026-05-30. You can find its changes [documented below](#002-2026-05-30).
+The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12-01).
 
 ## [Unreleased]
+
+## [0.0.3][] (2026-12-01)
+
+This release has an [MSRV][] of 1.92.
 
 ### Added
 
@@ -34,7 +37,7 @@ released on 2026-05-30. You can find its changes [documented below](#002-2026-05
 ### Changed
 
 - `Error` is now non-exhaustive. Add a fallback arm to downstream matches. Error messages describe
-  the failure, and `Error::source` exposes wrapped causes.
+  the failure, and `Error::source` exposes wrapped causes. ([#113][] by [@waywardmonkeys][])
 
 - Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
 - Applications select graphics backends through their `wgpu` 30 dependency. Add `wgpu = "30.0.2"`
@@ -86,7 +89,10 @@ This is the initial release.
 [#94]: https://github.com/forest-rs/imaging/pull/94
 [#99]: https://github.com/forest-rs/imaging/pull/99
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.2...HEAD
+[#113]: https://github.com/forest-rs/imaging/pull/113
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.3...HEAD
+[0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.2...imaging_vello_hybrid-v0.0.3
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.1...imaging_vello_hybrid-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_vello_hybrid-v0.0.1
 

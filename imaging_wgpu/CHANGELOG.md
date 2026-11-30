@@ -8,10 +8,13 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest published `imaging_wgpu` release is [0.0.2](#002-2026-05-30), which was released on
-2026-05-30. You can find its changes [documented below](#002-2026-05-30).
+The latest release notes for `imaging_wgpu` are for [0.0.3](#003-2026-12-01).
 
 ## [Unreleased]
+
+## [0.0.3][] (2026-12-01)
+
+This release has an [MSRV][] of 1.92.
 
 ### Added
 
@@ -23,7 +26,7 @@ The latest published `imaging_wgpu` release is [0.0.2](#002-2026-05-30), which w
 ### Changed
 
 - Texture image, target, renderer, and headless initialization errors are now non-exhaustive. Add a
-  fallback arm to downstream matches.
+  fallback arm to downstream matches. ([#113][] by [@waywardmonkeys][])
 
 - `TextureRenderer` implementations must now implement `create(adapter, device, queue)`.
   Delegate to the backend constructor and map initialization failures to `TextureRendererError`.
@@ -34,7 +37,7 @@ The latest published `imaging_wgpu` release is [0.0.2](#002-2026-05-30), which w
 
 - `TextureRenderer::render_source_texture` now returns `wgpu::Texture` directly. Remove
   `type Texture` from trait implementations, replace `R::Texture` with `wgpu::Texture`,
-  and simplify bounds such as `R: TextureRenderer<Texture = wgpu::Texture>` to `R: TextureRenderer`.
+  and simplify bounds such as `R: TextureRenderer<Texture = wgpu::Texture>` to `R: TextureRenderer`. ([#112][] by [@waywardmonkeys][])
 
 ## [0.0.2][] (2026-05-30)
 
@@ -57,7 +60,11 @@ This is the initial release.
 
 [#74]: https://github.com/forest-rs/imaging/pull/74
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.2...HEAD
+[#112]: https://github.com/forest-rs/imaging/pull/112
+[#113]: https://github.com/forest-rs/imaging/pull/113
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.3...HEAD
+[0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.2...imaging_wgpu-v0.0.3
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.1...imaging_wgpu-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_wgpu-v0.0.1
 

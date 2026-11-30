@@ -8,10 +8,13 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest published `svg_imaging` release is [0.0.1](#001-2026-05-21), which was released on
-2026-05-21. You can find its changes [documented below](#001-2026-05-21).
+The latest release notes for `svg_imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
+
+## [0.0.2][] (2026-12-01)
+
+This release has an [MSRV][] of 1.92.
 
 ### Added
 
@@ -24,7 +27,7 @@ The latest published `svg_imaging` release is [0.0.1](#001-2026-05-21), which wa
 ### Changed
 
 - `Error` is now non-exhaustive. Add a fallback arm to downstream matches. SVG parse errors
-  expose the underlying `usvg` error through `Error::source`.
+  expose the underlying `usvg` error through `Error::source`. ([#113][] by [@waywardmonkeys][])
 
 - `svg_imaging` now explicitly requires `std`. Remove `std` and `libm` from the
   features listed on `svg_imaging` dependencies, and remove any forwarding entries
@@ -50,7 +53,10 @@ This is the initial release.
 [#74]: https://github.com/forest-rs/imaging/pull/74
 [#78]: https://github.com/forest-rs/imaging/pull/78
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/svg_imaging-v0.0.1...HEAD
+[#113]: https://github.com/forest-rs/imaging/pull/113
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/svg_imaging-v0.0.2...HEAD
+[0.0.2]: https://github.com/forest-rs/imaging/compare/svg_imaging-v0.0.1...svg_imaging-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/svg_imaging-v0.0.1
 
 [MSRV]: README.md#minimum-supported-rust-version-msrv
