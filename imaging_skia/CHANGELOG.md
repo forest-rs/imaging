@@ -13,6 +13,13 @@ The latest published `imaging_skia` release is [0.0.1](#001-2026-05-21), which w
 
 ## [Unreleased]
 
+### Added
+
+- Isolated groups can evaluate branching filter graphs through native Skia image filters.
+  The group transform positions the filter region and its primitives. Skia applies the graph
+  output before the group mask and isolated clip. Unsupported configurations return
+  `Error::UnsupportedFilter`. ([#95][])
+
 ### Changed
 
 - Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
@@ -26,6 +33,8 @@ The latest published `imaging_skia` release is [0.0.1](#001-2026-05-21), which w
 This release has an [MSRV][] of 1.92.
 
 This is the initial release.
+
+[#95]: https://github.com/forest-rs/imaging/pull/95
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.1...HEAD
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_skia-v0.0.1
