@@ -19,6 +19,9 @@ The latest published `imaging_wgpu` release is [0.0.2](#002-2026-05-30), which w
 
 ### Changed
 
+- Texture image, target, renderer, and headless initialization errors are now non-exhaustive. Add a
+  fallback arm to downstream matches.
+
 - `TextureRenderer` implementations must now implement `create(adapter, device, queue)`.
   Delegate to the backend constructor and map initialization failures to `TextureRendererError`.
   Existing callers can continue to use the concrete constructors.

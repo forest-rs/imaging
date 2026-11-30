@@ -15,6 +15,8 @@ The latest published `velato_imaging` release is [0.0.1](#001-2026-05-21), which
 
 ### Changed
 
+- `Error` is now non-exhaustive. Add a fallback arm to downstream matches.
+
 - Updated the re-exported Velato to 0.12. Custom implementations of `velato::RenderSink` must implement `draw_image`.
   Use `ImagingSink::with_images` to render raster layers from decoded images keyed by Lottie asset ID.
 

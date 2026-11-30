@@ -249,6 +249,7 @@ pub use scene_sink::VelloHybridSceneSink;
 
 /// Errors that can occur when rendering via Vello hybrid.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The encoded scene belongs to a different renderer.
     WrongRenderer,
@@ -276,11 +277,44 @@ pub enum Error {
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::WrongRenderer => f.write_str("encoded scene belongs to a different renderer"),
+            Self::UnboundImage(image) => write!(
+                f,
+                "external image ({} × {}) has no renderer binding",
+                image.width(),
+                image.height()
+            ),
+            Self::InvalidSource(err) => core::fmt::Display::fmt(err, f),
+            Self::InvalidTargetDimensions => {
+                f.write_str("render dimensions must match the target texture")
+            }
+            Self::UnsupportedImageBrush => f.write_str(
+                "Vello hybrid could not upload the image brush or requires a renderer-backed sink",
+            ),
+            Self::UnsupportedGlyphBlend => {
+                f.write_str("Vello hybrid does not support destructive glyph blending")
+            }
+            Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedMask => f.write_str("Vello hybrid does not support luminance masks"),
+            Self::UnsupportedBlurredRoundedRect => f.write_str(
+                "Vello hybrid cannot represent these blurred rounded rectangle parameters",
+            ),
+            Self::Render(err) => write!(f, "Vello hybrid rendering failed: {err}"),
+            Self::Internal(message) => write!(f, "Vello hybrid renderer error: {message}"),
+        }
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::InvalidSource(error) => Some(error),
+            Self::Render(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct VelloHybridRendererState {
@@ -770,9 +804,11 @@ fn map_texture_to_image_error(error: TextureRendererError) -> ImageRendererError
                     "no supported GPU backend was available for the supplied wgpu setup",
                 ))
             }
+            other => ImageRendererError::backend(other),
         },
         TextureRendererError::Unsupported(error) => ImageRendererError::Unsupported(error),
         TextureRendererError::Backend(error) => ImageRendererError::Backend(error),
+        other => ImageRendererError::backend(other),
     }
 }
 

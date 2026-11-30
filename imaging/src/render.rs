@@ -92,6 +92,7 @@ where
 
 /// Shared source/content failures surfaced by renderer traits.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum RenderContentError {
     /// The source failed shared validation before or during painting.
     InvalidSource(record::ValidateError),
@@ -108,7 +109,12 @@ impl core::fmt::Display for RenderContentError {
         match self {
             Self::InvalidSource(error) => core::fmt::Display::fmt(error, f),
             Self::UnboundImage(image) => {
-                write!(f, "external image has no renderer binding: {image:?}")
+                write!(
+                    f,
+                    "external image ({} × {}) has no renderer binding",
+                    image.width(),
+                    image.height()
+                )
             }
             Self::InvalidFontData => f.write_str("backend could not decode font data"),
             Self::InvalidGlyphId => f.write_str("backend could not represent a glyph identifier"),
@@ -127,6 +133,7 @@ impl core::error::Error for RenderContentError {
 
 /// Shared unsupported-feature failures surfaced by renderer traits.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum RenderUnsupportedError {
     /// An image brush was encountered on a backend that cannot render it.
     ImageBrush,
@@ -166,6 +173,7 @@ impl core::error::Error for RenderUnsupportedError {}
 
 /// Shared GPU readback failures surfaced by image renderers.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum GpuReadbackError {
     /// A GPU readback required for image output failed while polling the device.
     DevicePoll,
@@ -191,6 +199,7 @@ impl core::error::Error for GpuReadbackError {}
 
 /// Image-target-specific failures surfaced by image renderers.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ImageTargetError {
     /// The supplied image target is not compatible with the renderer output.
     InvalidTarget(&'static str),
@@ -255,6 +264,7 @@ impl ImageBufferFormat {
 
 /// Shared image-rendering error type for image renderers.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ImageRendererError {
     /// Source/content-related failure.
     Content(RenderContentError),

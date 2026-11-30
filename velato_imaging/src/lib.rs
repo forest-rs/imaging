@@ -42,6 +42,7 @@ enum LayerKind {
 
 /// Errors returned by the Velato-to-imaging adapter.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     /// The Velato layer stack did not balance correctly when translated to imaging.
     UnbalancedLayerStack,

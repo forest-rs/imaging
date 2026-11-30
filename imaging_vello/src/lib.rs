@@ -173,6 +173,7 @@ pub use scene_sink::VelloSceneSink;
 
 /// Errors that can occur when rendering via Vello.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
@@ -202,11 +203,41 @@ pub enum Error {
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidSource(err) => core::fmt::Display::fmt(err, f),
+            Self::UnboundImage(image) => write!(
+                f,
+                "external image ({} × {}) has no renderer binding",
+                image.width(),
+                image.height()
+            ),
+            Self::WrongRenderer => f.write_str("encoded scene belongs to a different renderer"),
+            Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedMask => core::fmt::Display::fmt(&RenderUnsupportedError::Mask, f),
+            Self::UnsupportedGlyphBlend => {
+                f.write_str("Vello glyphs require the default blend mode")
+            }
+            Self::UnsupportedBlurredRoundedRectBlend => {
+                f.write_str("Vello blurred rounded rectangles require the default blend mode")
+            }
+            Self::UnbalancedLayerStack => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::UnbalancedLayerStack, f)
+            }
+            Self::Render(err) => write!(f, "Vello rendering failed: {err}"),
+            Self::Internal(message) => write!(f, "Vello renderer error: {message}"),
+        }
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::InvalidSource(error) => Some(error),
+            Self::Render(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct ExternalTexture {
@@ -596,9 +627,11 @@ fn map_texture_to_image_error(error: TextureRendererError) -> ImageRendererError
                     "no supported GPU backend was available for the supplied wgpu setup",
                 ))
             }
+            other => ImageRendererError::backend(other),
         },
         TextureRendererError::Unsupported(error) => ImageRendererError::Unsupported(error),
         TextureRendererError::Backend(error) => ImageRendererError::Backend(error),
+        other => ImageRendererError::backend(other),
     }
 }
 
@@ -674,6 +707,21 @@ mod tests {
     use kurbo::Rect;
     use peniko::Color;
     use pollster::block_on;
+
+    #[test]
+    fn render_error_reports_native_cause() {
+        let error = Error::Render(vello::Error::NoCompatibleDevice);
+        let source = core::error::Error::source(&error).unwrap();
+
+        assert!(matches!(
+            source.downcast_ref::<vello::Error>(),
+            Some(vello::Error::NoCompatibleDevice)
+        ));
+        assert_eq!(
+            error.to_string(),
+            format!("Vello rendering failed: {source}")
+        );
+    }
 
     fn solid_scene(color: Color, width: f64, height: f64) -> Scene {
         let mut scene = Scene::new();

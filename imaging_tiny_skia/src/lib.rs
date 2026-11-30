@@ -41,7 +41,7 @@ use imaging::{
     record::{Command, Scene, ValidateError},
     render::{
         ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError, ImageTargetError,
-        RenderContentError, RenderSource,
+        RenderContentError, RenderSource, RenderUnsupportedError,
     },
 };
 use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Stroke as KurboStroke, Vec2};
@@ -73,6 +73,7 @@ type Result<T, E = Error> = core::result::Result<T, E>;
 
 /// Errors that can occur when rendering via tiny-skia.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
@@ -90,11 +91,31 @@ pub enum Error {
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidSource(err) => core::fmt::Display::fmt(err, f),
+            Self::UnsupportedTargetFormat => {
+                core::fmt::Display::fmt(&ImageTargetError::UnsupportedTargetFormat, f)
+            }
+            Self::InvalidTargetBuffer => {
+                core::fmt::Display::fmt(&ImageTargetError::InvalidTargetBuffer, f)
+            }
+            Self::UnsupportedExternalImage => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
+            }
+            Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::Internal(message) => write!(f, "tiny-skia renderer error: {message}"),
+        }
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::InvalidSource(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Byte channel ordering for caller-owned CPU targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3327,11 +3348,9 @@ fn map_image_renderer_error(error: Error) -> ImageRendererError {
             ImageRendererError::Target(ImageTargetError::InvalidTargetBuffer)
         }
         Error::UnsupportedExternalImage => {
-            ImageRendererError::Unsupported(imaging::render::RenderUnsupportedError::ExternalImage)
+            ImageRendererError::Unsupported(RenderUnsupportedError::ExternalImage)
         }
-        Error::UnsupportedFilter => {
-            ImageRendererError::Unsupported(imaging::render::RenderUnsupportedError::Filter)
-        }
+        Error::UnsupportedFilter => ImageRendererError::Unsupported(RenderUnsupportedError::Filter),
         other => ImageRendererError::backend(other),
     }
 }
@@ -5655,7 +5674,14 @@ mod tests {
                 format: CpuBufferFormat::RGBA8_OPAQUE,
             },
         );
-        assert!(matches!(result, Err(Error::InvalidSource(_))));
+        let error = result.unwrap_err();
+        assert!(matches!(error, Error::InvalidSource(_)));
+        assert_eq!(
+            alloc::format!("{error}"),
+            "validation failed: pop_clip without matching push_clip"
+        );
+        let source = core::error::Error::source(&error).unwrap();
+        assert!(source.is::<ValidateError>());
         assert_eq!(pixels, [0x5a; 16]);
     }
 

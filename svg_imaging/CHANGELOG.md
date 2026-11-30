@@ -23,6 +23,9 @@ The latest published `svg_imaging` release is [0.0.1](#001-2026-05-21), which wa
 
 ### Changed
 
+- `Error` is now non-exhaustive. Add a fallback arm to downstream matches. SVG parse errors
+  expose the underlying `usvg` error through `Error::source`.
+
 - `svg_imaging` now explicitly requires `std`. Remove `std` and `libm` from the
   features listed on `svg_imaging` dependencies, and remove any forwarding entries
   for `svg_imaging/std` or `svg_imaging/libm` from your crate features.

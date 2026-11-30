@@ -22,6 +22,9 @@ The latest published `imaging_skia` release is [0.0.1](#001-2026-05-21), which w
 
 ### Changed
 
+- `Error` is now non-exhaustive. Add a fallback arm to downstream matches. Error messages describe
+  the failure, and `Error::source` exposes wrapped causes.
+
 - Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
 
 - Updated `skia-safe` to 0.158.0. GPU rendering now reports Ganesh flush and submission failures

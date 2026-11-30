@@ -208,6 +208,7 @@ pub use wgpu;
 
 /// Errors that can occur when rendering via Skia.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
@@ -247,7 +248,48 @@ pub enum Error {
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            #[cfg(feature = "gpu")]
+            Self::UnsupportedGpuBackend => {
+                core::fmt::Display::fmt(&TextureTargetError::UnsupportedGpuBackend, f)
+            }
+            #[cfg(feature = "gpu")]
+            Self::CreateGpuContext(message) => {
+                write!(f, "could not create a Skia GPU context: {message}")
+            }
+            #[cfg(feature = "gpu")]
+            Self::CreateGpuSurface => {
+                core::fmt::Display::fmt(&TextureTargetError::CreateGpuSurface, f)
+            }
+            #[cfg(feature = "gpu")]
+            Self::FlushGpuSurface(err) => {
+                write!(f, "could not flush or submit the Skia GPU surface: {err}")
+            }
+            #[cfg(feature = "gpu")]
+            Self::UnsupportedGpuTextureFormat => {
+                core::fmt::Display::fmt(&TextureTargetError::UnsupportedTextureFormat, f)
+            }
+            #[cfg(feature = "gpu")]
+            Self::InvalidGpuTextureTarget(message) => {
+                write!(f, "invalid Skia GPU texture target: {message}")
+            }
+            Self::InvalidSource(err) => core::fmt::Display::fmt(err, f),
+            Self::UnsupportedImageTargetFormat => {
+                core::fmt::Display::fmt(&ImageTargetError::UnsupportedTargetFormat, f)
+            }
+            Self::UnsupportedExternalImage => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
+            }
+            Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedGlyphTransform => {
+                f.write_str("Skia does not support this per-glyph transform")
+            }
+            Self::InvalidFontData => {
+                core::fmt::Display::fmt(&RenderContentError::InvalidFontData, f)
+            }
+            Self::InvalidGlyphId => core::fmt::Display::fmt(&RenderContentError::InvalidGlyphId, f),
+            Self::Internal(message) => write!(f, "Skia renderer error: {message}"),
+        }
     }
 }
 

@@ -20,6 +20,9 @@ The latest published `imaging` release is [0.0.1](#001-2026-05-21), which was re
 
 ### Changed
 
+- The validation, filter graph, and renderer error enums are now non-exhaustive. Add a fallback
+  arm to downstream matches on these enums.
+
 - `Composite::new` preserves its alpha argument. Validation reports `InvalidAlpha` for values
   outside `0..=1` and for NaN. Callers that rely on saturation can pass `alpha.clamp(0.0, 1.0)`.
 

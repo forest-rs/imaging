@@ -64,6 +64,7 @@ pub use document::{ParseOptions, RenderOptions, SvgDocument};
 
 /// Error produced while parsing or rendering SVG content.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The source SVG could not be parsed by `usvg`.
     Parse(usvg::Error),
@@ -77,10 +78,30 @@ impl core::fmt::Display for Error {
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Parse(error) => Some(error),
+        }
+    }
+}
 
 impl From<usvg::Error> for Error {
     fn from(value: usvg::Error) -> Self {
         Self::Parse(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_error_exposes_usvg_cause() {
+        let error = SvgDocument::from_data(b"not SVG", &ParseOptions::default()).unwrap_err();
+        let source = core::error::Error::source(&error).unwrap();
+
+        assert!(source.is::<usvg::Error>());
+        assert_eq!(error.to_string(), format!("failed to parse SVG: {source}"));
     }
 }

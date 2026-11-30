@@ -17,6 +17,7 @@ pub struct HeadlessDevice {
 
 /// Failure to acquire the handles for headless rendering.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum HeadlessInitError {
     /// The application enabled no wgpu backend for this target.
     NoBackend,

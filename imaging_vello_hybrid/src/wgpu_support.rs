@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use imaging::RgbaImage;
+use imaging::render::{GpuReadbackError, ImageTargetError};
 use std::sync::mpsc;
 
 #[derive(Debug)]
@@ -15,7 +16,15 @@ pub(crate) enum ReadbackError {
 
 impl core::fmt::Display for ReadbackError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::DevicePoll => core::fmt::Display::fmt(&GpuReadbackError::DevicePoll, f),
+            Self::CallbackDropped => core::fmt::Display::fmt(&GpuReadbackError::CallbackDropped, f),
+            Self::BufferMap => core::fmt::Display::fmt(&GpuReadbackError::BufferMap, f),
+            Self::InvalidTargetStride => f.write_str("image target row stride too small"),
+            Self::InvalidTargetBuffer => {
+                core::fmt::Display::fmt(&ImageTargetError::InvalidTargetBuffer, f)
+            }
+        }
     }
 }
 
