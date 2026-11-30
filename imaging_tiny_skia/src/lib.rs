@@ -518,11 +518,21 @@ struct Glyph {
 
 #[derive(Clone)]
 pub(crate) struct ClipPath {
-    path: Path,
+    path: Option<Path>,
     fill_rule: FillRule,
     rect: Rect,
     simple_rect: Option<Rect>,
     stroke_source: Option<(Path, TinyStroke)>,
+}
+
+impl ClipPath {
+    const EMPTY: Self = Self {
+        path: None,
+        fill_rule: FillRule::Winding,
+        rect: Rect::ZERO,
+        simple_rect: Some(Rect::ZERO),
+        stroke_source: None,
+    };
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -716,8 +726,9 @@ struct Layer<'a> {
     pixmap: LayerPixmap<'a>,
     origin: Point,
     base_clip: Option<ClipPath>,
+    inherited_clips: Vec<ClipPath>,
     clip_stack: Vec<ClipPath>,
-    /// clip is stored with the transform at the time clip is called
+    /// Device-space bounds of the active clip. A zero-area rectangle clips out every pixel.
     clip: Option<Rect>,
     simple_clip: Option<Rect>,
     draw_bounds: Option<Rect>,
@@ -769,6 +780,7 @@ impl Layer<'static> {
             ),
             origin: Point::ZERO,
             base_clip: None,
+            inherited_clips: Vec::new(),
             clip_stack: Vec::new(),
             clip: None,
             simple_clip: None,
@@ -789,6 +801,7 @@ impl Layer<'static> {
         blend_mode: BlendMode,
         alpha: f32,
         clip: ClipPath,
+        inherited_clips: Vec<ClipPath>,
         origin: Point,
         width: u32,
         height: u32,
@@ -799,6 +812,7 @@ impl Layer<'static> {
             ),
             origin,
             base_clip: Some(clip),
+            inherited_clips,
             clip_stack: Vec::new(),
             clip: None,
             simple_clip: None,
@@ -819,14 +833,11 @@ impl Layer<'static> {
 }
 
 impl<'a> Layer<'a> {
-    fn all_clips<'b>(
-        &'b self,
-        extra_clips: &'b [ClipPath],
-    ) -> impl Iterator<Item = &'b ClipPath> + 'b {
+    fn all_clips(&self) -> impl Iterator<Item = &ClipPath> {
         self.base_clip
             .iter()
+            .chain(self.inherited_clips.iter())
             .chain(self.clip_stack.iter())
-            .chain(extra_clips.iter())
     }
 
     fn active_mask(&self) -> Option<&Mask> {
@@ -841,6 +852,7 @@ impl<'a> Layer<'a> {
             ),
             origin: Point::ZERO,
             base_clip: None,
+            inherited_clips: Vec::new(),
             clip_stack: Vec::new(),
             clip: None,
             simple_clip: None,
@@ -945,7 +957,11 @@ impl<'a> Layer<'a> {
         if clip.simple_rect.is_some() {
             Self::write_mask_rect_to(mask, clip.rect);
         } else {
-            mask.fill_path(&clip.path, clip.fill_rule, true, Transform::identity());
+            let path = clip
+                .path
+                .as_ref()
+                .expect("non-rectangular fill clip has a path");
+            mask.fill_path(path, clip.fill_rule, true, Transform::identity());
         }
     }
 
@@ -964,31 +980,33 @@ impl<'a> Layer<'a> {
             }
             return;
         }
-        mask.intersect_path(&clip.path, clip.fill_rule, true, Transform::identity());
+        let path = clip
+            .path
+            .as_ref()
+            .expect("non-rectangular fill clip has a path");
+        mask.intersect_path(path, clip.fill_rule, true, Transform::identity());
+    }
+
+    fn set_empty_clip(&mut self) {
+        self.clip = Some(Rect::ZERO);
+        self.simple_clip = Some(Rect::ZERO);
+        self.mask_valid = false;
     }
 
     fn intersect_clip_path(&mut self, clip: &ClipPath) {
-        let prior_simple_clip = self
-            .simple_clip
-            .or(self.base_clip.as_ref().and_then(|clip| clip.simple_rect));
+        let prior_simple_clip = self.simple_clip;
         let clip_rect = self
             .clip
             .map(|rect| rect.intersect(clip.rect))
             .unwrap_or(clip.rect);
         if clip_rect.is_zero_area() {
-            self.clip = None;
-            self.simple_clip = None;
-            self.mask.clear();
-            self.mask_valid = false;
+            self.set_empty_clip();
             return;
         }
 
         let next_simple_clip = match (prior_simple_clip, clip.simple_rect) {
-            (Some(current), Some(next)) => {
-                let clipped = current.intersect(next);
-                (!clipped.is_zero_area()).then_some(clipped)
-            }
-            (None, Some(next)) if self.base_clip.is_none() && self.clip.is_none() => Some(next),
+            (Some(current), Some(next)) => Some(current.intersect(next)),
+            (None, Some(next)) if self.clip.is_none() => Some(next),
             _ => None,
         };
 
@@ -1017,76 +1035,43 @@ impl<'a> Layer<'a> {
     }
 
     fn rebuild_clip_mask(&mut self) {
-        self.rebuild_clip_mask_with_extra_clips(&[]);
-    }
-
-    fn rebuild_clip_mask_with_extra_clips(&mut self, extra_clips: &[ClipPath]) {
-        let (clip, simple_clip, needs_mask) = {
-            let mut clips = self
-                .base_clip
-                .iter()
-                .chain(self.clip_stack.iter())
-                .chain(extra_clips.iter());
-            let Some(first) = clips.next() else {
-                self.clip = None;
-                self.simple_clip = None;
-                self.mask.clear();
-                self.mask_valid = false;
-                return;
-            };
-
-            let mut clip_rect = first.rect;
-            let mut simple_clip = first.simple_rect;
-            let mut needs_mask = first.simple_rect.is_none();
-
-            for clip in clips {
-                clip_rect = clip_rect.intersect(clip.rect);
-                simple_clip = match (simple_clip, clip.simple_rect) {
-                    (Some(current), Some(next)) => {
-                        let clipped = current.intersect(next);
-                        (!clipped.is_zero_area()).then_some(clipped)
-                    }
-                    _ => None,
-                };
-                needs_mask |= clip.simple_rect.is_none();
-            }
-
-            (
-                (!clip_rect.is_zero_area()).then_some(clip_rect),
-                simple_clip,
-                needs_mask,
-            )
-        };
-
-        self.clip = clip;
-        self.simple_clip = self.clip.and(simple_clip);
-        if self.clip.is_none() {
-            self.mask.clear();
-            self.mask_valid = false;
-            return;
-        }
-        if !needs_mask {
-            self.mask.clear();
-            self.mask_valid = false;
-            return;
-        }
-
         let mut clips = self
             .base_clip
             .iter()
-            .chain(self.clip_stack.iter())
-            .chain(extra_clips.iter());
-        let first = clips.next().expect("checked clip presence");
-        self.mask.clear();
-        let mask = &mut self.mask;
-        if let Some(simple_clip) = self.simple_clip {
-            Self::write_mask_rect_to(mask, simple_clip);
-        } else {
-            Self::fill_mask_from_clip(mask, first);
+            .chain(self.inherited_clips.iter())
+            .chain(self.clip_stack.iter());
+        let Some(first) = clips.next() else {
+            self.clip = None;
+            self.simple_clip = None;
+            self.mask.clear();
+            self.mask_valid = false;
+            return;
+        };
+
+        let mut clip_rect = first.rect;
+        let mut simple_clip = first.simple_rect;
+        for clip in clips.clone() {
+            clip_rect = clip_rect.intersect(clip.rect);
+            simple_clip = simple_clip
+                .zip(clip.simple_rect)
+                .map(|(current, next)| current.intersect(next));
         }
 
+        if clip_rect.is_zero_area() {
+            self.set_empty_clip();
+            return;
+        }
+        self.clip = Some(clip_rect);
+        self.simple_clip = simple_clip;
+        self.mask.clear();
+        self.mask_valid = false;
+        if self.simple_clip.is_some() {
+            return;
+        }
+
+        Self::fill_mask_from_clip(&mut self.mask, first);
         for clip in clips {
-            Self::intersect_mask_with_clip(mask, clip);
+            Self::intersect_mask_with_clip(&mut self.mask, clip);
         }
         self.mask_valid = true;
     }
@@ -1103,11 +1088,11 @@ impl<'a> Layer<'a> {
     }
 
     fn effective_clips(&self) -> Vec<ClipPath> {
-        self.all_clips(&[]).cloned().collect()
+        self.all_clips().cloned().collect()
     }
 
     fn effective_clips_in_root(&self) -> Vec<ClipPath> {
-        self.all_clips(&[])
+        self.all_clips()
             .map(|clip| translate_clip_path(clip, self.origin.x, self.origin.y))
             .collect()
     }
@@ -1856,7 +1841,7 @@ impl Layer<'_> {
         let path =
             try_ret!(shape_to_path(shape).and_then(|path| path.transform(self.skia_transform())));
         self.set_base_clip(Some(ClipPath {
-            path,
+            path: Some(path),
             fill_rule: FillRule::Winding,
             rect: self
                 .device_transform()
@@ -2073,11 +2058,10 @@ fn to_fill_rule(rule: peniko::Fill) -> FillRule {
 }
 
 fn translate_clip_path(clip: &ClipPath, dx: f64, dy: f64) -> ClipPath {
-    let path = clip
-        .path
-        .clone()
-        .transform(Transform::from_translate(f64_to_f32(dx), f64_to_f32(dy)))
-        .expect("translation should preserve clip path");
+    let path = clip.path.clone().map(|path| {
+        path.transform(Transform::from_translate(f64_to_f32(dx), f64_to_f32(dy)))
+            .expect("translation should preserve clip path")
+    });
     let stroke_source = clip.stroke_source.as_ref().map(|(path, stroke)| {
         (
             path.clone()
@@ -2175,6 +2159,9 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
             group_bounds = group_bounds.intersect(inherited.rect);
         }
         group_bounds = group_bounds.intersect(self.canvas_size().to_rect());
+        if group_bounds.is_zero_area() {
+            return None;
+        }
         let group_bounds = rect_to_int_rect(group_bounds)?;
         let group_origin = Point::new(f64::from(group_bounds.x()), f64::from(group_bounds.y()));
         let clip = translate_clip_path(&clip, -group_origin.x, -group_origin.y);
@@ -2189,12 +2176,12 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
             composite.blend,
             composite.alpha,
             clip,
+            applied_inherited_clips,
             group_origin,
             group_bounds.width(),
             group_bounds.height(),
         )
         .ok()?;
-        child.rebuild_clip_mask_with_extra_clips(&applied_inherited_clips);
         child.group_mask = group_mask;
         child.filters = filters.to_vec();
         child.clip_applied_in_content = !omitted_non_simple;
@@ -2407,7 +2394,7 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
                 );
                 let path = stroked.transform(affine_to_skia(transform))?;
                 Some(ClipPath {
-                    path,
+                    path: Some(path),
                     fill_rule: FillRule::Winding,
                     rect: transform.transform_rect_bbox(rect),
                     simple_rect: None,
@@ -2428,6 +2415,15 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
     ) -> Option<ClipPath> {
         let origin = self.current_layer().origin;
         let transform = Affine::translate((-origin.x, -origin.y)) * transform;
+        let bounds = match shape {
+            imaging::GeometryRef::Rect(rect) => rect.bounding_box(),
+            imaging::GeometryRef::RoundedRect(rect) => rect.bounding_box(),
+            imaging::GeometryRef::Path(path) => path.bounding_box(),
+            imaging::GeometryRef::OwnedPath(ref path) => path.bounding_box(),
+        };
+        if bounds.is_zero_area() {
+            return None;
+        }
         let path = match shape {
             imaging::GeometryRef::Rect(rect) => shape_to_path(&rect)?,
             imaging::GeometryRef::RoundedRect(rect) => shape_to_path(&rect)?,
@@ -2435,13 +2431,6 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
             imaging::GeometryRef::OwnedPath(ref path) => path_to_tiny_skia_path(path)?,
         }
         .transform(affine_to_skia(transform))?;
-
-        let bounds = match shape {
-            imaging::GeometryRef::Rect(rect) => rect.bounding_box(),
-            imaging::GeometryRef::RoundedRect(rect) => rect.bounding_box(),
-            imaging::GeometryRef::Path(path) => path.bounding_box(),
-            imaging::GeometryRef::OwnedPath(ref path) => path.bounding_box(),
-        };
         let simple_rect = match shape {
             imaging::GeometryRef::Rect(rect) => transformed_axis_aligned_rect(&rect, transform),
             imaging::GeometryRef::RoundedRect(_) => None,
@@ -2450,7 +2439,7 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         };
 
         Some(ClipPath {
-            path,
+            path: Some(path),
             fill_rule,
             rect: transform.transform_rect_bbox(bounds),
             simple_rect,
@@ -2462,6 +2451,7 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         let first_layer = &mut self.layers[0];
         first_layer.pixmap.fill(tiny_skia::Color::TRANSPARENT);
         first_layer.base_clip = None;
+        first_layer.inherited_clips.clear();
         first_layer.clip_stack.clear();
         first_layer.clip = None;
         first_layer.simple_clip = None;
@@ -2514,7 +2504,8 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         child.blend_mode = composite.blend;
         child.alpha = composite.alpha;
         child.transform = transform;
-        child.rebuild_clip_mask_with_extra_clips(&applied_inherited_clips);
+        child.inherited_clips = applied_inherited_clips;
+        child.rebuild_clip_mask();
         child.clip_applied_in_content = !omitted_non_simple;
         Some(child)
     }
@@ -2888,12 +2879,10 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         if self.discarding_group() {
             return;
         }
-        let clip_path = self.clip_path_for_clip(clip);
-        if let Some(clip_path) = clip_path {
-            let layer = self.current_layer_mut();
-            layer.clip_stack.push(clip_path.clone());
-            layer.intersect_clip_path(&clip_path);
-        }
+        let clip_path = self.clip_path_for_clip(clip).unwrap_or(ClipPath::EMPTY);
+        let layer = self.current_layer_mut();
+        layer.intersect_clip_path(&clip_path);
+        layer.clip_stack.push(clip_path);
     }
 
     fn pop_clip(&mut self) {
@@ -5745,6 +5734,103 @@ mod tests {
     }
 
     #[test]
+    fn empty_nested_clips_preserve_pixels_and_restore_the_outer_clip() {
+        let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let no_path = BezPath::new();
+        let mut renderer = TinySkiaRenderer::new();
+        for (case, empty_clip) in [
+            ("disjoint", ClipRef::fill(Rect::new(6.0, 0.0, 8.0, 8.0))),
+            ("zero width", ClipRef::fill(Rect::new(1.5, 1.0, 1.5, 7.0))),
+            ("empty path", ClipRef::fill(&no_path)),
+        ] {
+            let mut scene = Scene::new();
+            let mut painter = Painter::new(&mut scene);
+            painter.with_clip(ClipRef::fill(Rect::new(0.0, 0.0, 2.0, 8.0)), |p| {
+                p.with_clip(empty_clip, |p| {
+                    p.fill_rect(Rect::new(0.0, 0.0, 8.0, 1.0), Color::WHITE);
+                    p.with_clip(ClipRef::fill(bounds), |p| {
+                        p.fill_rect(Rect::new(0.0, 1.0, 8.0, 2.0), Color::WHITE);
+                    });
+                    p.fill_rect(Rect::new(0.0, 2.0, 8.0, 3.0), Color::WHITE);
+                });
+                p.fill_rect(Rect::new(0.0, 4.0, 8.0, 8.0), css::RED);
+            });
+            painter.fill_rect(Rect::new(7.0, 7.0, 8.0, 8.0), css::BLUE);
+
+            let image = renderer.render_scene(&scene, 8, 8).unwrap();
+            for (index, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (index % 8, index / 8);
+                let expected = match (x, y) {
+                    (7, 7) => [0, 0, 255, 255],
+                    (0..=1, 4..=7) => [255, 0, 0, 255],
+                    _ => [0; 4],
+                };
+                assert_eq!(*pixel, expected, "{case} at ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn empty_clips_suppress_isolated_group_output() {
+        let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let mut renderer = TinySkiaRenderer::new();
+        for filters in [&[][..], &[Filter::blur(1.0)][..]] {
+            for inherited in [false, true] {
+                let empty_clip = ClipRef::fill(Rect::new(1.5, 1.0, 1.5, 7.0));
+                let mut scene = Scene::new();
+                let mut painter = Painter::new(&mut scene);
+                let group = GroupRef::new().with_filters(filters);
+                let draw = |p: &mut Painter<'_, Scene>| {
+                    p.with_clip(ClipRef::fill(bounds), |_| {});
+                    p.fill_rect(bounds, Color::WHITE);
+                };
+                if inherited {
+                    painter.with_clip(empty_clip, |p| p.with_group(group, draw));
+                } else {
+                    painter.with_group(group.with_clip(empty_clip), draw);
+                }
+
+                let image = renderer.render_scene(&scene, 8, 8).unwrap();
+                assert!(
+                    image.data.iter().all(|&value| value == 0),
+                    "inherited={inherited}, filters={filters:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn isolated_group_clip_pop_restores_inherited_clip() {
+        let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let mut renderer = TinySkiaRenderer::new();
+        let mut render = |push_local_clip| {
+            let mut scene = Scene::new();
+            let mut painter = Painter::new(&mut scene);
+            painter.with_clip(ClipRef::fill(Rect::new(1.5, 0.0, 4.5, 8.0)), |p| {
+                p.with_group(GroupRef::new(), |p| {
+                    if push_local_clip {
+                        p.with_clip(ClipRef::fill(bounds), |_| {});
+                    }
+                    p.fill_rect(bounds, Color::WHITE);
+                });
+            });
+            renderer.render_scene(&scene, 8, 8).unwrap().data
+        };
+
+        let actual = render(true);
+        let expected = render(false);
+        for (y, (actual, expected)) in actual
+            .as_chunks::<{ 8 * 4 }>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<{ 8 * 4 }>().0)
+            .enumerate()
+        {
+            assert_eq!(actual, expected, "row {y}");
+        }
+    }
+
+    #[test]
     fn even_odd_clips_preserve_holes_in_nested_and_offset_groups() {
         let mut renderer = TinySkiaRenderer::new();
         for isolated in [false, true] {
@@ -5829,6 +5915,7 @@ mod tests {
             ),
             origin: Point::ZERO,
             base_clip: None,
+            inherited_clips: Vec::new(),
             clip_stack: vec![],
             clip: None,
             simple_clip: None,
@@ -6162,7 +6249,7 @@ mod tests {
         builder.close();
         let clip_path = builder.finish().expect("failed to create clip path");
         child.set_base_clip(Some(ClipPath {
-            path: clip_path,
+            path: Some(clip_path),
             fill_rule: FillRule::Winding,
             rect: Rect::new(0.0, 0.0, 6.0, 6.0),
             simple_rect: None,
