@@ -75,7 +75,7 @@ type Result<T, E = Error> = core::result::Result<T, E>;
 #[derive(Debug)]
 pub enum Error {
     /// The source failed shared paint validation.
-    InvalidScene(ValidateError),
+    InvalidSource(ValidateError),
     /// The caller-provided buffer format is not supported by this renderer.
     UnsupportedTargetFormat,
     /// The caller-provided buffer shape is not large enough for the target dimensions.
@@ -3216,11 +3216,11 @@ impl TinySkiaRenderer {
         height: u32,
         image: &mut RgbaImage,
     ) -> Result<()> {
-        source.validate().map_err(Error::InvalidScene)?;
+        source.validate().map_err(Error::InvalidSource)?;
         let mut render = self.begin(width, height)?;
         source
             .paint_after_validation(&mut render)
-            .map_err(Error::InvalidScene)?;
+            .map_err(Error::InvalidSource)?;
         if let Some(error) = render.error.take() {
             return Err(error);
         }
@@ -3280,7 +3280,7 @@ impl ImageRenderer for TinySkiaRenderer {
         }
         source
             .validate()
-            .map_err(Error::InvalidScene)
+            .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
         let width_bytes = usize_from_u32(target.width) * 4;
         if target.bytes_per_row < width_bytes {
@@ -3302,7 +3302,7 @@ impl ImageRenderer for TinySkiaRenderer {
             .map_err(map_image_renderer_error)?;
         source
             .paint_after_validation(&mut render)
-            .map_err(Error::InvalidScene)
+            .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
         if let Some(error) = render.error.take() {
             return Err(map_image_renderer_error(error));
@@ -3317,8 +3317,8 @@ impl ImageRenderer for TinySkiaRenderer {
 
 fn map_image_renderer_error(error: Error) -> ImageRendererError {
     match error {
-        Error::InvalidScene(error) => {
-            ImageRendererError::Content(RenderContentError::InvalidScene(error))
+        Error::InvalidSource(error) => {
+            ImageRendererError::Content(RenderContentError::InvalidSource(error))
         }
         Error::UnsupportedTargetFormat => {
             ImageRendererError::Target(ImageTargetError::UnsupportedTargetFormat)
@@ -3356,11 +3356,11 @@ impl TinySkiaRenderer {
         source: &mut S,
         target: CpuBufferTarget<'_>,
     ) -> Result<()> {
-        source.validate().map_err(Error::InvalidScene)?;
+        source.validate().map_err(Error::InvalidSource)?;
         let mut render = self.begin_target(target)?;
         source
             .paint_after_validation(&mut render)
-            .map_err(Error::InvalidScene)?;
+            .map_err(Error::InvalidSource)?;
         if let Some(error) = render.error.take() {
             return Err(error);
         }
@@ -5655,7 +5655,7 @@ mod tests {
                 format: CpuBufferFormat::RGBA8_OPAQUE,
             },
         );
-        assert!(matches!(result, Err(Error::InvalidScene(_))));
+        assert!(matches!(result, Err(Error::InvalidSource(_))));
         assert_eq!(pixels, [0x5a; 16]);
     }
 

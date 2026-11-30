@@ -21,6 +21,8 @@ released on 2026-05-30. You can find its changes [documented below](#002-2026-05
 
 ### Changed
 
+- Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
+
 - Applications select graphics backends through their `wgpu` 30 dependency. Add `wgpu = "30.0.2"`
   to keep using the default backends.
 

@@ -87,7 +87,7 @@ fn check_source_validation(renderer: &mut dyn ImageRenderer) {
         &mut invalid,
     ] {
         let Err(imaging::ImageRendererError::Content(
-            imaging::render::RenderContentError::InvalidScene(error),
+            imaging::render::RenderContentError::InvalidSource(error),
         )) = renderer.render_source(source, 16, 8)
         else {
             panic!("expected invalid filter parameters to fail shared validation");

@@ -175,7 +175,7 @@ pub use scene_sink::VelloSceneSink;
 #[derive(Debug)]
 pub enum Error {
     /// The source failed shared paint validation.
-    InvalidScene(ValidateError),
+    InvalidSource(ValidateError),
     /// An external image has no binding on this renderer.
     UnboundImage(imaging::ExternalImage),
     /// The encoded scene belongs to a different renderer.
@@ -262,7 +262,7 @@ impl VelloRendererState {
         width: u32,
         height: u32,
     ) -> Result<VelloScene, Error> {
-        source.validate().map_err(Error::InvalidScene)?;
+        source.validate().map_err(Error::InvalidSource)?;
         let mut native = VelloScene::new();
         let bounds = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
         let mut sink = VelloSceneSink::with_bindings(
@@ -273,7 +273,7 @@ impl VelloRendererState {
         );
         source
             .paint_after_validation(&mut sink)
-            .map_err(Error::InvalidScene)?;
+            .map_err(Error::InvalidSource)?;
         sink.finish()?;
         Ok(native)
     }
@@ -547,8 +547,8 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         Error::UnboundImage(image) => {
             TextureRendererError::Content(RenderContentError::UnboundImage(image))
         }
-        Error::InvalidScene(error) => {
-            TextureRendererError::Content(RenderContentError::InvalidScene(error))
+        Error::InvalidSource(error) => {
+            TextureRendererError::Content(RenderContentError::InvalidSource(error))
         }
         Error::UnsupportedFilter => {
             TextureRendererError::Unsupported(RenderUnsupportedError::Filter)

@@ -15,6 +15,8 @@ The latest published `imaging_vello` release is [0.0.2](#002-2026-05-30), which 
 
 ### Changed
 
+- Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
+
 - Applications select graphics backends through their `wgpu` 30 dependency. Add `wgpu = "30.0.2"`
   to keep using the default backends.
 

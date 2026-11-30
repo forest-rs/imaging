@@ -95,7 +95,7 @@ use vello_cpu::{Glyph as VelloGlyph, Pixmap, PixmapMut, RenderContext, RenderSet
 #[derive(Debug)]
 pub enum Error {
     /// The source failed shared paint validation.
-    InvalidScene(ValidateError),
+    InvalidSource(ValidateError),
     /// This renderer cannot sample externally bound images.
     UnsupportedExternalImage,
     /// A filter configuration could not be translated.
@@ -209,7 +209,7 @@ impl VelloCpuRenderer {
         height: u16,
         image: &mut RgbaImage,
     ) -> Result<(), Error> {
-        scene.validate().map_err(Error::InvalidScene)?;
+        scene.validate().map_err(Error::InvalidSource)?;
         self.resize(width, height);
         self.reset();
         replay(scene, self);
@@ -521,13 +521,13 @@ impl ImageRenderer for VelloCpuRenderer {
             Self::checked_size(target.width, target.height).map_err(map_image_renderer_error)?;
         source
             .validate()
-            .map_err(Error::InvalidScene)
+            .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
         self.resize(width, height);
         self.reset();
         source
             .paint_after_validation(self)
-            .map_err(Error::InvalidScene)
+            .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
         self.finish_into_target(target)
             .map_err(map_image_renderer_error)
@@ -536,8 +536,8 @@ impl ImageRenderer for VelloCpuRenderer {
 
 fn map_image_renderer_error(error: Error) -> ImageRendererError {
     match error {
-        Error::InvalidScene(error) => {
-            ImageRendererError::Content(RenderContentError::InvalidScene(error))
+        Error::InvalidSource(error) => {
+            ImageRendererError::Content(RenderContentError::InvalidSource(error))
         }
         Error::UnsupportedExternalImage => {
             ImageRendererError::Unsupported(RenderUnsupportedError::ExternalImage)

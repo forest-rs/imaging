@@ -94,7 +94,7 @@ where
 #[derive(Debug)]
 pub enum RenderContentError {
     /// The source failed shared validation before or during painting.
-    InvalidScene(record::ValidateError),
+    InvalidSource(record::ValidateError),
     /// An external image has no binding on the active renderer.
     UnboundImage(crate::ExternalImage),
     /// The backend could not decode or use the supplied font data.
@@ -106,7 +106,7 @@ pub enum RenderContentError {
 impl core::fmt::Display for RenderContentError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidScene(error) => core::fmt::Display::fmt(error, f),
+            Self::InvalidSource(error) => core::fmt::Display::fmt(error, f),
             Self::UnboundImage(image) => {
                 write!(f, "external image has no renderer binding: {image:?}")
             }
@@ -119,7 +119,7 @@ impl core::fmt::Display for RenderContentError {
 impl core::error::Error for RenderContentError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::InvalidScene(error) => Some(error),
+            Self::InvalidSource(error) => Some(error),
             Self::InvalidFontData | Self::InvalidGlyphId | Self::UnboundImage(_) => None,
         }
     }

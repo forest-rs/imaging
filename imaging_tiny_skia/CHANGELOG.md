@@ -13,6 +13,10 @@ on 2026-XX-XX. You can find its changes [documented below](#001-2026-xx-xx).
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed `Error::InvalidScene` to `Error::InvalidSource`. Update pattern matches to the new name.
+
 ## [0.0.1][] (2026-XX-XX)
 
 This release has an [MSRV][] of 1.92.
