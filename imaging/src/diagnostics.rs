@@ -41,7 +41,10 @@ pub enum DiagnosticLevel {
 }
 
 /// Kind of diagnostic reported by [`DiagnosingSink`] or [`Scene::diagnose`].
+///
+/// Additional kinds may be added over time. Include a wildcard arm when matching this enum.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DiagnosticKind {
     /// A context scope contains no draws or filters that can generate pixels.
     EmptyContext,
