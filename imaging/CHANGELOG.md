@@ -12,6 +12,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Fixed
+
+- Validation reports the context of the outermost unmatched clip or group when a paint stream
+  ends with that scope open, including after widget and paint-phase annotations have closed.
+
 ## [0.0.2][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.
