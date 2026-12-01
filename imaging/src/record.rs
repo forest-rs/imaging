@@ -206,16 +206,99 @@ impl ContextValue {
     }
 }
 
-/// Human-readable context note attached to validation errors.
+/// An owned context annotation attached to a [`ValidationError`] or [`crate::diagnostics::Diagnostic`].
+///
+/// Use [`Self::as_ref`] to inspect the original kind and value after the source is dropped.
+/// Use [`core::fmt::Display`] for the human-readable label and [`Self::source`] for its location.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContextNote {
-    /// Human-readable label for the enclosing context.
-    pub label: String,
+    kind: NoteKind,
+    value: NoteValue,
     /// Optional source location.
     pub source: Option<ResolvedSourceLocation>,
 }
 
-/// Resolved source location attached to validation errors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NoteKind {
+    Label,
+    Widget,
+    ChildIndex,
+    Slot,
+    Named(Box<str>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NoteValue {
+    Str(Box<str>),
+    U64(u64),
+    I64(i64),
+    Usize(usize),
+    Bool(bool),
+}
+
+impl From<ContextRef<'_>> for ContextNote {
+    fn from(context: ContextRef<'_>) -> Self {
+        let kind = match context.kind {
+            ContextKindRef::Label => NoteKind::Label,
+            ContextKindRef::Widget => NoteKind::Widget,
+            ContextKindRef::ChildIndex => NoteKind::ChildIndex,
+            ContextKindRef::Slot => NoteKind::Slot,
+            ContextKindRef::Named(name) => NoteKind::Named(name.into()),
+        };
+        let value = match context.value {
+            ContextValueRef::Str(text) => NoteValue::Str(text.into()),
+            ContextValueRef::U64(number) => NoteValue::U64(number),
+            ContextValueRef::I64(number) => NoteValue::I64(number),
+            ContextValueRef::Usize(number) => NoteValue::Usize(number),
+            ContextValueRef::Bool(flag) => NoteValue::Bool(flag),
+        };
+        Self {
+            kind,
+            value,
+            source: context.source.map(|source| ResolvedSourceLocation {
+                file: source.file.into(),
+                line: source.line,
+                column: source.column,
+            }),
+        }
+    }
+}
+
+impl ContextNote {
+    /// Borrow the original context kind, value, and source location from this note.
+    #[must_use]
+    pub fn as_ref(&self) -> ContextRef<'_> {
+        let kind = match &self.kind {
+            NoteKind::Label => ContextKindRef::Label,
+            NoteKind::Widget => ContextKindRef::Widget,
+            NoteKind::ChildIndex => ContextKindRef::ChildIndex,
+            NoteKind::Slot => ContextKindRef::Slot,
+            NoteKind::Named(name) => ContextKindRef::Named(name),
+        };
+        let value = match &self.value {
+            NoteValue::Str(text) => ContextValueRef::Str(text),
+            NoteValue::U64(number) => ContextValueRef::U64(*number),
+            NoteValue::I64(number) => ContextValueRef::I64(*number),
+            NoteValue::Usize(number) => ContextValueRef::Usize(*number),
+            NoteValue::Bool(flag) => ContextValueRef::Bool(*flag),
+        };
+        ContextRef::new(
+            kind,
+            value,
+            self.source
+                .as_ref()
+                .map(|source| SourceLocationRef::new(&source.file, source.line, source.column)),
+        )
+    }
+}
+
+impl core::fmt::Display for ContextNote {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.as_ref().fmt(f)
+    }
+}
+
+/// Resolved source location attached to a context note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedSourceLocation {
     /// Source file name.
@@ -1100,10 +1183,7 @@ mod tests {
         assert_eq!(err.kind, ValidationErrorKind::UndefinedMask(mask));
         assert_eq!(
             err.contexts.as_slice(),
-            &[ContextNote {
-                label: "panel".into(),
-                source: None
-            }]
+            &[ContextNote::from(ContextRef::label("panel", None))]
         );
     }
 
@@ -1213,18 +1293,11 @@ mod tests {
             Err(ValidationError {
                 kind: ValidationErrorKind::UnbalancedPopClip,
                 contexts: vec![
-                    ContextNote {
-                        label: "window".into(),
-                        source: None,
-                    },
-                    ContextNote {
-                        label: "toolbar/button".into(),
-                        source: Some(ResolvedSourceLocation {
-                            file: "widgets.rs".into(),
-                            line: 42,
-                            column: 9,
-                        }),
-                    },
+                    ContextNote::from(ContextRef::label("window", None)),
+                    ContextNote::from(ContextRef::label(
+                        "toolbar/button",
+                        Some(SourceLocationRef::new("widgets.rs", 42, 9))
+                    )),
                 ],
             })
         );

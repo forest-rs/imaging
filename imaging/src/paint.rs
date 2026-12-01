@@ -877,37 +877,25 @@ impl<'a> ContextRef<'a> {
     /// Format this context annotation for human-facing diagnostics.
     #[must_use]
     pub fn format(self) -> String {
-        let value = match self.value {
-            ContextValueRef::Str(value) => value.into(),
-            ContextValueRef::U64(value) => value.to_string(),
-            ContextValueRef::I64(value) => value.to_string(),
-            ContextValueRef::Usize(value) => value.to_string(),
-            ContextValueRef::Bool(value) => value.to_string(),
-        };
+        self.to_string()
+    }
+}
 
+impl core::fmt::Display for ContextRef<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self.kind {
-            ContextKindRef::Label => value,
-            ContextKindRef::Widget => {
-                let mut text = String::from("widget=");
-                text.push_str(&value);
-                text
-            }
-            ContextKindRef::ChildIndex => {
-                let mut text = String::from("child_index=");
-                text.push_str(&value);
-                text
-            }
-            ContextKindRef::Slot => {
-                let mut text = String::from("slot=");
-                text.push_str(&value);
-                text
-            }
-            ContextKindRef::Named(kind) => {
-                let mut text = String::from(kind);
-                text.push('=');
-                text.push_str(&value);
-                text
-            }
+            ContextKindRef::Label => {}
+            ContextKindRef::Widget => f.write_str("widget=")?,
+            ContextKindRef::ChildIndex => f.write_str("child_index=")?,
+            ContextKindRef::Slot => f.write_str("slot=")?,
+            ContextKindRef::Named(kind) => write!(f, "{kind}=")?,
+        }
+        match self.value {
+            ContextValueRef::Str(value) => f.write_str(value),
+            ContextValueRef::U64(value) => write!(f, "{value}"),
+            ContextValueRef::I64(value) => write!(f, "{value}"),
+            ContextValueRef::Usize(value) => write!(f, "{value}"),
+            ContextValueRef::Bool(value) => write!(f, "{value}"),
         }
     }
 }

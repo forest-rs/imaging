@@ -12,6 +12,14 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Changed
+
+- Validation errors and advisory diagnostics preserve each context's original kind, value, and
+  source location. Replace reads of `ContextNote::label` with `note.to_string()` for display.
+  Match `note.as_ref().kind` and `note.as_ref().value` for structured inspection. Replace
+  `ContextNote` struct literals with `ContextNote::from(ContextRef::label(text, source))` or
+  pass the appropriate typed `ContextRef` to preserve its identity.
+
 ### Fixed
 
 - Validation reports the context of the outermost unmatched clip or group when a paint stream

@@ -18,9 +18,9 @@ use crate::{BrushRef, GeometryRef};
 
 use crate::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GlyphRunRef, GroupRef, PaintSink,
-    SourceLocationRef, StrokeRef,
+    StrokeRef,
     paint::NullSink,
-    record::{ContextNote, Glyph, ResolvedSourceLocation, Scene},
+    record::{ContextNote, Glyph, Scene},
 };
 
 /// Scope of a diagnostic kind.
@@ -276,7 +276,7 @@ where
 {
     fn push_context(&mut self, context: ContextRef<'_>) {
         Arc::make_mut(&mut self.context_stack).push(ContextFrame {
-            note: context_note(context),
+            note: context.into(),
             command_index: self.command_index,
             draw_count: self.draw_count,
         });
@@ -461,21 +461,6 @@ impl Scene {
     }
 }
 
-pub(crate) fn context_note(context: ContextRef<'_>) -> ContextNote {
-    ContextNote {
-        label: context.format(),
-        source: context.source.map(resolved_source_location),
-    }
-}
-
-fn resolved_source_location(source: SourceLocationRef<'_>) -> ResolvedSourceLocation {
-    ResolvedSourceLocation {
-        file: source.file.into(),
-        line: source.line,
-        column: source.column,
-    }
-}
-
 fn scene_has_paint(scene: &Scene) -> bool {
     use crate::record::Command;
 
@@ -573,12 +558,10 @@ mod tests {
     use peniko::{Color, Fill};
 
     use super::*;
-    use crate::Composite;
     use crate::MaskMode;
     use crate::Painter;
-    use crate::record::{
-        AppliedMask, Clip, ContextId, Draw, Geometry, Group, Mask, ResolvedSourceLocation,
-    };
+    use crate::record::{AppliedMask, Clip, ContextId, Draw, Geometry, Group, Mask};
+    use crate::{Composite, SourceLocationRef};
 
     #[test]
     fn scope_findings_keep_the_context_at_the_opening_command() {
@@ -615,7 +598,7 @@ mod tests {
             ]
         );
         for finding in findings {
-            assert_eq!(finding.contexts, [context_note(opener)]);
+            assert_eq!(finding.contexts, [ContextNote::from(opener)]);
         }
     }
 
@@ -841,14 +824,10 @@ mod tests {
             assert_eq!(diagnostic.kind.scope(), DiagnosticScope::StreamLocal);
             assert_eq!(
                 diagnostic.contexts,
-                vec![ContextNote {
-                    label: "toolbar/button".into(),
-                    source: Some(ResolvedSourceLocation {
-                        file: "widgets.rs".into(),
-                        line: 3,
-                        column: 1,
-                    }),
-                }]
+                vec![ContextNote::from(ContextRef::label(
+                    "toolbar/button",
+                    Some(SourceLocationRef::new("widgets.rs", 3, 1))
+                ))]
             );
         }
     }
@@ -865,10 +844,7 @@ mod tests {
                 level: DiagnosticLevel::Warning,
                 kind: DiagnosticKind::EmptyContext,
                 command_index: 0,
-                contexts: vec![ContextNote {
-                    label: "empty".into(),
-                    source: None,
-                }],
+                contexts: vec![ContextNote::from(ContextRef::label("empty", None))],
             }]
         );
     }
@@ -994,17 +970,15 @@ mod tests {
                 .iter()
                 .any(|d| d.kind == DiagnosticKind::ZeroBlurredRoundedRect)
         );
-        assert!(diagnostics.iter().all(|d| {
-            d.contexts
-                == vec![ContextNote {
-                    label: "scoped".into(),
-                    source: None,
-                }]
-        }));
+        assert!(
+            diagnostics.iter().all(|d| {
+                d.contexts == vec![ContextNote::from(ContextRef::label("scoped", None))]
+            })
+        );
     }
 
     #[test]
-    fn diagnose_formats_structured_context_values_lazily() {
+    fn diagnose_preserves_structured_context_values() {
         let mut scene = Scene::new();
         scene.push_context_ref(ContextRef::widget(42, None));
         scene.push_context_ref(ContextRef::named_usize("row", 3, None));
@@ -1016,22 +990,12 @@ mod tests {
         assert!(diagnostics.iter().any(|diagnostic| {
             diagnostic.contexts
                 == vec![
-                    ContextNote {
-                        label: "widget=42".into(),
-                        source: None,
-                    },
-                    ContextNote {
-                        label: "row=3".into(),
-                        source: None,
-                    },
+                    ContextNote::from(ContextRef::widget(42, None)),
+                    ContextNote::from(ContextRef::named_usize("row", 3, None)),
                 ]
         }));
         assert!(diagnostics.iter().any(|diagnostic| {
-            diagnostic.contexts
-                == vec![ContextNote {
-                    label: "widget=42".into(),
-                    source: None,
-                }]
+            diagnostic.contexts == vec![ContextNote::from(ContextRef::widget(42, None))]
         }));
     }
 

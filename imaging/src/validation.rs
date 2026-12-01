@@ -231,7 +231,7 @@ impl core::fmt::Display for ValidationError {
         write!(f, "validation failed: {}", self.kind)?;
         for (index, note) in self.contexts.iter().enumerate() {
             f.write_str(if index == 0 { " in " } else { " > " })?;
-            f.write_str(&note.label)?;
+            write!(f, "{note}")?;
             if let Some(source) = &note.source {
                 write!(f, " ({}:{}:{})", source.file, source.line, source.column)?;
             }
@@ -772,8 +772,7 @@ where
         if self.aborted {
             return;
         }
-        self.contexts
-            .push(crate::diagnostics::context_note(context));
+        self.contexts.push(context.into());
         self.inner.push_context(context);
     }
 
@@ -890,7 +889,7 @@ mod tests {
     use super::*;
     use crate::{
         ClipRef, Composite, FillRef, GlyphRunRef, MaskMode, MaskRef, SourceLocationRef,
-        record::{Geometry, Glyph, ResolvedSourceLocation, Scene},
+        record::{Geometry, Glyph, Scene},
     };
     use alloc::sync::Arc;
     use alloc::vec;
@@ -1097,18 +1096,11 @@ mod tests {
             Some(&ValidationError {
                 kind: ValidationErrorKind::UnbalancedPopClip,
                 contexts: vec![
-                    ContextNote {
-                        label: "toolbar".into(),
-                        source: Some(ResolvedSourceLocation {
-                            file: "widgets.rs".into(),
-                            line: 3,
-                            column: 7,
-                        }),
-                    },
-                    ContextNote {
-                        label: "slot-kind=icon".into(),
-                        source: None,
-                    },
+                    ContextNote::from(ContextRef::label(
+                        "toolbar",
+                        Some(SourceLocationRef::new("widgets.rs", 3, 7))
+                    )),
+                    ContextNote::from(ContextRef::named_str("slot-kind", "icon", None)),
                 ],
             })
         );
@@ -1159,19 +1151,13 @@ mod tests {
 
         let nested = ValidationError {
             kind: ValidationErrorKind::UnbalancedPopGroup,
-            contexts: vec![ContextNote {
-                label: "mask".into(),
-                source: None,
-            }],
+            contexts: vec![ContextNote::from(ContextRef::label("mask", None))],
         };
         assert_eq!(
             sink.first_error(),
             Some(&ValidationError {
                 kind: ValidationErrorKind::InvalidMask(Box::new(nested)),
-                contexts: vec![ContextNote {
-                    label: "outer".into(),
-                    source: None,
-                }],
+                contexts: vec![ContextNote::from(ContextRef::label("outer", None))],
             })
         );
     }
@@ -1363,18 +1349,11 @@ mod tests {
         let err = ValidationError {
             kind: ValidationErrorKind::InvalidAlpha,
             contexts: vec![
-                ContextNote {
-                    label: "window".into(),
-                    source: None,
-                },
-                ContextNote {
-                    label: "button".into(),
-                    source: Some(ResolvedSourceLocation {
-                        file: "widgets.rs".into(),
-                        line: 4,
-                        column: 2,
-                    }),
-                },
+                ContextNote::from(ContextRef::label("window", None)),
+                ContextNote::from(ContextRef::label(
+                    "button",
+                    Some(SourceLocationRef::new("widgets.rs", 4, 2)),
+                )),
             ],
         };
         assert_eq!(
