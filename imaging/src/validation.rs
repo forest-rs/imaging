@@ -102,7 +102,8 @@ pub struct ValidationError {
     pub kind: ValidationErrorKind,
     /// Enclosing context stack at the point of failure, outermost first.
     ///
-    /// For unclosed-stack errors this is the context stack still open at the end of the stream.
+    /// For an unclosed clip or group this is the context of its outermost unmatched push.
+    /// For unclosed contexts this is the context stack still open at the end of the stream.
     pub contexts: Vec<ContextNote>,
 }
 
@@ -325,6 +326,43 @@ pub fn default_validation_hook(_: &ValidationError) -> ValidationDecision {
     ValidationDecision::Abort
 }
 
+// Only the outermost unmatched push can be reported by finish(). Its context is a
+// prefix of the live context stack until a pop would remove part of that prefix.
+#[derive(Debug, Default)]
+struct OpenScopes {
+    depth: u32,
+    opening_context_depth: usize,
+    saved_contexts: Option<Vec<ContextNote>>,
+}
+
+impl OpenScopes {
+    fn push(&mut self, context_depth: usize) {
+        if self.depth == 0 {
+            self.opening_context_depth = context_depth;
+        }
+        self.depth += 1;
+    }
+
+    fn pop(&mut self) {
+        self.depth -= 1;
+        if self.depth == 0 {
+            self.saved_contexts = None;
+        }
+    }
+
+    fn before_context_pop(&mut self, contexts: &[ContextNote]) {
+        if self.depth != 0 && self.opening_context_depth == contexts.len() {
+            self.saved_contexts.get_or_insert_with(|| contexts.to_vec());
+        }
+    }
+
+    fn opening_contexts<'a>(&'a self, contexts: &'a [ContextNote]) -> &'a [ContextNote] {
+        self.saved_contexts
+            .as_deref()
+            .unwrap_or_else(|| &contexts[..self.opening_context_depth])
+    }
+}
+
 /// A [`PaintSink`] wrapper that validates commands before forwarding them.
 ///
 /// This type defines what valid `imaging` content is; see the [module docs](self) for the rules.
@@ -342,8 +380,8 @@ pub struct ValidatingSink<S, H = fn(&ValidationError) -> ValidationDecision> {
     first_error: Option<ValidationError>,
     aborted: bool,
     contexts: Vec<ContextNote>,
-    clip_depth: u32,
-    group_depth: u32,
+    clips: OpenScopes,
+    groups: OpenScopes,
     glyphs: Vec<Glyph>,
 }
 
@@ -368,8 +406,8 @@ where
             first_error: None,
             aborted: false,
             contexts: Vec::new(),
-            clip_depth: 0,
-            group_depth: 0,
+            clips: OpenScopes::default(),
+            groups: OpenScopes::default(),
             glyphs: Vec::new(),
         }
     }
@@ -403,24 +441,38 @@ where
     /// This checks end-of-stream context, clip, and group balance and also returns any earlier
     /// validation error recorded while forwarding commands.
     pub fn finish(&mut self) -> Result<(), ValidationError> {
-        let contexts = u32::try_from(self.contexts.len()).unwrap_or(u32::MAX);
-        if contexts != 0 {
-            self.note_error(ValidationErrorKind::UnclosedContexts { depth: contexts });
+        if let Some(err) = &self.first_error {
+            return Err(err.clone());
         }
-        if self.clip_depth != 0 {
-            self.note_error(ValidationErrorKind::UnclosedClips {
-                depth: self.clip_depth,
-            });
-        }
-        if self.group_depth != 0 {
-            self.note_error(ValidationErrorKind::UnclosedGroups {
-                depth: self.group_depth,
-            });
-        }
-        match &self.first_error {
-            Some(err) => Err(err.clone()),
-            None => Ok(()),
-        }
+        let (kind, contexts) = if !self.contexts.is_empty() {
+            let depth = u32::try_from(self.contexts.len()).unwrap_or(u32::MAX);
+            (
+                ValidationErrorKind::UnclosedContexts { depth },
+                self.contexts.as_slice(),
+            )
+        } else if self.clips.depth != 0 {
+            (
+                ValidationErrorKind::UnclosedClips {
+                    depth: self.clips.depth,
+                },
+                self.clips.opening_contexts(&self.contexts),
+            )
+        } else if self.groups.depth != 0 {
+            (
+                ValidationErrorKind::UnclosedGroups {
+                    depth: self.groups.depth,
+                },
+                self.groups.opening_contexts(&self.contexts),
+            )
+        } else {
+            return Ok(());
+        };
+        let err = ValidationError {
+            kind,
+            contexts: contexts.to_vec(),
+        };
+        self.first_error = Some(err.clone());
+        Err(err)
     }
 
     fn note_error(&mut self, kind: ValidationErrorKind) {
@@ -706,7 +758,7 @@ where
         if self.aborted || !self.validate_group(&group, mask_scene_checked) {
             return;
         }
-        self.group_depth += 1;
+        self.groups.push(self.contexts.len());
         self.inner.push_group(group);
     }
 }
@@ -729,10 +781,13 @@ where
         if self.aborted {
             return;
         }
-        if self.contexts.pop().is_none() {
+        if self.contexts.is_empty() {
             let _ = self.violate(ValidationErrorKind::UnbalancedPopContext);
             return;
         }
+        self.clips.before_context_pop(&self.contexts);
+        self.groups.before_context_pop(&self.contexts);
+        self.contexts.pop();
         self.inner.pop_context();
     }
 
@@ -740,7 +795,7 @@ where
         if self.aborted || !self.validate_clip(&clip, "Clip::transform") {
             return;
         }
-        self.clip_depth += 1;
+        self.clips.push(self.contexts.len());
         self.inner.push_clip(clip);
     }
 
@@ -748,11 +803,11 @@ where
         if self.aborted {
             return;
         }
-        if self.clip_depth == 0 {
+        if self.clips.depth == 0 {
             let _ = self.violate(ValidationErrorKind::UnbalancedPopClip);
             return;
         }
-        self.clip_depth -= 1;
+        self.clips.pop();
         self.inner.pop_clip();
     }
 
@@ -764,11 +819,11 @@ where
         if self.aborted {
             return;
         }
-        if self.group_depth == 0 {
+        if self.groups.depth == 0 {
             let _ = self.violate(ValidationErrorKind::UnbalancedPopGroup);
             return;
         }
-        self.group_depth -= 1;
+        self.groups.pop();
         self.inner.pop_group();
     }
 
@@ -964,6 +1019,49 @@ mod tests {
         let expected = ValidationError::new(ValidationErrorKind::UnclosedClips { depth: 1 });
         assert_eq!(sink.finish(), Err(expected.clone()));
         assert_eq!(sink.first_error(), Some(&expected));
+    }
+
+    #[test]
+    fn unclosed_scopes_report_the_outermost_unmatched_opening_context() {
+        let rect = Rect::new(0.0, 0.0, 8.0, 8.0);
+        for (leave_clip, expected_kind) in [
+            (true, ValidationErrorKind::UnclosedClips { depth: 2 }),
+            (false, ValidationErrorKind::UnclosedGroups { depth: 2 }),
+        ] {
+            let mut sink = ValidatingSink::new(Scene::new());
+            let opener = ContextRef::widget(42, Some(SourceLocationRef::new("widget.rs", 5, 7)));
+            let phase = ContextRef::named_str("phase", "paint", None);
+            sink.push_context(opener);
+            sink.push_context(phase);
+            sink.push_clip(ClipRef::fill(rect));
+            sink.push_group(GroupRef::new());
+            sink.pop_context();
+            sink.pop_context();
+
+            sink.push_context(ContextRef::widget(99, None));
+            sink.push_context(ContextRef::named_str("phase", "post_paint", None));
+            if leave_clip {
+                sink.pop_group();
+                sink.push_clip(ClipRef::fill(rect));
+            } else {
+                sink.pop_clip();
+                sink.push_group(GroupRef::new());
+            }
+            sink.pop_context();
+            sink.pop_context();
+
+            let mut frame = Scene::new();
+            frame.append_transformed(sink.inner(), Affine::translate((4.0, 4.0)));
+            let error = sink.finish().unwrap_err();
+            assert_eq!(error.kind, expected_kind);
+            assert_eq!(
+                alloc::format!("{error}"),
+                alloc::format!(
+                    "validation failed: {expected_kind} in widget=42 (widget.rs:5:7) > phase=paint"
+                ),
+            );
+            assert_eq!(frame.validate(), Err(error));
+        }
     }
 
     #[test]
