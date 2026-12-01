@@ -9,7 +9,7 @@
 use imaging::{
     ClipRef, ContextRef, PaintSink, Painter, SourceLocationRef,
     peniko::Color,
-    record::{ContextNote, Geometry, Group, ResolvedSourceLocation, Scene},
+    record::{ContextNote, Geometry, Group, Scene},
     validation::{ValidatingSink, ValidationError, ValidationErrorKind},
 };
 use imaging_conformance::{assert_validate_err, assert_validate_ok};
@@ -73,18 +73,11 @@ fn retained_and_streaming_errors_agree_on_draws_and_their_context() {
                 what: "Draw::Fill::transform",
             },
             contexts: vec![
-                ContextNote {
-                    label: "window".into(),
-                    source: Some(ResolvedSourceLocation {
-                        file: "app.rs".into(),
-                        line: 10,
-                        column: 5,
-                    }),
-                },
-                ContextNote {
-                    label: "widget=7".into(),
-                    source: None,
-                },
+                ContextNote::from(ContextRef::label(
+                    "window",
+                    Some(SourceLocationRef::new("app.rs", 10, 5))
+                )),
+                ContextNote::from(ContextRef::widget(7, None)),
             ],
         }
     );

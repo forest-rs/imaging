@@ -418,6 +418,9 @@ mod tests {
             retained.kind,
             ValidationErrorKind::InvalidFilterGraph(error)
         );
-        assert_eq!(retained.contexts[0].label, "graphic");
+        assert_eq!(
+            retained.contexts[0].as_ref(),
+            crate::ContextRef::label("graphic", None)
+        );
     }
 }
