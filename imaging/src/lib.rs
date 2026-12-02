@@ -265,7 +265,11 @@ impl BlurredRoundedRect {
 /// Canvas-style compositing state.
 ///
 /// This corresponds to HTML Canvas 2D's `globalCompositeOperation` (blend) plus `globalAlpha`
-/// (alpha), applied per draw.
+/// (alpha), applied per draw. The [Canvas `globalAlpha` specification] accepts finite values
+/// in `0..=1` and ignores invalid assignments. Imaging preserves the supplied alpha in each
+/// command and reports invalid values during validation.
+///
+/// [Canvas `globalAlpha` specification]: https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-globalalpha
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Composite {
     /// Blend mode used by the draw.

@@ -14,6 +14,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Changed
 
+- `ValidationErrorKind::InvalidAlpha` now carries the rejected composite alpha. Update matches
+  to `InvalidAlpha { value }` and call `value.get()` for the original `f32`, or use
+  `InvalidAlpha { .. }` when only the category matters.
+
 - Validation errors and advisory diagnostics preserve each context's original kind, value, and
   source location. Replace reads of `ContextNote::label` with `note.to_string()` for display.
   Match `note.as_ref().kind` and `note.as_ref().value` for structured inspection. Replace
