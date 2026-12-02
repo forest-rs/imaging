@@ -1251,7 +1251,9 @@ mod tests {
         });
         assert_eq!(
             scene.validate(),
-            Err(ValidationError::new(ValidationErrorKind::InvalidAlpha))
+            Err(ValidationError::new(ValidationErrorKind::InvalidAlpha {
+                value: 2.0.into()
+            }))
         );
     }
 

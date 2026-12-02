@@ -34,7 +34,7 @@
 //!
 //! let error = sink.finish().unwrap_err();
 //! match error.kind {
-//!     ValidationErrorKind::InvalidAlpha => {}
+//!     ValidationErrorKind::InvalidAlpha { value } => assert!(value.get().is_nan()),
 //!     _ => panic!("unexpected validation error: {error}"),
 //! }
 //!
@@ -118,6 +118,39 @@ impl ValidationError {
     }
 }
 
+/// An observed `f32` stored in a validation error.
+///
+/// Equality compares the original bits. Two observations of the same NaN compare equal,
+/// and different NaN payloads remain distinguishable.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub struct ReportedF32(u32);
+
+impl ReportedF32 {
+    /// Recover the original floating-point value, including its NaN payload.
+    #[must_use]
+    pub const fn get(self) -> f32 {
+        f32::from_bits(self.0)
+    }
+}
+
+impl From<f32> for ReportedF32 {
+    fn from(value: f32) -> Self {
+        Self(value.to_bits())
+    }
+}
+
+impl core::fmt::Display for ReportedF32 {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.get(), f)
+    }
+}
+
+impl core::fmt::Debug for ReportedF32 {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(&self.get(), f)
+    }
+}
+
 /// The rule a [`ValidationError`] reports as violated.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -138,7 +171,10 @@ pub enum ValidationErrorKind {
         what: &'static str,
     },
     /// A composite alpha was not finite or outside `0..=1`.
-    InvalidAlpha,
+    InvalidAlpha {
+        /// The rejected composite alpha.
+        value: ReportedF32,
+    },
     /// A stroke style had invalid parameters.
     InvalidStroke,
     /// A filter's parameters were invalid under its filter transform.
@@ -199,7 +235,9 @@ impl core::fmt::Display for ValidationErrorKind {
             Self::NonFinite { what } => write!(f, "non-finite value in {what}"),
             Self::InvalidRect { what } => write!(f, "inverted rectangle in {what}"),
             Self::InvalidRoundedRect { what } => write!(f, "negative corner radius in {what}"),
-            Self::InvalidAlpha => f.write_str("composite alpha is not finite or outside 0..=1"),
+            Self::InvalidAlpha { value } => {
+                write!(f, "composite alpha {value} must be finite and in 0..=1")
+            }
             Self::InvalidStroke => f.write_str("invalid stroke parameters"),
             Self::InvalidFilter => f.write_str("invalid filter parameters or transform"),
             Self::InvalidFilterGraph(error) => write!(f, "invalid filter graph: {error}"),
@@ -567,7 +605,9 @@ where
     fn validate_composite(&mut self, composite: &Composite) -> bool {
         // `contains` is false for NaN, so this also rejects non-finite alpha.
         self.check((0.0..=1.0).contains(&composite.alpha), || {
-            ValidationErrorKind::InvalidAlpha
+            ValidationErrorKind::InvalidAlpha {
+                value: composite.alpha.into(),
+            }
         })
     }
 
@@ -1347,7 +1387,7 @@ mod tests {
     #[test]
     fn display_includes_context_stack() {
         let err = ValidationError {
-            kind: ValidationErrorKind::InvalidAlpha,
+            kind: ValidationErrorKind::InvalidAlpha { value: 1.25.into() },
             contexts: vec![
                 ContextNote::from(ContextRef::label("window", None)),
                 ContextNote::from(ContextRef::label(
@@ -1358,7 +1398,7 @@ mod tests {
         };
         assert_eq!(
             alloc::format!("{err}"),
-            "validation failed: composite alpha is not finite or outside 0..=1 \
+            "validation failed: composite alpha 1.25 must be finite and in 0..=1 \
              in window > button (widgets.rs:4:2)"
         );
     }
