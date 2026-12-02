@@ -111,7 +111,31 @@ impl<'a> From<peniko::ImageBrushRef<'a>> for ImageBrushRef<'a> {
 pub enum Brush {
     /// Solid color.
     Solid(peniko::Color),
-    /// Gradient.
+    /// A gradient with at least one stop. Stop offsets must be finite, in `0..=1`, and
+    /// nondecreasing. Equal offsets can express a hard edge.
+    ///
+    /// A [CSS linear gradient] can have stops before 0% or after 100%. Once the CSS stop
+    /// positions are resolved, a positive span between the first and last stops can be
+    /// represented by using those points as the gradient endpoints and expressing the
+    /// intermediate offsets as fractions of that span. For a [repeating gradient], this
+    /// also sets the origin and length of the repeat.
+    ///
+    /// For example, on a horizontal line from x = 0 to x = 100, red at -25% and blue at
+    /// 50% give a 75-unit repeat starting at x = -25.
+    ///
+    /// ```rust
+    /// use imaging::peniko::{Color, Extend, Gradient};
+    ///
+    /// let gradient = Gradient::new_linear((-25.0, 0.0), (50.0, 0.0))
+    ///     .with_stops([
+    ///         (0.0, Color::from_rgb8(255, 0, 0)),
+    ///         (1.0, Color::from_rgb8(0, 0, 255)),
+    ///     ])
+    ///     .with_extend(Extend::Repeat);
+    /// ```
+    ///
+    /// [CSS linear gradient]: https://www.w3.org/TR/css-images-3/#color-stop-fixup
+    /// [repeating gradient]: https://www.w3.org/TR/css-images-3/#repeating-gradients
     Gradient(Gradient),
     /// Raster or external image.
     Image(ImageBrush),
@@ -122,7 +146,7 @@ pub enum Brush {
 pub enum BrushRef<'a> {
     /// Solid color.
     Solid(peniko::Color),
-    /// Gradient.
+    /// A borrowed gradient with the stop requirements described by [`Brush::Gradient`].
     Gradient(&'a Gradient),
     /// Raster or external image.
     Image(ImageBrushRef<'a>),
