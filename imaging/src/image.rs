@@ -76,6 +76,8 @@ pub enum Image {
 }
 
 /// Borrowed image input, without cloning pixel data or handles.
+///
+/// Both dimensions must be nonzero when used as a paint source.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum ImageRef<'a> {
     /// Immutable, shared raster pixels.
