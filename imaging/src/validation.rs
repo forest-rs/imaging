@@ -242,6 +242,13 @@ pub enum ValidationErrorKind {
         /// Remaining group depth.
         depth: u32,
     },
+    /// A raster or external image brush has a zero width or height.
+    InvalidImageDimensions {
+        /// Image width in pixels.
+        width: u32,
+        /// Image height in pixels.
+        height: u32,
+    },
 }
 
 impl core::fmt::Display for ValidationErrorKind {
@@ -280,6 +287,12 @@ impl core::fmt::Display for ValidationErrorKind {
             }
             Self::UnclosedGroups { depth } => {
                 write!(f, "stream ended with {depth} unclosed group(s)")
+            }
+            Self::InvalidImageDimensions { width, height } => {
+                write!(
+                    f,
+                    "image brush dimensions must be nonzero, got {width} × {height}"
+                )
             }
         }
     }
@@ -723,11 +736,13 @@ where
             return !self.violate(invalid("Brush::Image::alpha"));
         }
 
+        let width = image_brush.image.width();
+        let height = image_brush.image.height();
+        if width == 0 || height == 0 {
+            return !self.violate(ValidationErrorKind::InvalidImageDimensions { width, height });
+        }
         let crate::ImageRef::Raster(image) = image_brush.image else {
-            return self.check(
-                image_brush.image.width() != 0 && image_brush.image.height() != 0,
-                || invalid("Brush::Image::dimensions"),
-            );
+            return true;
         };
         self.check(
             image
@@ -1428,6 +1443,44 @@ mod tests {
                 what: "Brush::Image::data_len",
             })
         );
+    }
+
+    #[test]
+    fn image_dimensions_must_be_nonzero_for_raster_and_external_brushes() {
+        for (width, height) in [(0, 5), (7, 0), (0, 0), (1, 1)] {
+            let raster = ImageData {
+                width,
+                height,
+                format: ImageFormat::Rgba8,
+                alpha_type: ImageAlphaType::Alpha,
+                data: Blob::from(vec![0; (width * height * 4) as usize]),
+            };
+            let external = crate::ExternalImage::new(width, height, ImageAlphaType::Alpha);
+            for image in [crate::Image::from(raster), external.into()] {
+                let mut scene = Scene::new();
+                crate::Painter::new(&mut scene).draw_image(&image, Affine::IDENTITY);
+                let mut stream = ValidatingSink::new(Scene::new());
+                crate::Painter::new(&mut stream).draw_image(&image, Affine::IDENTITY);
+                let retained = scene.validate();
+                assert_eq!(stream.finish(), retained);
+                if width == 0 || height == 0 {
+                    let error = retained.unwrap_err();
+                    assert_eq!(
+                        error.kind,
+                        ValidationErrorKind::InvalidImageDimensions { width, height }
+                    );
+                    assert_eq!(
+                        alloc::format!("{error}"),
+                        alloc::format!(
+                            "validation failed: image brush dimensions must be nonzero, got {width} × {height}"
+                        )
+                    );
+                    assert!(stream.inner().is_empty());
+                } else {
+                    retained.unwrap();
+                }
+            }
+        }
     }
 
     #[test]

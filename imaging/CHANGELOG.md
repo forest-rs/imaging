@@ -26,6 +26,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Fixed
 
+- Image brush validation requires nonzero width and height for both raster and external
+  images. Match `InvalidImageDimensions { width, height }` to inspect the pixel dimensions.
+  This replaces `InvalidBrush { what: "Brush::Image::dimensions" }` for external images.
+
 - Validation rejects NaN and infinite color components in solid brushes, gradient stops,
   blurred rounded rectangles, and flood and drop-shadow filters in a chain. Gradient errors
   identify the stop and component. Use finite channel values in the color's own color space
