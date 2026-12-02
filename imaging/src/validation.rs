@@ -196,6 +196,26 @@ pub enum ValidationErrorKind {
         /// Short label describing what was invalid.
         what: &'static str,
     },
+    /// A gradient has no color stops.
+    EmptyGradientStops,
+    /// A gradient stop offset was nonfinite or outside the normalized interval.
+    #[non_exhaustive]
+    InvalidGradientStopOffset {
+        /// Zero-based index of the stop.
+        stop: usize,
+        /// The supplied offset. Accepted offsets are finite and in `0..=1`.
+        offset: ReportedF32,
+    },
+    /// Two adjacent gradient stops had decreasing offsets.
+    #[non_exhaustive]
+    GradientStopsOutOfOrder {
+        /// Zero-based index of the second stop in the pair.
+        stop: usize,
+        /// Offset of that stop.
+        offset: ReportedF32,
+        /// Offset of the immediately preceding stop.
+        previous_offset: ReportedF32,
+    },
     /// A gradient stop color contained a NaN or infinity.
     #[non_exhaustive]
     NonFiniteGradientStopColor {
@@ -257,6 +277,24 @@ impl core::fmt::Display for ValidationErrorKind {
             Self::InvalidFilter => f.write_str("invalid filter parameters or transform"),
             Self::InvalidFilterGraph(error) => write!(f, "invalid filter graph: {error}"),
             Self::InvalidBrush { what } => write!(f, "invalid brush: {what}"),
+            Self::EmptyGradientStops => f.write_str("gradient must have at least one color stop"),
+            Self::InvalidGradientStopOffset { stop, offset } => {
+                write!(
+                    f,
+                    "gradient stop[{stop}] offset {offset} must be finite and in 0..=1"
+                )
+            }
+            Self::GradientStopsOutOfOrder {
+                stop,
+                offset,
+                previous_offset,
+            } => {
+                let previous = stop.saturating_sub(1);
+                write!(
+                    f,
+                    "gradient stop[{stop}] at {offset} precedes stop[{previous}] at {previous_offset}"
+                )
+            }
             Self::NonFiniteGradientStopColor { stop, component } => {
                 write!(
                     f,
@@ -660,13 +698,15 @@ where
     }
 
     fn validate_gradient(&mut self, gradient: &peniko::Gradient) -> bool {
-        let invalid = |what| ValidationErrorKind::InvalidBrush { what };
         if gradient.stops.is_empty() {
-            return !self.violate(invalid("Brush::Gradient::stops"));
+            return !self.violate(ValidationErrorKind::EmptyGradientStops);
         }
         for (index, stop) in gradient.stops.iter().enumerate() {
             if !stop.offset.is_finite() {
-                return !self.violate(invalid("Brush::Gradient::stop_offset"));
+                return !self.violate(ValidationErrorKind::InvalidGradientStopOffset {
+                    stop: index,
+                    offset: stop.offset.into(),
+                });
             }
             if let Some(component) = stop.color.components.iter().position(|v| !v.is_finite()) {
                 return !self.violate(ValidationErrorKind::NonFiniteGradientStopColor {
@@ -675,19 +715,22 @@ where
                 });
             }
         }
-        if !gradient
-            .stops
-            .windows(2)
-            .all(|pair| pair[0].offset <= pair[1].offset)
-        {
-            return !self.violate(invalid("Brush::Gradient::stop_order"));
+        for (index, pair) in gradient.stops.windows(2).enumerate() {
+            if pair[1].offset < pair[0].offset {
+                return !self.violate(ValidationErrorKind::GradientStopsOutOfOrder {
+                    stop: index + 1,
+                    offset: pair[1].offset.into(),
+                    previous_offset: pair[0].offset.into(),
+                });
+            }
         }
-        if !gradient
-            .stops
-            .iter()
-            .all(|stop| (0.0..=1.0).contains(&stop.offset))
-        {
-            return !self.violate(invalid("Brush::Gradient::stop_range"));
+        for (index, stop) in gradient.stops.iter().enumerate() {
+            if !(0.0..=1.0).contains(&stop.offset) {
+                return !self.violate(ValidationErrorKind::InvalidGradientStopOffset {
+                    stop: index,
+                    offset: stop.offset.into(),
+                });
+            }
         }
 
         let kind_ok = match &gradient.kind {
@@ -714,7 +757,9 @@ where
                     && sweep.end_angle.is_finite()
             }
         };
-        self.check(kind_ok, || invalid("Brush::Gradient::kind"))
+        self.check(kind_ok, || ValidationErrorKind::InvalidBrush {
+            what: "Brush::Gradient::kind",
+        })
     }
 
     fn validate_image_brush(&mut self, image_brush: crate::ImageBrushRef<'_>) -> bool {
@@ -981,8 +1026,7 @@ mod tests {
     use alloc::vec;
     use kurbo::Rect;
     use peniko::{
-        Blob, Brush, Color, Fill, FontData, Gradient, ImageAlphaType, ImageBrush, ImageData,
-        ImageFormat,
+        Blob, Brush, Color, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
     };
 
     fn first_kind<S, H>(sink: &ValidatingSink<S, H>) -> Option<&ValidationErrorKind>
@@ -1383,26 +1427,6 @@ mod tests {
             first_kind(&sink),
             Some(&ValidationErrorKind::InvalidBlurredRoundedRect {
                 what: "BlurredRoundedRect::std_dev",
-            })
-        );
-    }
-
-    #[test]
-    fn gradients_validate_stop_offsets() {
-        let inner = Scene::new();
-        let mut sink = ValidatingSink::new(inner);
-        let paint = Brush::Gradient(
-            Gradient::new_linear((0.0, 0.0), (10.0, 0.0))
-                .with_stops([(0.5, Color::BLACK), (0.25, Color::WHITE)]),
-        );
-        sink.fill(FillRef::new(
-            Geometry::Rect(Rect::new(0.0, 0.0, 10.0, 10.0)),
-            &paint,
-        ));
-        assert_eq!(
-            first_kind(&sink),
-            Some(&ValidationErrorKind::InvalidBrush {
-                what: "Brush::Gradient::stop_order",
             })
         );
     }

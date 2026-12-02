@@ -14,6 +14,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Changed
 
+- Gradient stop validation reports the zero-based index and supplied offsets. Callers matching
+  `InvalidBrush::what` strings for `stops`, `stop_offset`, `stop_range`, or `stop_order`
+  should match `EmptyGradientStops`, `InvalidGradientStopOffset`, or `GradientStopsOutOfOrder`.
+  Use `offset.get()` to inspect the original `f32`.
+
 - `ValidationErrorKind::InvalidAlpha` now carries the rejected composite alpha. Update matches
   to `InvalidAlpha { value }` and call `value.get()` for the original `f32`, or use
   `InvalidAlpha { .. }` when only the category matters.
