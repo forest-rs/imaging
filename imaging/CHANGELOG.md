@@ -26,6 +26,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Fixed
 
+- Validation rejects NaN and infinite color components in solid brushes, gradient stops,
+  blurred rounded rectangles, and flood and drop-shadow filters in a chain. Gradient errors
+  identify the stop and component. Use finite channel values in the color's own color space
+  and represent CSS missing components with the color's missing flags.
+
 - Validation reports the context of the outermost unmatched clip or group when a paint stream
   ends with that scope open, including after widget and paint-phase annotations have closed.
 

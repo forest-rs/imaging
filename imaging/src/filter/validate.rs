@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 use core::fmt;
 use kurbo::{Affine, Rect};
 
-use crate::validation::{ValidationError, filter_is_valid};
+use crate::validation::{ValidationError, color_is_finite, filter_is_valid};
 
 use super::{
     ColorMatrix, CompositeOperator, Filter, FilterGraph, FilterId, FilterInput,
@@ -133,7 +133,6 @@ fn rect_is_valid(rect: Rect) -> bool {
 fn parameters_are_valid(kind: &FilterPrimitiveKind, transform: Affine) -> bool {
     use FilterPrimitiveKind as Kind;
 
-    let color_is_finite = |color: &peniko::Color| color.components.into_iter().all(f32::is_finite);
     match kind {
         Kind::Blend { .. } | Kind::Image { .. } | Kind::Merge { .. } | Kind::Tile { .. } => true,
         Kind::ColorMatrix { matrix, .. } => match matrix {
@@ -185,19 +184,16 @@ fn parameters_are_valid(kind: &FilterPrimitiveKind, transform: Affine) -> bool {
             std_deviation,
             color,
             ..
-        } => {
-            color_is_finite(color)
-                && filter_is_valid(
-                    &Filter::DropShadow {
-                        dx: offset.x,
-                        dy: offset.y,
-                        std_deviation_x: std_deviation.x,
-                        std_deviation_y: std_deviation.y,
-                        color: *color,
-                    },
-                    transform,
-                )
-        }
+        } => filter_is_valid(
+            &Filter::DropShadow {
+                dx: offset.x,
+                dy: offset.y,
+                std_deviation_x: std_deviation.x,
+                std_deviation_y: std_deviation.y,
+                color: *color,
+            },
+            transform,
+        ),
         Kind::Flood { color } => color_is_finite(color),
         Kind::GaussianBlur { std_deviation, .. }
         | Kind::Morphology {

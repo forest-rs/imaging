@@ -10,6 +10,13 @@
 //! Clip, group, and context stacks are balanced independently. A renderer can impose additional
 //! constraints on the features it supports.
 //!
+//! Paint colors must have finite components in their own color space. Extended-range
+//! components are supported. A CSS [missing component] in a gradient stop is represented
+//! by the color's missing flag and a zero component, as in [`DynamicColor`].
+//!
+//! [missing component]: https://www.w3.org/TR/css-color-4/#missing
+//! [`DynamicColor`]: peniko::color::DynamicColor
+//!
 //! ```rust
 //! use imaging::{
 //!     record,
@@ -189,6 +196,14 @@ pub enum ValidationErrorKind {
         /// Short label describing what was invalid.
         what: &'static str,
     },
+    /// A gradient stop color contained a NaN or infinity.
+    #[non_exhaustive]
+    NonFiniteGradientStopColor {
+        /// Zero-based index in the gradient's stop list.
+        stop: usize,
+        /// Zero-based index into the stop color's components. Index 3 is alpha.
+        component: usize,
+    },
     /// A glyph run had invalid parameters.
     InvalidGlyphRun {
         /// Short label describing what was invalid.
@@ -242,6 +257,12 @@ impl core::fmt::Display for ValidationErrorKind {
             Self::InvalidFilter => f.write_str("invalid filter parameters or transform"),
             Self::InvalidFilterGraph(error) => write!(f, "invalid filter graph: {error}"),
             Self::InvalidBrush { what } => write!(f, "invalid brush: {what}"),
+            Self::NonFiniteGradientStopColor { stop, component } => {
+                write!(
+                    f,
+                    "gradient stop[{stop}] color component[{component}] is not finite"
+                )
+            }
             Self::InvalidGlyphRun { what } => write!(f, "invalid glyph run: {what}"),
             Self::InvalidBlurredRoundedRect { what } => {
                 write!(f, "invalid blurred rounded rect: {what}")
@@ -288,6 +309,10 @@ impl core::error::Error for ValidationError {
     }
 }
 
+pub(crate) fn color_is_finite(color: &peniko::Color) -> bool {
+    color.components.into_iter().all(f32::is_finite)
+}
+
 // Filter validity rule. Kept as a free function because it is the one rule that needs the
 // combination of filter parameters and the group's filter transform.
 pub(crate) fn filter_is_valid(filter: &Filter, transform: Affine) -> bool {
@@ -307,7 +332,7 @@ pub(crate) fn filter_is_valid(filter: &Filter, transform: Affine) -> bool {
             && Vec2::new(b * sx, d * sy).hypot().is_finite()
     };
     match *filter {
-        Filter::Flood { .. } => true,
+        Filter::Flood { color } => color_is_finite(&color),
         Filter::Blur {
             std_deviation_x,
             std_deviation_y,
@@ -317,8 +342,12 @@ pub(crate) fn filter_is_valid(filter: &Filter, transform: Affine) -> bool {
             dy,
             std_deviation_x,
             std_deviation_y,
-            ..
-        } => offset_is_valid(dx, dy) && blur_is_valid(std_deviation_x, std_deviation_y),
+            color,
+        } => {
+            color_is_finite(&color)
+                && offset_is_valid(dx, dy)
+                && blur_is_valid(std_deviation_x, std_deviation_y)
+        }
         Filter::Offset { dx, dy } => offset_is_valid(dx, dy),
     }
 }
@@ -620,7 +649,11 @@ where
 
     fn validate_brush(&mut self, brush: BrushRef<'_>) -> bool {
         match brush {
-            BrushRef::Solid(_) => true,
+            BrushRef::Solid(color) => {
+                self.check(color_is_finite(&color), || ValidationErrorKind::NonFinite {
+                    what: "Brush::Solid::color",
+                })
+            }
             BrushRef::Gradient(gradient) => self.validate_gradient(gradient),
             BrushRef::Image(image_brush) => self.validate_image_brush(image_brush),
         }
@@ -631,8 +664,16 @@ where
         if gradient.stops.is_empty() {
             return !self.violate(invalid("Brush::Gradient::stops"));
         }
-        if !gradient.stops.iter().all(|stop| stop.offset.is_finite()) {
-            return !self.violate(invalid("Brush::Gradient::stop_offset"));
+        for (index, stop) in gradient.stops.iter().enumerate() {
+            if !stop.offset.is_finite() {
+                return !self.violate(invalid("Brush::Gradient::stop_offset"));
+            }
+            if let Some(component) = stop.color.components.iter().position(|v| !v.is_finite()) {
+                return !self.violate(ValidationErrorKind::NonFiniteGradientStopColor {
+                    stop: index,
+                    component,
+                });
+            }
         }
         if !gradient
             .stops
@@ -740,6 +781,11 @@ where
             })
             && self.check(draw.std_dev.is_finite() && draw.std_dev >= 0.0, || {
                 invalid("BlurredRoundedRect::std_dev")
+            })
+            && self.check(color_is_finite(&draw.color), || {
+                ValidationErrorKind::NonFinite {
+                    what: "BlurredRoundedRect::color",
+                }
             })
     }
 
