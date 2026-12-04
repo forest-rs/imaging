@@ -674,10 +674,28 @@ impl PaintSink for VelloCpuRenderer {
         if self.error.is_some() {
             return;
         }
-        let (xf, path, fill_rule) = self.clip_to_path(clip);
-        self.ctx.set_transform(xf);
-        self.ctx.set_fill_rule(fill_rule);
-        self.ctx.push_clip_path(&path);
+        // Vello intersects rectangular clips geometrically. Fractional clip edges
+        // need the path route to preserve their accumulated antialiasing coverage.
+        if let ClipRef::Fill {
+            transform,
+            shape: GeometryRef::Rect(rect),
+            fill_rule,
+        } = clip
+            && matches!(transform.as_coeffs(), [_, 0.0, 0.0, ..])
+            && {
+                let bounds = transform.transform_rect_bbox(rect);
+                bounds.is_finite() && bounds == bounds.round()
+            }
+        {
+            self.ctx.set_transform(transform);
+            self.ctx.set_fill_rule(fill_rule);
+            self.ctx.push_clip_rect(&rect);
+        } else {
+            let (transform, path, fill_rule) = self.clip_to_path(clip);
+            self.ctx.set_transform(transform);
+            self.ctx.set_fill_rule(fill_rule);
+            self.ctx.push_clip_path(&path);
+        }
         self.clip_depth += 1;
     }
 
