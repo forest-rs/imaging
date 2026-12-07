@@ -12,6 +12,10 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
 
 ## [Unreleased]
 
+### Changed
+
+- Updated Vello CPU and Vello Common to 0.5 and Glifo to 0.6.
+
 ## [0.0.3][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.

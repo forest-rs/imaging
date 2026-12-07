@@ -12,6 +12,16 @@ The latest release notes for `velato_imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the re-exported Velato to 0.13. Use `Layer::matte` and `Layer::is_matte_source`
+  in place of `Layer::mask_layer` and `Layer::is_mask`. Parent and matte references
+  now use `LayerReference`.
+
+### Fixed
+
+- `RendererExt` returns Velato frame evaluation failures as `Error::Evaluation`.
+
 ## [0.0.2][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.

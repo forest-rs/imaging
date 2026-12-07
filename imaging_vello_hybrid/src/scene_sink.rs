@@ -603,7 +603,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
         self.scene.set_transform(Affine::IDENTITY);
         let filter_layers = filters.len();
         for filter in filters.into_iter().rev() {
-            let flood = matches!(filter.graph.primitives[0], FilterPrimitive::Flood { .. });
+            let flood = matches!(filter.graph.primitives()[0], FilterPrimitive::Flood { .. });
             self.scene.push_filter_layer(filter);
             if flood {
                 // Flood has no source dependency. Seed full-surface bounds even for empty content.

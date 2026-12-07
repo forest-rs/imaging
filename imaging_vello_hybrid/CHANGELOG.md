@@ -12,6 +12,13 @@ The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the re-exported Vello GPU to 0.5, along with Vello Common 0.5 and Glifo 0.6.
+  For native scenes, replace `reset_and_resize` with
+  `reset_with(ResetOptions { size: Some((width, height)), shrink: false })`.
+  Replace `reset_and_shrink` with `reset_with(ResetOptions { size: None, shrink: true })`.
+
 ## [0.0.3][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.
