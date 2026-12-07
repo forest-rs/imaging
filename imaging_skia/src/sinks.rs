@@ -136,7 +136,7 @@ fn push_group_impl(canvas: &sk::Canvas, group: GroupRef<'_>, filter: Option<Grou
 struct GroupFilter {
     filter: sk::ImageFilter,
     transform: Affine,
-    graph: bool,
+    srgb: bool,
 }
 
 fn build_group_filter(
@@ -153,7 +153,9 @@ fn build_group_filter(
             GroupFilter {
                 filter: filter.ok_or(Error::UnsupportedFilter)?,
                 transform,
-                graph: false,
+                srgb: filters
+                    .iter()
+                    .any(|filter| matches!(filter, imaging::Filter::ColorMatrix { .. })),
             }
         }
         FilterEffectsRef::Graph(graph) => {
@@ -176,7 +178,7 @@ fn build_group_filter(
             GroupFilter {
                 filter,
                 transform,
-                graph: true,
+                srgb: true,
             }
         }
     };
@@ -187,7 +189,7 @@ fn save_filter_layer(canvas: &sk::Canvas, filter: &GroupFilter) {
     set_matrix(canvas, filter.transform);
     let mut paint = sk::Paint::default();
     paint.set_image_filter(filter.filter.clone());
-    let color_space = filter.graph.then(sk::ColorSpace::new_srgb);
+    let color_space = filter.srgb.then(sk::ColorSpace::new_srgb);
     let mut layer = sk::canvas::SaveLayerRec::default().paint(&paint);
     if let Some(color_space) = color_space.as_ref() {
         layer = layer

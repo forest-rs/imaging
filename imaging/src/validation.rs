@@ -384,9 +384,11 @@ pub(crate) fn filter_is_valid(filter: &Filter, transform: Affine) -> bool {
     };
     match *filter {
         Filter::Flood { color } => color_is_finite(&color),
+        Filter::ColorMatrix { coefficients } => coefficients.into_iter().all(f32::is_finite),
         Filter::Blur {
             std_deviation_x,
             std_deviation_y,
+            ..
         } => blur_is_valid(std_deviation_x, std_deviation_y),
         Filter::DropShadow {
             dx,

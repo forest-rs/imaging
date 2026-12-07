@@ -14,6 +14,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Changed
 
+- `Filter::Blur` now carries an `edge_mode`. Use `Filter::blur` or `Filter::blur_xy`
+  for the previous transparent-edge behavior, or set `edge_mode: EdgeMode::None`
+  in struct literals. Add `..` to patterns that only read the standard deviations.
+  Add a `Filter::ColorMatrix` arm to exhaustive filter matches.
+
 - Gradient stop validation reports the zero-based index and supplied offsets. Callers matching
   `InvalidBrush::what` strings for `stops`, `stop_offset`, `stop_range`, or `stop_order`
   should match `EmptyGradientStops`, `InvalidGradientStopOffset`, or `GradientStopsOutOfOrder`.

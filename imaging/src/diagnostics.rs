@@ -475,9 +475,11 @@ fn filters_can_paint(filters: crate::filter::FilterEffectsRef<'_>) -> bool {
     use crate::filter::FilterEffectsRef;
 
     match filters {
-        FilterEffectsRef::Chain(filters) => filters
-            .iter()
-            .any(|filter| matches!(filter, crate::Filter::Flood { .. })),
+        FilterEffectsRef::Chain(filters) => filters.iter().any(|filter| match filter {
+            crate::Filter::Flood { .. } => true,
+            crate::Filter::ColorMatrix { coefficients } => coefficients[19] > 0.0,
+            _ => false,
+        }),
         // A graph can generate pixels even if the group supplies no source image.
         FilterEffectsRef::Graph(_) => true,
     }

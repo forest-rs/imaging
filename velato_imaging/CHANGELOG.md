@@ -12,6 +12,11 @@ The latest release notes for `velato_imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Added
+
+- Translate animated Gaussian blur, drop shadow, fill, and tint to Imaging group filters.
+  Fill and tint use color matrices, which are supported by the Skia backend.
+
 ### Changed
 
 - Updated the re-exported Velato to 0.13. Use `Layer::matte` and `Layer::is_matte_source`

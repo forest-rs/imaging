@@ -2942,7 +2942,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
                     Filter::Blur {
                         std_deviation_x,
                         std_deviation_y,
-                    } => supports_blur(std_deviation_x, std_deviation_y),
+                        edge_mode,
+                    } => {
+                        edge_mode == imaging::filter::EdgeMode::None
+                            && supports_blur(std_deviation_x, std_deviation_y)
+                    }
                     Filter::DropShadow {
                         dx,
                         dy,
@@ -2952,6 +2956,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
                     } => supports_blur(std_deviation_x, std_deviation_y) && supports_offset(dx, dy),
                     Filter::Offset { dx, dy } => supports_offset(dx, dy),
                     Filter::Flood { .. } => true,
+                    Filter::ColorMatrix { .. } => false,
                 };
                 supported.then_some(filter)
             })
@@ -3209,10 +3214,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         };
         let shape = draw.rect.to_rounded_rect(draw.radius);
         child.fill(&shape, draw.color);
-        child.filters.push(Filter::Blur {
-            std_deviation_x: draw.std_dev,
-            std_deviation_y: draw.std_dev,
-        });
+        child.filters.push(Filter::blur(draw.std_dev));
         apply_group_filters(&mut child);
 
         let parent = self.current_layer_mut();
@@ -5440,7 +5442,9 @@ fn filter_output_bounds(bounds: Option<Rect>, filter: &Filter, pixmap: &Pixmap) 
         Filter::Blur {
             std_deviation_x,
             std_deviation_y,
+            ..
         } => bounds.map(|rect| blur_bounds(rect, std_deviation_x, std_deviation_y)),
+        Filter::ColorMatrix { .. } => bounds,
         Filter::Offset { dx, dy } => {
             let dx = f64::from(round_to_i32(dx));
             let dy = f64::from(round_to_i32(dy));
@@ -5474,6 +5478,7 @@ fn filter_pixmap(pixmap: &Pixmap, bounds: Option<Rect>, filter: &Filter) -> Opti
         Filter::Blur {
             std_deviation_x,
             std_deviation_y,
+            edge_mode: imaging::filter::EdgeMode::None,
         } => blur_pixmap_local(
             pixmap,
             bounds,
@@ -5496,6 +5501,7 @@ fn filter_pixmap(pixmap: &Pixmap, bounds: Option<Rect>, filter: &Filter) -> Opti
             color,
         ),
         Filter::Offset { dx, dy } => offset_pixmap(pixmap, round_to_i32(dx), round_to_i32(dy)),
+        Filter::Blur { .. } | Filter::ColorMatrix { .. } => None,
     }
 }
 
@@ -6201,10 +6207,7 @@ mod tests {
     fn apply_group_filters_expands_blur_beyond_original_draw_bounds() {
         let mut layer = make_layer(32, 32);
         layer.fill(&Rect::new(12.0, 12.0, 20.0, 20.0), Color::BLACK);
-        layer.filters.push(Filter::Blur {
-            std_deviation_x: 3.0,
-            std_deviation_y: 3.0,
-        });
+        layer.filters.push(Filter::blur(3.0));
 
         apply_group_filters(&mut layer);
 

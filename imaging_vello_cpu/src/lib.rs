@@ -622,6 +622,7 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
         Filter::Blur {
             std_deviation_x,
             std_deviation_y,
+            edge_mode,
         } => {
             let (sigma_x, sigma_y) = (std_deviation_x as f32, std_deviation_y as f32);
             // Native blur planning computes its variance in f32.
@@ -631,7 +632,11 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
             FilterPrimitive::GaussianBlur {
                 std_deviation_x: sigma_x,
                 std_deviation_y: sigma_y,
-                edge_mode: EdgeMode::None,
+                edge_mode: match edge_mode {
+                    imaging::filter::EdgeMode::None => EdgeMode::None,
+                    imaging::filter::EdgeMode::Duplicate => EdgeMode::Duplicate,
+                    imaging::filter::EdgeMode::Wrap => EdgeMode::Wrap,
+                },
             }
         }
         Filter::DropShadow {
@@ -665,6 +670,7 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
             }
             FilterPrimitive::Offset { dx, dy }
         }
+        Filter::ColorMatrix { .. } => return Err(Error::UnsupportedFilter),
     };
     Ok(VelloFilter::from_primitive(primitive))
 }

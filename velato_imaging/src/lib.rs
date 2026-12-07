@@ -25,7 +25,10 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
-use imaging::{ClipRef, Composite, FillRef, GeometryRef, GroupRef, PaintSink, StrokeRef, record};
+use imaging::{
+    ClipRef, Composite, FillRef, Filter, GeometryRef, GroupRef, PaintSink, StrokeRef,
+    filter::EdgeMode, record,
+};
 use kurbo::{Affine, BezPath};
 
 use std::collections::HashMap;
@@ -73,6 +76,9 @@ impl core::error::Error for Error {
 /// Velato exposes a single layer stack through [`velato::RenderSink`], while `imaging`
 /// distinguishes isolated groups from non-isolated clips. `ImagingSink` tracks that stack shape
 /// and translates it into the corresponding imaging commands.
+///
+/// Animated layer effects emit Imaging group filters. The replay backend must support the
+/// corresponding blur edge mode, drop shadow, or color matrix.
 #[derive(Debug)]
 pub struct ImagingSink<'a, S: PaintSink + ?Sized = dyn PaintSink + 'a> {
     sink: &'a mut S,
@@ -193,6 +199,65 @@ where
         }
     }
 
+    fn push_filter(
+        &mut self,
+        transform: Affine,
+        effect: &velato::FilterEffect,
+    ) -> velato::FilterLayerResult {
+        if self.error.is_some() {
+            return velato::FilterLayerResult::Unsupported;
+        }
+        let filter = match *effect {
+            velato::FilterEffect::GaussianBlur {
+                std_deviation,
+                edge_mode,
+            } => Filter::Blur {
+                std_deviation_x: std_deviation.x,
+                std_deviation_y: std_deviation.y,
+                edge_mode: match edge_mode {
+                    velato::BlurEdgeMode::Duplicate => EdgeMode::Duplicate,
+                    velato::BlurEdgeMode::Wrap => EdgeMode::Wrap,
+                },
+            },
+            velato::FilterEffect::DropShadow {
+                color,
+                offset,
+                std_deviation,
+            } => Filter::DropShadow {
+                dx: offset.x,
+                dy: offset.y,
+                std_deviation_x: std_deviation,
+                std_deviation_y: std_deviation,
+                color,
+            },
+            velato::FilterEffect::Fill { color } => {
+                let [r, g, b, opacity] = color.components;
+                #[rustfmt::skip]
+                let coefficients = [
+                    0.0, 0.0, 0.0, 0.0,     r,
+                    0.0, 0.0, 0.0, 0.0,     g,
+                    0.0, 0.0, 0.0, 0.0,     b,
+                    0.0, 0.0, 0.0, opacity, 0.0,
+                ];
+                Filter::ColorMatrix { coefficients }
+            }
+            velato::FilterEffect::Tint {
+                black,
+                white,
+                amount,
+            } => Filter::ColorMatrix {
+                coefficients: tint_matrix(black, white, amount),
+            },
+        };
+        self.sink.push_group(
+            GroupRef::new()
+                .with_filters(&[filter])
+                .with_filter_transform(transform),
+        );
+        self.layer_stack.push(LayerKind::Group);
+        velato::FilterLayerResult::Pushed
+    }
+
     fn draw_image(&mut self, asset: &velato::model::ImageAsset, mut transform: Affine, alpha: f64) {
         if self.error.is_some() {
             return;
@@ -244,6 +309,29 @@ where
                 .fill(FillRef::new(geometry, brush).transform(transform)),
         }
     }
+}
+
+fn tint_matrix(black: peniko::Color, white: peniko::Color, amount: f64) -> [f32; 20] {
+    // Interpolate between the source RGB and the tint's black-to-white ramp.
+    const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Color coefficients use f32"
+    )]
+    let amount = amount.clamp(0.0, 1.0) as f32;
+    let mut coefficients = [0.0; 20];
+    let (rows, _) = coefficients.as_chunks_mut::<5>();
+    for (channel, row) in rows[..3].iter_mut().enumerate() {
+        let black = black.components[channel];
+        let slope = (white.components[channel] - black) * amount;
+        for (coefficient, weight) in row.iter_mut().zip(LUMA) {
+            *coefficient = slope * weight;
+        }
+        row[channel] += 1.0 - amount;
+        row[4] = black * amount;
+    }
+    coefficients[18] = 1.0;
+    coefficients
 }
 
 /// Convenience methods for rendering Velato compositions into imaging sinks.
