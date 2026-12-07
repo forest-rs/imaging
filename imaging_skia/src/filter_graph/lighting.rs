@@ -6,7 +6,7 @@ use peniko::Color;
 use skia_safe::{self as sk, image_filters};
 
 use super::{Error, native, scalar};
-use crate::color_to_sk_color;
+use crate::brushes::color_to_sk_color;
 
 pub(super) enum Lighting {
     Diffuse(f64),
