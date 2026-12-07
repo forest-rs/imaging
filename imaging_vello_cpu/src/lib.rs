@@ -756,9 +756,9 @@ impl PaintSink for VelloCpuRenderer {
             .push_layer(clip_path.as_ref(), blend, opacity, mask, None);
         self.ctx.set_transform(Affine::IDENTITY);
         let filter_layers = filters.len();
-        // Each native filter supports one primitive. Nest in reverse so the first filter runs first.
+        // Nest the filter layers in reverse so the first filter runs first.
         for filter in filters.into_iter().rev() {
-            let flood = matches!(filter.graph.primitives[0], FilterPrimitive::Flood { .. });
+            let flood = matches!(filter.graph.primitives()[0], FilterPrimitive::Flood { .. });
             self.ctx.push_filter_layer(filter);
             if flood {
                 // Flood has no source dependency. Seed full-surface bounds even for empty content.

@@ -42,8 +42,12 @@ impl VelloHybridScene {
 
     /// Clear the scene and change its viewport dimensions.
     pub fn reset_and_resize(&mut self, width: u16, height: u16) {
-        self.reset();
-        self.native.reset_and_resize(width, height);
+        self.native.reset_with(vello_gpu::ResetOptions {
+            size: Some((width, height)),
+            shrink: false,
+        });
+        self.images.clear();
+        self.renderer = None;
     }
 
     /// Return the viewport width in pixels.

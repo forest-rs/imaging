@@ -12,6 +12,11 @@ The latest release notes for `imaging_vello` are for [0.0.3](#003-2026-12-01).
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the re-exported Vello to 0.12.1. Update Vello Encoding and Vello Shaders
+  together to 0.12.1 when using them directly, and use Skrifa 0.50 for shared font types.
+
 ## [0.0.3][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.

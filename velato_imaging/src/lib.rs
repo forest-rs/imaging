@@ -46,17 +46,27 @@ enum LayerKind {
 pub enum Error {
     /// The Velato layer stack did not balance correctly when translated to imaging.
     UnbalancedLayerStack,
+    /// Velato could not evaluate the composition at the requested frame.
+    Evaluation(velato::EvaluationError),
 }
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::UnbalancedLayerStack => write!(f, "unbalanced Velato layer stack"),
+            Self::Evaluation(error) => error.fmt(f),
         }
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::UnbalancedLayerStack => None,
+            Self::Evaluation(error) => Some(error),
+        }
+    }
+}
 
 /// Adapter that streams Velato rendering commands into an [`imaging::PaintSink`].
 ///
@@ -97,7 +107,7 @@ where
 
     /// Supply decoded raster images keyed by Lottie asset ID.
     ///
-    /// Pass the configured sink to [`velato::Renderer::append`]. Image layers with no
+    /// Pass the configured sink to [`velato::Renderer::try_append`]. Image layers with no
     /// matching entry are skipped. Images are centered and scaled to fit their authored size.
     #[must_use]
     pub fn with_images(mut self, images: &'a HashMap<String, peniko::ImageData>) -> Self {
@@ -237,7 +247,7 @@ where
 }
 
 /// Convenience methods for rendering Velato compositions into imaging sinks.
-/// For raster image layers, use [`ImagingSink::with_images`] with [`velato::Renderer::append`].
+/// For raster image layers, use [`ImagingSink::with_images`] with [`velato::Renderer::try_append`].
 pub trait RendererExt {
     /// Render and append a composition into an imaging sink.
     fn append_to_imaging<S>(
@@ -274,7 +284,8 @@ impl RendererExt for velato::Renderer {
         S: PaintSink + ?Sized,
     {
         let mut sink = ImagingSink::new(sink);
-        self.append(animation, frame, transform, alpha, &mut sink);
+        self.try_append(animation, frame, transform, alpha, &mut sink)
+            .map_err(Error::Evaluation)?;
         sink.finish()
     }
 
@@ -420,5 +431,26 @@ mod tests {
         assert_eq!(scene.commands().len(), 2);
         assert!(matches!(scene.commands()[0], Command::PushClip(_)));
         assert!(matches!(scene.commands()[1], Command::PopClip));
+    }
+
+    #[test]
+    fn renderer_ext_reports_evaluation_errors_without_recording_commands() {
+        let mut renderer = velato::Renderer::new();
+        let mut scene = Scene::new();
+        let result = renderer.append_to_imaging(
+            &velato::Composition::default(),
+            f64::NAN,
+            Affine::IDENTITY,
+            1.0,
+            &mut scene,
+        );
+        assert_eq!(
+            result,
+            Err(Error::Evaluation(velato::EvaluationError::NonFiniteTime))
+        );
+        assert!(
+            scene.commands().is_empty(),
+            "evaluation left commands in the sink"
+        );
     }
 }

@@ -38,15 +38,15 @@ imaging_vello_hybrid = { path = "imaging_vello_hybrid", version = "0.0.3" }
 imaging_wgpu = { default-features = false, path = "imaging_wgpu", version = "0.0.3" }
 svg_imaging = { path = "svg_imaging", version = "0.0.2" }
 
-glifo = { default-features = false, version = "0.5.0" }
+glifo = { default-features = false, version = "0.6.0" }
 hashbrown = { default-features = false, features = ["default-hasher"], version = "0.17" }
 image = { default-features = false, version = "0.25" }
 kurbo = { default-features = false, version = "0.13.1" }
 peniko = { default-features = false, version = "0.6.1" }
 pollster = "1.0.3"
 usvg = { default-features = false, features = ["svgz", "text"], version = "0.50.0" }
-vello_common = { default-features = false, version = "0.4.0" }
-vello_gpu = { default-features = false, version = "0.4.0" }
+vello_common = { default-features = false, version = "0.5.0" }
+vello_gpu = { default-features = false, version = "0.5.0" }
 wgpu = { default-features = false, version = "30.0.2" }
 
 [workspace.lints]
