@@ -89,7 +89,7 @@ pub(crate) fn read_texture_into_target(
     data: &mut [u8],
     bytes_per_row_out: usize,
 ) -> Result<(), ReadbackError> {
-    let color_type = crate::color_type_for_wgpu_texture_format(texture.format())
+    let color_type = crate::target::color_type_for_wgpu_texture_format(texture.format())
         .map_err(|_| ReadbackError::PixelConversion)?;
     let width_bytes = usize::try_from(width)
         .ok()
@@ -158,7 +158,7 @@ pub(crate) fn read_texture_into_target(
         i32::try_from(width).map_err(|_| ReadbackError::PixelConversion)?,
         i32::try_from(height).map_err(|_| ReadbackError::PixelConversion)?,
     );
-    let color_space = crate::color_space_for_wgpu_texture_format(texture.format());
+    let color_space = crate::target::color_space_for_wgpu_texture_format(texture.format());
     let source_info = skia_safe::ImageInfo::new(
         dimensions,
         color_type,

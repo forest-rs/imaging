@@ -18,7 +18,10 @@ use windows::Win32::Graphics::{
 };
 use windows::core::Interface as _;
 
-use crate::{Error, color_space_for_wgpu_texture_format, color_type_for_wgpu_texture_format};
+use crate::{
+    Error,
+    target::{color_space_for_wgpu_texture_format, color_type_for_wgpu_texture_format},
+};
 
 #[derive(Debug)]
 pub(crate) struct Dx12Backend {

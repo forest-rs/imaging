@@ -7,7 +7,11 @@
 mod color;
 mod lighting;
 
-use crate::{Error, color_to_sk_color4f, f64_to_f32, map_blend_mode};
+use crate::{
+    Error,
+    brushes::{color_to_sk_color4f, map_blend_mode},
+    geometry::f64_to_f32,
+};
 use imaging::{
     filter::{
         ColorChannel, CompositeOperator, EdgeMode, FilterColorSpace, FilterGraph, FilterId,
@@ -22,7 +26,7 @@ use skia_safe::{self as sk, image_filters};
 use color::{color_in_space, color_matrix, convert_color_space, source_alpha, transfer};
 use lighting::{Lighting, lighting_filter};
 
-type PictureRecorder<'a> = dyn FnMut(&Scene, Rect) -> Result<sk::Picture, Error> + 'a;
+pub(super) type PictureRecorder<'a> = dyn FnMut(&Scene, Rect) -> Result<sk::Picture, Error> + 'a;
 
 #[derive(Clone)]
 struct Image {
