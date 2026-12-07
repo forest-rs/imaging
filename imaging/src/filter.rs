@@ -36,6 +36,13 @@ pub enum Filter {
         std_deviation_x: f64,
         /// Standard deviation along the Y axis (in user space units).
         std_deviation_y: f64,
+        /// Sampling outside the source bounds.
+        edge_mode: EdgeMode,
+    },
+    /// Apply a color transform to the group's unpremultiplied sRGB and alpha channels.
+    ColorMatrix {
+        /// Row-major 4×5 matrix. The final column is the additive RGBA term.
+        coefficients: [f32; 20],
     },
     /// Drop shadow under the source content.
     DropShadow {
@@ -75,6 +82,7 @@ impl Filter {
         Self::Blur {
             std_deviation_x: sigma,
             std_deviation_y: sigma,
+            edge_mode: EdgeMode::None,
         }
     }
 
@@ -84,6 +92,7 @@ impl Filter {
         Self::Blur {
             std_deviation_x,
             std_deviation_y,
+            edge_mode: EdgeMode::None,
         }
     }
 
@@ -128,7 +137,7 @@ impl Filter {
             Some((sx, sy))
         };
         Some(match self {
-            Self::Flood { .. } => self,
+            Self::Flood { .. } | Self::ColorMatrix { .. } => self,
             Self::Offset { dx, dy } => {
                 let (dx, dy) = offset(dx, dy);
                 Self::Offset { dx, dy }
@@ -136,11 +145,13 @@ impl Filter {
             Self::Blur {
                 std_deviation_x,
                 std_deviation_y,
+                edge_mode,
             } => {
                 let (std_deviation_x, std_deviation_y) = blur(std_deviation_x, std_deviation_y)?;
                 Self::Blur {
                     std_deviation_x,
                     std_deviation_y,
+                    edge_mode,
                 }
             }
             Self::DropShadow {

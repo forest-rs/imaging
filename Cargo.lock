@@ -1160,6 +1160,7 @@ dependencies = [
  "pollster",
  "skrifa 0.50.0",
  "svg_imaging",
+ "velato_imaging",
  "wgpu",
 ]
 

@@ -2073,12 +2073,25 @@ fn build_filter_chain(filters: &[Filter]) -> Option<sk::ImageFilter> {
             Filter::Blur {
                 std_deviation_x,
                 std_deviation_y,
+                edge_mode,
             } => {
                 let sigma = (f64_to_f32(std_deviation_x), f64_to_f32(std_deviation_y));
                 if !sigma.0.is_finite() || !sigma.1.is_finite() {
                     return None;
                 }
-                image_filters::blur(sigma, None, current, None)?
+                let tile_mode = match edge_mode {
+                    imaging::filter::EdgeMode::None => sk::TileMode::Decal,
+                    imaging::filter::EdgeMode::Duplicate => sk::TileMode::Clamp,
+                    imaging::filter::EdgeMode::Wrap => sk::TileMode::Repeat,
+                };
+                image_filters::blur(sigma, tile_mode, current, None)?
+            }
+            Filter::ColorMatrix { coefficients } => {
+                let matrix = sk::color_filters::matrix_row_major(
+                    &coefficients,
+                    sk::color_filters::Clamp::Yes,
+                );
+                image_filters::color_filter(matrix, current, None)?
             }
             Filter::DropShadow {
                 dx,
