@@ -12,7 +12,7 @@ use kurbo::Shape as _;
 use skia_safe as sk;
 
 use super::brushes::{brush_to_paint, map_blend_mode};
-use super::caches::ImageCache;
+use super::caches::{ImageCache, ImageSources};
 use super::filters::draw_blurred_rounded_rect;
 use super::geometry::{
     apply_stroke_style, bez_to_sk_path, f64_to_f32, path_with_fill_rule, set_matrix,
@@ -29,7 +29,7 @@ use std::rc::Rc;
 fn paint_sink_fill(
     canvas: &sk::Canvas,
     state: &mut StreamState,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     draw: FillRef<'_>,
 ) {
     if state.error.is_some() {
@@ -41,18 +41,17 @@ fn paint_sink_fill(
     }
 
     set_matrix(canvas, draw.transform);
-    if draw.brush.as_raster().is_none() {
-        state.set_error_once(Error::UnsupportedExternalImage);
-        return;
-    }
-    let Some(mut sk_paint) = brush_to_paint(
+    let mut sk_paint = match brush_to_paint(
         draw.brush,
         draw.composite.alpha,
         draw.brush_transform.unwrap_or(Affine::IDENTITY),
-        image_cache,
-    ) else {
-        state.set_error_once(Error::Internal("invalid image brush"));
-        return;
+        images,
+    ) {
+        Ok(paint) => paint,
+        Err(error) => {
+            state.set_error_once(error);
+            return;
+        }
     };
     sk_paint.set_blend_mode(map_blend_mode(&draw.composite.blend));
     sk_paint.set_style(sk::PaintStyle::Fill);
@@ -89,7 +88,7 @@ fn paint_sink_fill(
 fn paint_sink_stroke(
     canvas: &sk::Canvas,
     state: &mut StreamState,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     draw: StrokeRef<'_>,
 ) {
     if state.error.is_some() {
@@ -101,18 +100,17 @@ fn paint_sink_stroke(
     }
 
     set_matrix(canvas, draw.transform);
-    if draw.brush.as_raster().is_none() {
-        state.set_error_once(Error::UnsupportedExternalImage);
-        return;
-    }
-    let Some(mut sk_paint) = brush_to_paint(
+    let mut sk_paint = match brush_to_paint(
         draw.brush,
         draw.composite.alpha,
         draw.brush_transform.unwrap_or(Affine::IDENTITY),
-        image_cache,
-    ) else {
-        state.set_error_once(Error::Internal("invalid image brush"));
-        return;
+        images,
+    ) {
+        Ok(paint) => paint,
+        Err(error) => {
+            state.set_error_once(error);
+            return;
+        }
     };
     sk_paint.set_blend_mode(map_blend_mode(&draw.composite.blend));
     apply_stroke_style(&mut sk_paint, draw.stroke);
@@ -146,7 +144,7 @@ fn paint_sink_stroke(
 /// Borrowed adapter that streams `imaging` commands into an existing [`skia_safe::Canvas`].
 pub struct SkCanvasSink<'a> {
     canvas: &'a sk::Canvas,
-    image_cache: Option<Rc<RefCell<ImageCache>>>,
+    images: ImageSources,
     font_cache: Option<SkiaFontCache>,
     state: StreamState,
 }
@@ -165,12 +163,7 @@ impl core::fmt::Debug for SkCanvasSink<'_> {
 impl<'a> SkCanvasSink<'a> {
     /// Wrap an existing [`skia_safe::Canvas`].
     pub fn new(canvas: &'a sk::Canvas) -> Self {
-        Self {
-            canvas,
-            image_cache: None,
-            font_cache: None,
-            state: StreamState::new(),
-        }
+        Self::new_with_sources(canvas, ImageSources::default(), None)
     }
 
     pub(crate) fn new_with_caches(
@@ -178,10 +171,25 @@ impl<'a> SkCanvasSink<'a> {
         image_cache: Option<Rc<RefCell<ImageCache>>>,
         font_cache: SkiaFontCache,
     ) -> Self {
+        Self::new_with_sources(
+            canvas,
+            ImageSources {
+                raster: image_cache,
+                external: None,
+            },
+            Some(font_cache),
+        )
+    }
+
+    pub(super) fn new_with_sources(
+        canvas: &'a sk::Canvas,
+        images: ImageSources,
+        font_cache: Option<SkiaFontCache>,
+    ) -> Self {
         Self {
             canvas,
-            image_cache,
-            font_cache: Some(font_cache),
+            images,
+            font_cache,
             state: StreamState::new(),
         }
     }
@@ -210,7 +218,7 @@ impl PaintSink for SkCanvasSink<'_> {
         paint_sink_push_group(
             self.canvas,
             &mut self.state,
-            self.image_cache.as_ref(),
+            &self.images,
             self.font_cache.as_ref(),
             group,
         );
@@ -220,27 +228,17 @@ impl PaintSink for SkCanvasSink<'_> {
         paint_sink_pop_group(
             self.canvas,
             &mut self.state,
-            self.image_cache.as_ref(),
+            &self.images,
             self.font_cache.as_ref(),
         );
     }
 
     fn fill(&mut self, draw: FillRef<'_>) {
-        paint_sink_fill(
-            self.canvas,
-            &mut self.state,
-            self.image_cache.as_ref(),
-            draw,
-        );
+        paint_sink_fill(self.canvas, &mut self.state, &self.images, draw);
     }
 
     fn stroke(&mut self, draw: StrokeRef<'_>) {
-        paint_sink_stroke(
-            self.canvas,
-            &mut self.state,
-            self.image_cache.as_ref(),
-            draw,
-        );
+        paint_sink_stroke(self.canvas, &mut self.state, &self.images, draw);
     }
 
     fn glyph_run(
@@ -257,7 +255,7 @@ impl PaintSink for SkCanvasSink<'_> {
         }
         if let Err(error) = draw_glyph_run(
             self.canvas,
-            self.image_cache.as_ref(),
+            &self.images,
             self.font_cache.as_ref(),
             draw,
             glyphs,
@@ -283,7 +281,7 @@ impl PaintSink for SkCanvasSink<'_> {
 /// Owned sink that records `imaging` commands into a native [`skia_safe::Picture`].
 pub struct SkPictureRecorderSink {
     recorder: sk::PictureRecorder,
-    image_cache: Option<Rc<RefCell<ImageCache>>>,
+    images: ImageSources,
     font_cache: Option<SkiaFontCache>,
     state: StreamState,
 }
@@ -306,23 +304,23 @@ impl SkPictureRecorderSink {
     }
 
     #[cfg(feature = "gpu")]
-    pub(crate) fn new_with_caches(
+    pub(super) fn new_with_sources(
         bounds: Rect,
-        image_cache: Option<Rc<RefCell<ImageCache>>>,
+        images: ImageSources,
         font_cache: SkiaFontCache,
     ) -> Self {
-        Self::new_with_options(bounds, false, image_cache, Some(font_cache))
+        Self::new_with_options(bounds, false, images, Some(font_cache))
     }
 
     /// Start recording a Skia picture with optional bounding-box hierarchy acceleration.
     pub fn new_with_bbh(bounds: Rect, use_bbh: bool) -> Self {
-        Self::new_with_options(bounds, use_bbh, None, None)
+        Self::new_with_options(bounds, use_bbh, ImageSources::default(), None)
     }
 
     fn new_with_options(
         bounds: Rect,
         use_bbh: bool,
-        image_cache: Option<Rc<RefCell<ImageCache>>>,
+        images: ImageSources,
         font_cache: Option<SkiaFontCache>,
     ) -> Self {
         let mut recorder = sk::PictureRecorder::new();
@@ -335,7 +333,7 @@ impl SkPictureRecorderSink {
         let _ = recorder.begin_recording(bounds, use_bbh);
         Self {
             recorder,
-            image_cache,
+            images,
             font_cache,
             state: StreamState::new(),
         }
@@ -383,13 +381,7 @@ impl PaintSink for SkPictureRecorderSink {
             state.set_error_once(Error::Internal("picture recorder not recording"));
             return;
         };
-        paint_sink_push_group(
-            canvas,
-            state,
-            self.image_cache.as_ref(),
-            self.font_cache.as_ref(),
-            group,
-        );
+        paint_sink_push_group(canvas, state, &self.images, self.font_cache.as_ref(), group);
     }
 
     fn pop_group(&mut self) {
@@ -399,12 +391,7 @@ impl PaintSink for SkPictureRecorderSink {
             state.set_error_once(Error::Internal("picture recorder not recording"));
             return;
         };
-        paint_sink_pop_group(
-            canvas,
-            state,
-            self.image_cache.as_ref(),
-            self.font_cache.as_ref(),
-        );
+        paint_sink_pop_group(canvas, state, &self.images, self.font_cache.as_ref());
     }
 
     fn fill(&mut self, draw: FillRef<'_>) {
@@ -414,7 +401,7 @@ impl PaintSink for SkPictureRecorderSink {
             state.set_error_once(Error::Internal("picture recorder not recording"));
             return;
         };
-        paint_sink_fill(canvas, state, self.image_cache.as_ref(), draw);
+        paint_sink_fill(canvas, state, &self.images, draw);
     }
 
     fn stroke(&mut self, draw: StrokeRef<'_>) {
@@ -424,7 +411,7 @@ impl PaintSink for SkPictureRecorderSink {
             state.set_error_once(Error::Internal("picture recorder not recording"));
             return;
         };
-        paint_sink_stroke(canvas, state, self.image_cache.as_ref(), draw);
+        paint_sink_stroke(canvas, state, &self.images, draw);
     }
 
     fn glyph_run(
@@ -445,13 +432,9 @@ impl PaintSink for SkPictureRecorderSink {
             frame.content.glyph_run(draw, glyphs);
             return;
         }
-        if let Err(error) = draw_glyph_run(
-            canvas,
-            self.image_cache.as_ref(),
-            self.font_cache.as_ref(),
-            draw,
-            glyphs,
-        ) {
+        if let Err(error) =
+            draw_glyph_run(canvas, &self.images, self.font_cache.as_ref(), draw, glyphs)
+        {
             state.set_error_once(error);
         }
     }

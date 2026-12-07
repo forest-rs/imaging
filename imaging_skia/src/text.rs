@@ -5,7 +5,7 @@ use imaging::record;
 use skia_safe as sk;
 
 use super::brushes::{brush_to_paint, map_blend_mode};
-use super::caches::ImageCache;
+use super::caches::ImageSources;
 use super::geometry::{
     affine_to_matrix, apply_stroke_style, bez_to_sk_path, f64_to_f32, path_with_fill_rule,
     set_matrix,
@@ -269,7 +269,7 @@ fn skia_font_from_glyph_run(
 
 pub(super) fn draw_glyph_run(
     canvas: &sk::Canvas,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     font_cache: Option<&SkiaFontCache>,
     glyph_run: GlyphRunRef<'_>,
     glyphs: &mut dyn Iterator<Item = record::Glyph>,
@@ -287,17 +287,12 @@ pub(super) fn draw_glyph_run(
 
     set_matrix(canvas, glyph_run.transform);
 
-    if glyph_run.brush.as_raster().is_none() {
-        return Err(Error::UnsupportedExternalImage);
-    }
-    let Some(mut sk_paint) = brush_to_paint(
+    let mut sk_paint = brush_to_paint(
         glyph_run.brush,
         glyph_run.composite.alpha,
         glyph_run.brush_transform.unwrap_or(Affine::IDENTITY),
-        image_cache,
-    ) else {
-        return Err(Error::Internal("invalid image brush"));
-    };
+        images,
+    )?;
     sk_paint.set_blend_mode(map_blend_mode(&glyph_run.composite.blend));
 
     match glyph_run.style {

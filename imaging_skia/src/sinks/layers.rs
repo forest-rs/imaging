@@ -5,7 +5,7 @@ use super::{SkCanvasSink, SkPictureRecorderSink};
 use crate::{
     Error,
     brushes::map_blend_mode,
-    caches::ImageCache,
+    caches::ImageSources,
     filters::{self, GroupFilter, save_filter_layer},
     geometry::{
         bez_to_sk_path, geometry_to_bez_path, geometry_to_sk_path, path_with_fill_rule, set_matrix,
@@ -19,7 +19,6 @@ use imaging::{
 };
 use kurbo::Affine;
 use skia_safe as sk;
-use std::{cell::RefCell, rc::Rc};
 
 #[derive(Debug)]
 pub(super) struct StreamState {
@@ -158,17 +157,12 @@ fn apply_isolated_clip(canvas: &sk::Canvas, state: &mut StreamState, clip: ClipR
 fn replay_scene_into_canvas(
     canvas: &sk::Canvas,
     state: &mut StreamState,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     font_cache: Option<&SkiaFontCache>,
     scene: &record::Scene,
     transform: Affine,
 ) -> bool {
-    let mut sink = match font_cache {
-        Some(font_cache) => {
-            SkCanvasSink::new_with_caches(canvas, image_cache.cloned(), font_cache.clone())
-        }
-        None => SkCanvasSink::new(canvas),
-    };
+    let mut sink = SkCanvasSink::new_with_sources(canvas, images.clone(), font_cache.cloned());
     sink.set_tolerance(state.tolerance);
     replay_transformed(scene, &mut sink, transform);
     if let Err(err) = sink.finish() {
@@ -182,14 +176,14 @@ fn build_group_filter(
     effects: FilterEffectsRef<'_>,
     transform: Affine,
     tolerance: f64,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     font_cache: Option<&SkiaFontCache>,
 ) -> Result<Option<GroupFilter>, Error> {
     filters::build_group_filter(effects, transform, &mut |scene, bounds| {
         let mut recorder = SkPictureRecorderSink::new_with_options(
             bounds,
             false,
-            image_cache.cloned(),
+            images.clone(),
             font_cache.cloned(),
         );
         recorder.set_tolerance(tolerance);
@@ -202,7 +196,7 @@ fn draw_masked_group(
     canvas: &sk::Canvas,
     state: &mut StreamState,
     masked: MaskedGroupFrame,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     font_cache: Option<&SkiaFontCache>,
 ) {
     let mut paint = sk::Paint::default();
@@ -213,7 +207,7 @@ fn draw_masked_group(
         masked.filters.as_ref(),
         masked.filter_transform,
         state.tolerance,
-        image_cache,
+        images,
         font_cache,
     ) {
         Ok(filter) => filter,
@@ -240,7 +234,7 @@ fn draw_masked_group(
     if !replay_scene_into_canvas(
         canvas,
         state,
-        image_cache,
+        images,
         font_cache,
         &masked.content,
         Affine::IDENTITY,
@@ -272,7 +266,7 @@ fn draw_masked_group(
     if !replay_scene_into_canvas(
         canvas,
         state,
-        image_cache,
+        images,
         font_cache,
         &masked.mask,
         masked.transform,
@@ -328,7 +322,7 @@ pub(super) fn paint_sink_pop_clip(canvas: &sk::Canvas, state: &mut StreamState) 
 pub(super) fn paint_sink_push_group(
     canvas: &sk::Canvas,
     state: &mut StreamState,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     font_cache: Option<&SkiaFontCache>,
     group: GroupRef<'_>,
 ) {
@@ -360,7 +354,7 @@ pub(super) fn paint_sink_push_group(
         group.filters,
         group.filter_transform,
         state.tolerance,
-        image_cache,
+        images,
         font_cache,
     ) {
         Ok(filter) => filter,
@@ -379,7 +373,7 @@ pub(super) fn paint_sink_push_group(
 pub(super) fn paint_sink_pop_group(
     canvas: &sk::Canvas,
     state: &mut StreamState,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
+    images: &ImageSources,
     font_cache: Option<&SkiaFontCache>,
 ) {
     if state.error.is_some() {
@@ -406,7 +400,7 @@ pub(super) fn paint_sink_pop_group(
                 state.group_stack.push(GroupFrame::Masked(frame));
                 return;
             }
-            draw_masked_group(canvas, state, *frame, image_cache, font_cache);
+            draw_masked_group(canvas, state, *frame, images, font_cache);
         }
     }
 }

@@ -923,3 +923,193 @@ fn gpu_renderer_render_source_texture_returns_independent_texture() {
     .unwrap();
     assert_solid_rgba_image(&image, [0xff, 0x00, 0x00, 0xff]);
 }
+
+#[cfg(all(feature = "gpu", target_os = "macos"))]
+#[test]
+fn gpu_external_image_bindings_keep_live_pixels_after_unbind_and_rebind() {
+    use imaging::ExternalImage;
+    use imaging::filter::{
+        FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive, FilterPrimitiveKind,
+    };
+    use imaging::render::RenderContentError;
+    use imaging_wgpu::{TextureImageError, TextureImageRenderer, TextureRendererError};
+
+    let Some((mut renderer, device)) = try_init_gpu_renderer_with_device() else {
+        return;
+    };
+    let descriptor = wgpu::TextureDescriptor {
+        label: Some("external image test"),
+        size: wgpu::Extent3d {
+            width: 2,
+            height: 2,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    };
+    let source = device.create_texture(&descriptor);
+    let target = gpu_render_target_texture(&device, 2, 2);
+    let queue = renderer.state.queue.clone();
+    let write = |texture: &wgpu::Texture, pixels: [[u8; 4]; 4]| {
+        queue.write_texture(
+            texture.as_image_copy(),
+            pixels.as_flattened(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(8),
+                rows_per_image: None,
+            },
+            texture.size(),
+        );
+        queue.submit([]);
+    };
+    let read_target = || {
+        let mut image = RgbaImage::new(2, 2);
+        read_texture_into(&device, &queue, &target, 2, 2, &mut image).unwrap();
+        image
+    };
+    let handle = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
+    let mut scene = Scene::new();
+    Painter::new(&mut scene).draw_image(&handle, Affine::IDENTITY);
+    assert!(matches!(
+        renderer.encode_scene_with_external_images(&scene),
+        Err(Error::UnboundImage(image)) if image == handle
+    ));
+    assert!(matches!(
+        renderer.render_source_into_texture(&mut &scene, target.clone()),
+        Err(TextureRendererError::Content(RenderContentError::UnboundImage(image))) if image == handle
+    ));
+
+    let straight_alpha = ExternalImage::new(2, 2, ImageAlphaType::Alpha);
+    assert_eq!(
+        renderer.bind_image(&straight_alpha, &source),
+        Err(TextureImageError::UnsupportedAlphaType)
+    );
+    let wrong_usage = device.create_texture(&wgpu::TextureDescriptor {
+        usage: wgpu::TextureUsages::COPY_DST,
+        ..descriptor.clone()
+    });
+    assert!(matches!(
+        renderer.bind_image(&handle, &wrong_usage),
+        Err(TextureImageError::InvalidTexture(_))
+    ));
+    renderer.bind_image(&handle, &source).unwrap();
+    assert_eq!(
+        renderer.bind_image(&handle, &source),
+        Err(TextureImageError::AlreadyBound)
+    );
+
+    let red_half_alpha = [128, 0, 0, 128];
+    let blue = [0, 0, 255, 255];
+    let green = [0, 255, 0, 255];
+    write(&source, [red_half_alpha, red_half_alpha, blue, blue]);
+    let encoded = renderer.encode_scene_with_external_images(&scene).unwrap();
+    renderer
+        .render_encoded_scene_to_texture(&encoded, &target)
+        .unwrap();
+    assert_eq!(
+        read_target().data,
+        [[255, 0, 0, 128], [255, 0, 0, 128], blue, blue].as_flattened()
+    );
+
+    let mut masked_scene = Scene::new();
+    Painter::new(&mut masked_scene).with_masked_group(
+        MaskMode::Alpha,
+        |mask| mask.draw_image(&handle, Affine::IDENTITY),
+        |content| content.fill_rect(Rect::new(0.0, 0.0, 2.0, 2.0), Color::WHITE),
+    );
+    let masked = renderer
+        .encode_scene_with_external_images(&masked_scene)
+        .unwrap();
+
+    let rect = Rect::new(0.0, 0.0, 2.0, 2.0);
+    let mut unused = Scene::new();
+    let unbound = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
+    Painter::new(&mut unused).draw_image(&unbound, Affine::IDENTITY);
+    let graph = FilterGraph {
+        region: rect,
+        primitives: [unused, scene.clone()]
+            .into_iter()
+            .map(|scene| FilterPrimitive {
+                subregion: None,
+                color_space: FilterColorSpace::Srgb,
+                kind: FilterPrimitiveKind::Image {
+                    scene: Box::new(scene),
+                },
+            })
+            .collect(),
+        output: FilterInput::Result(FilterId(1)),
+    };
+    let mut filtered_scene = Scene::new();
+    Painter::new(&mut filtered_scene).with_group(GroupRef::new().with_filter_graph(&graph), |p| {
+        p.fill_rect(rect, Color::WHITE);
+    });
+    let filtered = renderer
+        .encode_scene_with_external_images(&filtered_scene)
+        .unwrap();
+
+    assert!(renderer.unbind_image(&handle));
+    assert!(!renderer.unbind_image(&handle));
+    assert!(matches!(
+        renderer.encode_scene_with_external_images(&scene),
+        Err(Error::UnboundImage(_))
+    ));
+
+    let replacement = device.create_texture(&wgpu::TextureDescriptor {
+        format: wgpu::TextureFormat::Bgra8Unorm,
+        ..descriptor
+    });
+    let bgra_red = [0, 0, 255, 255];
+    write(&replacement, [bgra_red; 4]);
+    renderer.bind_image(&handle, &replacement).unwrap();
+
+    // The ImageRenderer path accepts immediate commands and runs the callback only once.
+    let mut callbacks = 0;
+    let mut paint = |sink: &mut dyn imaging::PaintSink| {
+        callbacks += 1;
+        Painter::new(sink).draw_image(&handle, Affine::IDENTITY);
+    };
+    let image = renderer.render_source(&mut paint, 2, 2).unwrap();
+    assert_eq!(callbacks, 1);
+    assert_solid_rgba_image(&image, [255, 0, 0, 255]);
+
+    write(&source, [green, green, red_half_alpha, red_half_alpha]);
+    renderer
+        .render_encoded_scene_to_texture(&encoded, &target)
+        .unwrap();
+    assert_eq!(
+        read_target().data,
+        [green, green, [255, 0, 0, 128], [255, 0, 0, 128]].as_flattened()
+    );
+    renderer
+        .render_encoded_scene_to_texture(&masked, &target)
+        .unwrap();
+    assert_eq!(
+        read_target().data,
+        [
+            [255; 4],
+            [255; 4],
+            [255, 255, 255, 128],
+            [255, 255, 255, 128]
+        ]
+        .as_flattened()
+    );
+
+    renderer
+        .render_encoded_scene_to_texture(&filtered, &target)
+        .unwrap();
+    assert_eq!(
+        read_target().data,
+        [green, green, [255, 0, 0, 128], [255, 0, 0, 128]].as_flattened()
+    );
+
+    source.destroy();
+    assert!(matches!(
+        renderer.render_encoded_scene_to_texture(&encoded, &target),
+        Err(Error::CopyExternalImage(_))
+    ));
+}
