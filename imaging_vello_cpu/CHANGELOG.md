@@ -12,6 +12,11 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
 
 ## [Unreleased]
 
+### Added
+
+- `VelloCpuRenderer::render_scene_with_context` returns the original renderer error together
+  with the authored scopes where the error occurred.
+
 ### Changed
 
 - Updated Vello CPU and Vello Common to 0.5 and Glifo to 0.6.
