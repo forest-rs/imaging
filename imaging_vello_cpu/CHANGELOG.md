@@ -22,6 +22,8 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
 - `VelloCpuRenderer::render_scene` and `render_scene_into` return `SceneRenderError` with
   authored scopes, including those in applied masks. Match `failure.error` to handle
   a specific Vello CPU error. Use `render_scene` in place of `render_scene_with_context`.
+- Combine compatible whole-pixel offsets into one shift and replace consecutive floods
+  with the final flood. Other chains retain separate layers and their per-stage bounds.
 - Updated Vello CPU and Vello Common to 0.5 and Glifo to 0.6.
 - Resizing reuses the render context and glyph resources while clearing cached masks.
 

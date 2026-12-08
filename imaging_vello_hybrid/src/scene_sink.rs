@@ -19,6 +19,7 @@ use std::sync::Arc;
 use vello_common::TextureId;
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource, PaintType, TextureRegion};
+use vello_common::tile::Tile;
 
 /// Borrowed adapter that streams `imaging` commands into an existing [`VelloHybridScene`].
 pub struct VelloHybridSceneSink<'a> {
@@ -558,6 +559,55 @@ fn filter_to_vello(filter: imaging::Filter) -> Result<VelloFilter, Error> {
     Ok(VelloFilter::from_primitive(primitive))
 }
 
+fn simplify_filters(filters: &mut Vec<VelloFilter>, width: u16, height: u16) {
+    if !(2..=usize::from(u16::MAX)).contains(&filters.len()) {
+        return;
+    }
+
+    let primitives = filters.iter().map(|filter| &filter.graph.primitives()[0]);
+    // Each flood replaces the same seeded extent, regardless of its input.
+    if primitives
+        .clone()
+        .all(|primitive| matches!(primitive, FilterPrimitive::Flood { .. }))
+    {
+        filters.drain(..filters.len() - 1);
+        return;
+    }
+
+    // Whole-pixel right/down offsets can add exactly. Intermediate results
+    // outside the viewport cannot move back into it. Keep per-stage bounds
+    // for any other chain.
+    let mut total_x = 0.0;
+    let mut total_y = 0.0;
+    for primitive in primitives {
+        let FilterPrimitive::Offset { dx, dy } = *primitive else {
+            return;
+        };
+        if dx < 0.0 || dy < 0.0 || dx % 1.0 != 0.0 || dy % 1.0 != 0.0 {
+            return;
+        }
+        total_x += dx;
+        total_y += dy;
+    }
+
+    // Leave room for the old layers' tile padding. Sums within this limit are exact in f32.
+    let padded_width =
+        f64::from(width) + f64::from(total_x) + filters.len() as f64 * f64::from(Tile::WIDTH);
+    let padded_height =
+        f64::from(height) + f64::from(total_y) + filters.len() as f64 * f64::from(Tile::HEIGHT);
+    if padded_width > f64::from(u16::MAX - Tile::WIDTH)
+        || padded_height > f64::from(u16::MAX - Tile::HEIGHT)
+    {
+        return;
+    }
+
+    filters.clear();
+    filters.push(VelloFilter::from_primitive(FilterPrimitive::Offset {
+        dx: total_x,
+        dy: total_y,
+    }));
+}
+
 impl PaintSink for VelloHybridSceneSink<'_> {
     fn push_context(&mut self, context: ContextRef<'_>) {
         if let Some(trace) = &mut self.context_trace {
@@ -627,7 +677,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
             self.set_error_once(Error::UnsupportedMask);
             return;
         }
-        let filters = match filters
+        let mut filters = match filters
             .iter()
             .copied()
             .map(|filter| {
@@ -644,6 +694,14 @@ impl PaintSink for VelloHybridSceneSink<'_> {
                 return;
             }
         };
+        if filters.len() > 1
+            && self.layer_stack.iter().all(|frame| match frame {
+                LayerFrame::Clip => true,
+                LayerFrame::Group { filter_layers, .. } => *filter_layers == 0,
+            })
+        {
+            simplify_filters(&mut filters, self.scene.width(), self.scene.height());
+        }
         self.scene.set_transform(Affine::IDENTITY);
         let clip_path = group.clip.map(|clip| {
             let (xf, path, fill_rule) = self.clip_to_path(clip);
