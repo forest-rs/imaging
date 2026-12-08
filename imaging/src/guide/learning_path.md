@@ -3,6 +3,15 @@
 Run these examples from a workspace checkout. Their source lives in
 `imaging_examples/examples/`.
 
+## Render a PNG
+
+```sh
+cargo run -p imaging_examples --example render_png_vello_cpu -- out.png
+```
+
+This example passes a recorded scene to the Vello CPU renderer and encodes the returned RGBA8
+pixels as a PNG.
+
 ## Record a scene
 
 ```sh
@@ -31,14 +40,11 @@ The example records a scene, validates it, and replays it into a second scene wi
 [`crate::record::replay`]. It checks that both recordings match. One draw is annotated with
 [`crate::with_context!`] so a diagnostic can identify where the drawing command originated.
 
-## Render a PNG
+## Share a rendering problem
 
-```sh
-cargo run -p imaging_examples --example render_png_vello_cpu -- out.png
-```
-
-This example passes a recorded scene to the Vello CPU renderer and encodes the returned RGBA8
-pixels as a PNG.
+Save a recorded frame as a `.imgscene` capture. Use the workspace CLI to inspect what it
+contains, validate the drawing, and replay it on a CPU renderer. See
+[Capture and replay a drawing](crate::guide::captures).
 
 Read the [mental model](crate::guide::mental_model) for the difference between streaming and
 retained workflows, or use the [backend map](crate::guide::backends) to find a renderer.

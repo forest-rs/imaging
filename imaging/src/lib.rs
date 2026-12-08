@@ -99,7 +99,7 @@ mod brush;
 pub mod diagnostics;
 #[cfg(doc)]
 pub mod guide {
-    //! Guides to the command stream, retained scenes, and workspace backends.
+    //! Guides to drawing, rendering, and capturing scenes.
 
     #[doc = include_str!("guide/learning_path.md")]
     pub mod learning_path {}
@@ -109,6 +109,9 @@ pub mod guide {
 
     #[doc = include_str!("guide/backends.md")]
     pub mod backends {}
+
+    #[doc = include_str!("guide/captures.md")]
+    pub mod captures {}
 }
 pub mod filter;
 mod image;
