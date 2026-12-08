@@ -12,6 +12,10 @@ The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12
 
 ## [Unreleased]
 
+### Added
+
+- Bind `wgpu::ExternalTexture` input, including video frames, on devices with external-texture support.
+
 ### Changed
 
 - Updated the re-exported Vello GPU to 0.5, along with Vello Common 0.5 and Glifo 0.6.

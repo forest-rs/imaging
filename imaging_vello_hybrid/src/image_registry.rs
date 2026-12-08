@@ -10,8 +10,18 @@ use vello_common::pixmap::Pixmap;
 
 #[derive(Debug)]
 pub(crate) struct ImageTexture {
-    pub(crate) view: wgpu::TextureView,
+    pub(crate) binding: ImageTextureBinding,
     pub(crate) may_have_transparency: bool,
+}
+
+#[derive(Debug)]
+pub(crate) enum ImageTextureBinding {
+    View(wgpu::TextureView),
+    External {
+        texture: wgpu::ExternalTexture,
+        width: u32,
+        height: u32,
+    },
 }
 
 #[derive(Debug)]
@@ -71,13 +81,13 @@ pub(crate) struct HybridImageUploadSession<'a> {
     registry: &'a mut HybridImageRegistry,
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
-    pending: Vec<(RegisteredImage, Arc<Pixmap>)>,
+    pending: Vec<(RegisteredImage, Arc<Pixmap>, wgpu::Texture)>,
 }
 
 impl HybridImageUploadSession<'_> {
     pub(crate) fn resolve_image(&mut self, data: &ImageData) -> Result<Arc<ImageTexture>, Error> {
         let key = ImageKey::derive(data);
-        if let Some((image, _)) = self.pending.iter().find(|(image, _)| image.key == key) {
+        if let Some((image, _, _)) = self.pending.iter().find(|(image, _, _)| image.key == key) {
             return Ok(Arc::clone(&image.texture));
         }
         if let Some(index) = self.registry.live.iter().position(|image| image.key == key) {
@@ -119,19 +129,22 @@ impl HybridImageUploadSession<'_> {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let texture = Arc::new(ImageTexture {
-            view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+        let image = Arc::new(ImageTexture {
+            binding: ImageTextureBinding::View(
+                texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            ),
             may_have_transparency: pixmap.may_have_transparency(),
         });
         self.pending.push((
             RegisteredImage {
                 key,
-                texture: Arc::clone(&texture),
+                texture: Arc::clone(&image),
                 bytes: u64::from(data.width) * u64::from(data.height) * 4,
             },
             pixmap,
+            texture,
         ));
-        Ok(texture)
+        Ok(image)
     }
 
     /// Submit uploads and publish cache entries only after recording succeeds.
@@ -139,8 +152,7 @@ impl HybridImageUploadSession<'_> {
         if self.pending.is_empty() {
             return;
         }
-        for (image, pixmap) in self.pending {
-            let texture = image.texture.view.texture();
+        for (image, pixmap, texture) in self.pending {
             self.queue.write_texture(
                 texture.as_image_copy(),
                 pixmap.data_as_u8_slice(),
