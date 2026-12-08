@@ -1,25 +1,36 @@
 # imaging
 
-`imaging` is a Rust command stream for 2D drawing. Application and toolkit code use
-`Painter` to send drawing commands to a `PaintSink`. You can stream commands directly to a
-backend or record them in a `record::Scene` for validation, replay, and tests.
+Draw and render 2D graphics in Rust with Skia, Vello, or tiny-skia.
+
+Use the same drawing API for shapes, text, images, and effects across CPU and GPU backends.
+Render to an image or draw into an application-owned GPU texture.
+
+Stream commands directly to a renderer with `Painter`, or record a `Scene` for replay and
+testing. Add widget IDs or source locations so diagnostics can point back to the code that
+produced a drawing. The core drawing API works with `no_std` and `alloc`.
 
 ## Get started
 
-Run these examples from a workspace checkout. `hello_scene` builds and validates a small scene.
-
-```sh
-cargo run -p imaging_examples --example hello_scene
-```
-
-`render_png_vello_cpu` renders a scene with the Vello CPU backend and writes `out.png`.
+Render a scene to `out.png` with Vello CPU from a workspace checkout.
 
 ```sh
 cargo run -p imaging_examples --example render_png_vello_cpu -- out.png
 ```
 
-The [learning path] also shows how to implement a sink and replay a recording. Open the full
-guide and API reference with `cargo doc -p imaging --open`.
+The `hello_scene` example builds and validates a recording. Open the API reference with
+`cargo doc -p imaging --open`. [Learning path][learning path]
+
+## Direction
+
+We want a drawing’s meaning and source context to survive preparation, rendering, caching,
+and export. Applications should be able to inspect how a backend will render a drawing,
+understand approximations and fallback costs, reproduce failures from a capture, and see
+which prepared work can be reused after an edit.
+
+The drawing model should preserve information until a backend needs to lower it, while
+letting backends choose different execution strategies. Streaming stays lightweight.
+Recording, analysis, and preparation are optional layers. These benefits should matter with
+a single renderer and provide shared foundations for new ones.
 
 ## Workspace
 
