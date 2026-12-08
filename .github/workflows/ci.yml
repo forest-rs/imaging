@@ -23,6 +23,7 @@ env:
     -p svg_imaging
   # List of packages that don't support `no_std`.
   RUST_STD_ONLY_PKGS: >-
+    --exclude imaging_cli
     --exclude imaging_scene_io
     --exclude imaging_conformance
     --exclude imaging_skia
@@ -36,6 +37,7 @@ env:
     --exclude xtask
   # List of packages that don't support wasip1
   RUST_NO_WASIP1_PKGS: >-
+    --exclude imaging_cli
     --exclude imaging_conformance
     --exclude imaging_skia
     --exclude imaging_snapshot_tests
@@ -45,6 +47,7 @@ env:
     --exclude xtask
   # List of packages that don't support wasm32
   RUST_NO_WASM_PKGS: >-
+    --exclude imaging_cli
     --exclude imaging_conformance
     --exclude imaging_skia
     --exclude imaging_snapshot_tests

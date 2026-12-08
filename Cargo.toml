@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "imaging",
+    "imaging_cli",
     "imaging_conformance",
     "imaging_examples",
     "imaging_scene_io",

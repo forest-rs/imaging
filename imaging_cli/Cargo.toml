@@ -1,0 +1,30 @@
+[package]
+name = "imaging_cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command-line tools for imaging scene archives"
+readme = "README.md"
+keywords = ["graphics", "rendering", "imaging", "cli"]
+categories = ["graphics", "rendering"]
+publish = false
+
+[[bin]]
+name = "imaging"
+path = "src/main.rs"
+
+[dependencies]
+image = { default-features = false, features = ["png"], workspace = true }
+imaging = { features = ["std"], workspace = true }
+imaging_scene_io.workspace = true
+imaging_skia.workspace = true
+imaging_vello_cpu.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = []
