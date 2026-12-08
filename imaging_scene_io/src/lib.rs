@@ -62,6 +62,12 @@
 //! assert_eq!(scene, rebuilt);
 //! # Ok::<(), imaging_scene_io::SceneArchiveError>(())
 //! ```
+//!
+//! The `imaging replay` command from `imaging_cli` renders an archive to PNG.
+//!
+//! ```text
+//! cargo run -p imaging_cli -- replay scene.imgscene out.png
+//! ```
 
 use std::collections::HashMap;
 use std::fmt;

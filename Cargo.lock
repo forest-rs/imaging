@@ -1187,6 +1187,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "imaging_cli"
+version = "0.0.2"
+dependencies = [
+ "image",
+ "imaging",
+ "imaging_scene_io",
+ "imaging_skia",
+ "imaging_vello_cpu",
+]
+
+[[package]]
 name = "imaging_conformance"
 version = "0.0.2"
 dependencies = [
