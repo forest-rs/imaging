@@ -1,0 +1,31 @@
+# imaging_scene_io
+
+Capture a drawing, its frame dimensions, and the resources needed to replay it. Archives
+preserve typed context annotations, masks, clip and brush transforms, and filter graphs,
+including the drawings embedded in image primitives.
+
+```rust
+use imaging::{Painter, kurbo::Rect, peniko::Color, record::Scene};
+use imaging_scene_io::SceneArchive;
+
+let mut scene = Scene::new();
+Painter::new(&mut scene).fill_rect(Rect::new(0.0, 0.0, 64.0, 64.0), Color::WHITE);
+let archive = SceneArchive::capture(&scene, 64, 64)?;
+archive.write_to(std::fs::File::create("scene.imgscene")?)?;
+# Ok::<(), imaging_scene_io::SceneArchiveError>(())
+```
+
+Capture validates the scene and keeps the original font bytes and collection face indices for
+faithful replay on the same backend. For a smaller drawing-only archive, use
+`from_scene_with_config` with `SerializeConfig::with_subset_fonts(true)`. Subsets retain glyph
+IDs and may change how a renderer rasterizes those glyphs.
+
+For a live viewport, use `capture_with_images` and supply its pixels from the frame being
+captured. Capture resolves each referenced external image once, including references inside a
+mask or filter graph. Replay uses the frozen raster resources.
+
+A v1 `.imgscene` file is a ZIP archive containing JSON commands and shared resources.
+Mask and filter-image drawings live in a flat subscene table and are referenced by integer IDs. Capture and replay
+accept up to 32 levels of subscene references. Replayable frames have nonzero dimensions that fit
+in 16 bits and no more than 128 Mi pixels. The expanded archive entries and decoded raster
+pixels share a 512 MiB budget.

@@ -1,0 +1,401 @@
+// Copyright 2026 the Imaging Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! Integration tests for public `imaging_scene_io` archive roundtrips.
+
+use std::io::Cursor;
+
+use imaging::{
+    ContextKindRef, ContextRef, ContextValueRef, ExternalImage, Filter, GroupRef, MaskMode,
+    Painter, SourceLocationRef, record,
+};
+use imaging_scene_io::SerializeConfig;
+use imaging_scene_io::{SceneArchive, SceneArchiveError, replay_dimensions};
+use kurbo::{Affine, Rect, Stroke, Vec2};
+use peniko::{Blob, Color, Fill, FontData, ImageAlphaType, ImageData, ImageFormat};
+
+fn sample_font() -> FontData {
+    FontData::new(Blob::from(vec![9_u8, 8, 7, 6, 5]), 0)
+}
+
+fn valid_font() -> FontData {
+    FontData::new(
+        Blob::from(include_bytes!("../../test_assets/fonts/NotoSans-Regular.ttf").to_vec()),
+        0,
+    )
+}
+
+#[test]
+fn preserves_contexts_across_archive_roundtrip() {
+    let mut scene = record::Scene::new();
+    {
+        let mut painter = Painter::new(&mut scene);
+        let source = SourceLocationRef::new("editor.rs", 21, 6);
+        painter.with_context_ref(ContextRef::widget(7, Some(source)), |p| {
+            p.with_context_ref(ContextRef::child_index(3, None), |p| {
+                p.with_context_ref(
+                    ContextRef::new(
+                        ContextKindRef::Named("editable"),
+                        ContextValueRef::Bool(true),
+                        None,
+                    ),
+                    |p| p.fill_rect(Rect::new(0.0, 0.0, 40.0, 20.0), Color::WHITE),
+                );
+            });
+        });
+    }
+
+    assert_eq!(scene, zip_roundtrip(&scene).to_scene().unwrap());
+}
+
+#[test]
+fn preserves_groups_masks_and_images() {
+    let mut scene = record::Scene::new();
+    let image = ImageData {
+        data: Blob::from(vec![0xff, 0x00, 0x00, 0xff, 0x00, 0xff, 0x00, 0xff]),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        width: 2,
+        height: 1,
+    };
+    let image_brush = peniko::ImageBrush::new(image);
+    {
+        let mut painter = Painter::new(&mut scene);
+        let mask = Painter::<record::Scene>::record_mask(MaskMode::Alpha, |p| {
+            p.fill_rect(Rect::new(2.0, 2.0, 18.0, 18.0), Color::WHITE);
+        });
+        painter.with_group(
+            GroupRef::new()
+                .with_mask(mask.as_ref())
+                .with_filter_transform(Affine::scale_non_uniform(0.5, 2.0))
+                .with_filters(&[Filter::Blur {
+                    std_deviation_x: 1.234_567_890_123_456_7,
+                    std_deviation_y: 3.5,
+                    edge_mode: imaging::filter::EdgeMode::Duplicate,
+                }]),
+            |p| {
+                p.fill(Rect::new(0.0, 0.0, 24.0, 24.0), &image_brush)
+                    .brush_transform(Some(Affine::translate((3.0, 4.0))))
+                    .draw();
+            },
+        );
+    }
+
+    let archive = SceneArchive::from_scene(&scene).unwrap();
+    let rebuilt = zip_roundtrip(&scene).to_scene().unwrap();
+    let reencoded = SceneArchive::from_scene(&rebuilt).unwrap();
+    assert_eq!(archive, reencoded);
+}
+
+#[test]
+fn preserves_glyph_runs_and_strokes() {
+    let mut scene = record::Scene::new();
+    let font = sample_font();
+    let glyphs = [record::Glyph {
+        id: 11,
+        x: 3.0,
+        y: 4.0,
+    }];
+    {
+        let mut painter = Painter::new(&mut scene);
+        painter
+            .glyphs(&font, Color::BLACK)
+            .font_size(18.0)
+            .hint(true)
+            .normalized_coords(&[120, -40])
+            .brush_transform(Some(Affine::translate((2.0, 3.0))))
+            .font_embolden(Vec2::new(0.9, 1.5))
+            .draw(&peniko::Style::Fill(Fill::NonZero), glyphs);
+        painter
+            .stroke(
+                Rect::new(0.0, 0.0, 12.0, 8.0),
+                &Stroke::new(2.0),
+                Color::from_rgb8(0x66, 0x33, 0x11),
+            )
+            .draw();
+    }
+
+    let archive = SceneArchive::from_scene(&scene).unwrap();
+    let rebuilt = zip_roundtrip(&scene).to_scene().unwrap();
+    let reencoded = SceneArchive::from_scene(&rebuilt).unwrap();
+    assert_eq!(archive, reencoded);
+}
+
+#[test]
+fn supports_font_subsetting_via_public_config() {
+    let mut scene = record::Scene::new();
+    let font = valid_font();
+    let glyphs = [
+        record::Glyph {
+            id: 3,
+            x: 0.0,
+            y: 0.0,
+        },
+        record::Glyph {
+            id: 36,
+            x: 16.0,
+            y: 0.0,
+        },
+    ];
+    {
+        let mut painter = Painter::new(&mut scene);
+        painter
+            .glyphs(&font, Color::BLACK)
+            .font_size(18.0)
+            .draw(&peniko::Style::Fill(Fill::NonZero), glyphs);
+    }
+
+    let archive = SceneArchive::from_scene_with_config(
+        &scene,
+        &SerializeConfig::new().with_subset_fonts(true),
+    )
+    .unwrap();
+    let rebuilt = archive.to_scene().unwrap();
+    let reencoded = SceneArchive::from_scene_with_config(
+        &rebuilt,
+        &SerializeConfig::new().with_subset_fonts(true),
+    )
+    .unwrap();
+    assert_eq!(archive, reencoded);
+}
+
+fn zip_roundtrip(scene: &record::Scene) -> SceneArchive {
+    let archive = SceneArchive::from_scene(scene).unwrap();
+    let mut bytes = Cursor::new(Vec::new());
+    archive.write_to(&mut bytes).unwrap();
+    bytes.set_position(0);
+    SceneArchive::read_from(bytes).unwrap()
+}
+
+#[test]
+fn reads_v1_archives() {
+    let showcase = include_bytes!("../../test_assets/archives/showcase.imgscene");
+    let showcase = SceneArchive::read_from(Cursor::new(showcase)).unwrap();
+    assert_eq!(showcase.frame_size(), Some([512, 512]));
+    showcase.to_scene().unwrap();
+
+    let diagnostics = include_bytes!("../../test_assets/archives/diagnostics.imgscene");
+    let scene = SceneArchive::read_from(Cursor::new(diagnostics))
+        .unwrap()
+        .to_scene()
+        .unwrap();
+    assert!(!scene.diagnose().is_empty());
+
+    let invalid = include_bytes!("../../test_assets/archives/validation_error.imgscene");
+    let error = SceneArchive::read_from(Cursor::new(invalid))
+        .unwrap()
+        .to_scene()
+        .unwrap_err();
+    let SceneArchiveError::InvalidScene(error) = error else {
+        panic!("expected a scene validation error");
+    };
+    assert!(error.to_string().contains("validation/root"));
+    assert!(
+        error
+            .to_string()
+            .contains("test_assets/archives/validation_error:7:3")
+    );
+}
+
+#[test]
+fn rejects_live_image_in_mask() {
+    let image = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
+    let mut scene = record::Scene::new();
+    Painter::new(&mut scene).with_masked_group(
+        MaskMode::Alpha,
+        |mask| mask.draw_image(&image, Affine::IDENTITY),
+        |group| group.fill_rect(Rect::new(0.0, 0.0, 2.0, 2.0), Color::WHITE),
+    );
+    assert!(matches!(
+        SceneArchive::from_scene(&scene),
+        Err(SceneArchiveError::ExternalImage(found)) if found == image
+    ));
+}
+
+#[test]
+fn shared_pixel_blob_keeps_distinct_image_metadata() {
+    let bytes = Blob::from(vec![64, 0, 0, 128, 0, 128, 0, 128]);
+    let image = |width, height, alpha_type| ImageData {
+        data: bytes.clone(),
+        format: ImageFormat::Rgba8,
+        alpha_type,
+        width,
+        height,
+    };
+    let row = image(2, 1, ImageAlphaType::Alpha);
+    let column = image(1, 2, ImageAlphaType::AlphaPremultiplied);
+    let mut scene = record::Scene::new();
+    let mut painter = Painter::new(&mut scene);
+    painter.draw_image(&row, Affine::IDENTITY);
+    painter.draw_image(&column, Affine::translate((3.0, 0.0)));
+
+    let replay = zip_roundtrip(&scene).to_scene().unwrap();
+    assert_eq!(replay.commands().len(), 2);
+    for (command, expected) in replay.commands().iter().zip([row, column]) {
+        let record::Command::Draw(draw) = command else {
+            panic!("expected an image draw");
+        };
+        let record::Draw::Fill { brush, .. } = replay.draw_op(*draw) else {
+            panic!("expected a fill");
+        };
+        let imaging::Brush::Image(imaging::ImageBrush {
+            image: imaging::Image::Raster(image),
+            ..
+        }) = brush
+        else {
+            panic!("expected a raster image");
+        };
+        assert_eq!(
+            (image.width, image.height),
+            (expected.width, expected.height)
+        );
+        assert_eq!(image.alpha_type, expected.alpha_type);
+        assert_eq!(image.data.data(), expected.data.data());
+    }
+}
+
+#[test]
+fn roundtrips_filter_dependencies_and_parameters() {
+    use imaging::filter::{
+        ColorMatrix, FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive,
+        FilterPrimitiveKind, TransferFunction,
+    };
+
+    let rect = Rect::new(0.0, 0.0, 32.0, 24.0);
+    let graph = FilterGraph {
+        region: rect,
+        primitives: vec![
+            FilterPrimitive {
+                subregion: None,
+                color_space: FilterColorSpace::Srgb,
+                kind: FilterPrimitiveKind::ColorMatrix {
+                    input: FilterInput::SourceAlpha,
+                    matrix: ColorMatrix::Saturate(0.6),
+                },
+            },
+            FilterPrimitive {
+                subregion: Some(Rect::new(4.0, 2.0, 24.0, 20.0)),
+                color_space: FilterColorSpace::LinearRgb,
+                kind: FilterPrimitiveKind::ComponentTransfer {
+                    input: FilterInput::Result(FilterId(0)),
+                    functions: [
+                        TransferFunction::Identity,
+                        TransferFunction::Table(vec![0.2, 0.5, 1.0]),
+                        TransferFunction::Linear {
+                            slope: 0.6,
+                            intercept: 0.2,
+                        },
+                        TransferFunction::Gamma {
+                            amplitude: 1.0,
+                            exponent: 2.0,
+                            offset: 0.0,
+                        },
+                    ],
+                },
+            },
+        ],
+        output: FilterInput::Result(FilterId(1)),
+    };
+    let mut scene = record::Scene::new();
+    Painter::new(&mut scene).with_group(
+        GroupRef::new()
+            .with_filter_graph(&graph)
+            .with_filter_transform(Affine::scale(2.0)),
+        |group| group.fill_rect(rect, Color::WHITE),
+    );
+    assert_eq!(zip_roundtrip(&scene).to_scene().unwrap(), scene);
+}
+
+#[test]
+fn snapshots_each_live_resource_once_and_checks_pixel_layout() {
+    let handle = ExternalImage::new(1, 1, ImageAlphaType::AlphaPremultiplied);
+    let mut scene = record::Scene::new();
+    let mut painter = Painter::new(&mut scene);
+    painter.draw_image(&handle, Affine::IDENTITY);
+    painter.draw_image(&handle, Affine::translate((1.0, 0.0)));
+
+    let mut snapshot = ImageData {
+        data: Blob::from(vec![90, 0, 0, 128]),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::AlphaPremultiplied,
+        width: 1,
+        height: 1,
+    };
+    let mut calls = 0;
+    let archive = SceneArchive::capture_with_images(&scene, 2, 1, |_| {
+        calls += 1;
+        Some(snapshot.clone())
+    })
+    .unwrap();
+
+    assert_eq!(calls, 1);
+    assert_eq!(archive.frame_size(), Some([2, 1]));
+    let replay = archive.to_scene().unwrap();
+    assert!(!replay.has_external_images());
+    assert_eq!(replay.commands().len(), 2);
+
+    snapshot.alpha_type = ImageAlphaType::Alpha;
+    assert!(matches!(
+        SceneArchive::capture_with_images(&scene, 2, 1, |_| Some(snapshot.clone())),
+        Err(SceneArchiveError::InvalidExternalSnapshot(image)) if image == handle
+    ));
+}
+
+fn nested_masks(depth: usize) -> record::Scene {
+    let mut scene = record::Scene::new();
+    let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
+    Painter::new(&mut scene).fill_rect(bounds, Color::WHITE);
+    for _ in 0..depth {
+        let mut parent = record::Scene::new();
+        let mask = parent.define_mask(record::Mask {
+            mode: MaskMode::Alpha,
+            scene,
+        });
+        parent.push_group(record::Group {
+            mask: Some(record::AppliedMask {
+                mask,
+                transform: Affine::IDENTITY,
+            }),
+            ..record::Group::default()
+        });
+        Painter::new(&mut parent).fill_rect(bounds, Color::WHITE);
+        parent.pop_group();
+        scene = parent;
+    }
+    scene
+}
+
+#[test]
+fn deeply_nested_masks_roundtrip_through_zip() {
+    let scene = nested_masks(32);
+    assert_eq!(zip_roundtrip(&scene).to_scene().unwrap(), scene);
+}
+
+#[test]
+fn capture_rejects_subscenes_beyond_the_depth_limit() {
+    let scene = nested_masks(33);
+    assert!(matches!(
+        SceneArchive::capture(&scene, 8, 8),
+        Err(SceneArchiveError::SubsceneDepthExceeded)
+    ));
+}
+
+#[test]
+fn capture_and_replay_share_frame_size_limits() {
+    let scene = record::Scene::new();
+    for (width, height) in [(1, 1), (65_535, 1), (16_384, 8192)] {
+        assert!(replay_dimensions(width, height).is_ok());
+        let archive = SceneArchive::capture(&scene, width, height).unwrap();
+        assert_eq!(archive.frame_size(), Some([width, height]));
+    }
+    for (width, height) in [(0, 1), (1, 0), (65_536, 1), (1, 65_536), (16_384, 8193)] {
+        for result in [
+            replay_dimensions(width, height).map(|_| ()),
+            SceneArchive::capture(&scene, width, height).map(|_| ()),
+        ] {
+            assert!(
+                matches!(result, Err(SceneArchiveError::InvalidFrameSize { width: w, height: h }) if (w, h) == (width, height))
+            );
+        }
+    }
+}
