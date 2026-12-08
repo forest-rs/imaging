@@ -11,13 +11,16 @@ use imaging::{ContextRef, Filter, GroupRef, Painter, SourceLocationRef, peniko, 
 use imaging_scene_io::SceneArchive;
 
 #[test]
-fn replay_is_discoverable_from_cli_help() {
+fn archive_commands_are_discoverable_from_cli_help() {
     let help = Command::new(env!("CARGO_BIN_EXE_imaging"))
         .arg("--help")
         .output()
         .unwrap();
     assert!(help.status.success());
-    assert!(String::from_utf8(help.stdout).unwrap().contains("replay"));
+    let help = String::from_utf8(help.stdout).unwrap();
+    for command in ["inspect", "validate", "replay"] {
+        assert!(help.contains(command), "{help}");
+    }
 
     let replay_help = Command::new(env!("CARGO_BIN_EXE_imaging"))
         .args(["replay", "--help"])

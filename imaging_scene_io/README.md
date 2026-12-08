@@ -21,6 +21,10 @@ Replay the archive with the `imaging` command-line tool.
 cargo run -p imaging_cli -- replay scene.imgscene out.png
 ```
 
+Use `SceneArchive::summary` and `SceneArchive::contexts` to inspect a loaded archive. These
+accessors include stored subscenes and their authored context. Use `SceneArchive::to_scene`
+to reconstruct and validate the drawing.
+
 Capture validates the scene and keeps the original font bytes and collection face indices for
 faithful replay on the same backend. For a smaller drawing-only archive, use
 `from_scene_with_config` with `SerializeConfig::with_subset_fonts(true)`. Subsets retain glyph

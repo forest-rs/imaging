@@ -5,16 +5,18 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
 
 use image::ImageEncoder;
 use image::codecs::png::PngEncoder;
 use imaging::diagnostics::Diagnostic;
 use imaging::{RgbaImage, record::Scene};
-use imaging_scene_io::{SceneArchive, replay_dimensions};
+use imaging_scene_io::replay_dimensions;
 use imaging_skia::SkiaCpuRenderer;
 use imaging_vello_cpu::VelloCpuRenderer;
+
+use crate::archive;
 
 pub(super) const HELP: &str = "\
 Usage: imaging replay [--backend skia|vello-cpu] <archive.imgscene> [<width> <height>] <output.png>
@@ -25,15 +27,7 @@ Supply dimensions to override the recorded size or to replay a drawing-only arch
 pub(super) fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), ReplayError> {
     let args = Args::parse(args).map_err(ReplayError::from)?;
 
-    let input = File::open(&args.input).map_err(|err| {
-        ReplayError::new(format!("failed to open {}: {err}", args.input.display()))
-    })?;
-    let archive = SceneArchive::read_from(BufReader::new(input)).map_err(|err| {
-        ReplayError::new(format!(
-            "failed to read archive {}: {err}",
-            args.input.display()
-        ))
-    })?;
+    let archive = archive::read(&args.input)?;
     let [width, height] = args
         .frame_size
         .or_else(|| archive.frame_size())
@@ -42,12 +36,7 @@ pub(super) fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), Replay
         })?;
     let (width, height) =
         replay_dimensions(width, height).map_err(|error| ReplayError::new(error.to_string()))?;
-    let scene = archive.to_scene().map_err(|err| {
-        ReplayError::new(format!(
-            "failed to rebuild scene from {}:\n{err}",
-            args.input.display()
-        ))
-    })?;
+    let scene = archive::rebuild(&archive, &args.input)?;
     let diagnostics = scene.diagnose();
     if !diagnostics.is_empty() {
         eprintln!(

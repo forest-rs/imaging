@@ -4,15 +4,20 @@
 //! The Imaging command-line tool.
 
 use std::ffi::OsString;
+use std::fmt::Display;
+use std::iter::Peekable;
 use std::process::ExitCode;
 
+mod archive;
 mod replay;
 
 const HELP: &str = "\
 Usage: imaging <command>
 
 Commands:
-  replay   Render a scene archive to PNG
+  inspect   List what a scene archive contains
+  validate  Check archive integrity and drawing semantics
+  replay    Render a scene archive to PNG
 
 Use imaging <command> --help for command options.";
 
@@ -22,23 +27,34 @@ fn main() -> ExitCode {
     match command.to_str() {
         Some("--help" | "-h") => println!("{HELP}"),
         Some("--version" | "-V") => println!("imaging {}", env!("CARGO_PKG_VERSION")),
-        Some("replay")
-            if args
-                .peek()
-                .is_some_and(|arg| arg == "--help" || arg == "-h") =>
-        {
-            println!("{}", replay::HELP);
-        }
-        Some("replay") => {
-            if let Err(error) = replay::run(args) {
-                eprintln!("{error}");
-                return ExitCode::FAILURE;
-            }
-        }
+        Some("inspect") => return dispatch(args, archive::INSPECT_HELP, archive::inspect),
+        Some("validate") => return dispatch(args, archive::VALIDATE_HELP, archive::validate),
+        Some("replay") => return dispatch(args, replay::HELP, replay::run),
         _ => {
             eprintln!("unknown command {command:?}\n\n{HELP}");
             return ExitCode::from(2);
         }
+    }
+    ExitCode::SUCCESS
+}
+
+fn dispatch<I, E>(
+    mut args: Peekable<I>,
+    help: &str,
+    run: impl FnOnce(Peekable<I>) -> Result<(), E>,
+) -> ExitCode
+where
+    I: Iterator<Item = OsString>,
+    E: Display,
+{
+    if args
+        .peek()
+        .is_some_and(|arg| arg == "--help" || arg == "-h")
+    {
+        println!("{help}");
+    } else if let Err(error) = run(args) {
+        eprintln!("{error}");
+        return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }

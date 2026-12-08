@@ -89,6 +89,9 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 mod budget;
 mod font_writer;
 mod format;
+mod inspect;
+
+pub use inspect::{ArchiveSummary, ArchivedContext};
 
 use budget::{ArchiveBudget, MAX_ARCHIVE_BYTES};
 use font_writer::FontWriter;
