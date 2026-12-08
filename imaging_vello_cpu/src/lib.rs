@@ -89,7 +89,9 @@ use peniko::{BlendMode, Brush, Fill, Style};
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource};
 use vello_cpu::kurbo::{BezPath, StrokeOpts, stroke};
-use vello_cpu::{Glyph as VelloGlyph, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
+use vello_cpu::{
+    Glyph as VelloGlyph, Pixmap, PixmapMut, RenderContext, RenderSettings, ResetOptions, Resources,
+};
 
 /// Errors that can occur when rendering via Vello CPU.
 #[derive(Debug)]
@@ -222,16 +224,19 @@ impl VelloCpuRenderer {
         }
     }
 
-    /// Reset the internal Vello CPU context and local error state.
+    /// Clear the current drawing and error state while retaining reusable allocations.
     pub fn reset(&mut self) {
-        self.ctx.reset();
-        self.error = None;
-        if let Some(trace) = &mut self.context_trace {
-            trace.active.clear();
-            trace.failure.clear();
-        }
-        self.clip_depth = 0;
-        self.group_layers.clear();
+        self.reset_with(ResetOptions::default());
+    }
+
+    /// Clear the drawing and release allocations and cached resources from earlier renders.
+    ///
+    /// The renderer keeps its current target dimensions.
+    pub fn reset_and_shrink(&mut self) {
+        self.reset_with(ResetOptions {
+            shrink: true,
+            ..ResetOptions::default()
+        });
     }
 
     /// Drop any realized mask artifacts cached by the renderer.
@@ -243,17 +248,22 @@ impl VelloCpuRenderer {
         self.mask_cache.clear();
     }
 
-    fn resize(&mut self, width: u16, height: u16) {
-        if self.width == width && self.height == height {
-            return;
+    fn reset_with(&mut self, options: ResetOptions) {
+        let size = options.size.unwrap_or((self.width, self.height));
+        if options.shrink {
+            self.resources = Resources::new();
+            self.mask_cache = VecDeque::new();
+            self.group_layers = Vec::new();
+        } else if size != (self.width, self.height) {
+            self.clear_cached_masks();
         }
-
-        self.ctx = RenderContext::new_with(width, height, RenderSettings::default());
-        self.resources = Resources::new();
-        self.width = width;
-        self.height = height;
-        self.clear_cached_masks();
+        self.ctx.reset_with(options);
+        (self.width, self.height) = size;
         self.error = None;
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.clear();
+            trace.failure.clear();
+        }
         self.clip_depth = 0;
         self.group_layers.clear();
     }
@@ -267,8 +277,10 @@ impl VelloCpuRenderer {
         image: &mut RgbaImage,
     ) -> Result<(), Error> {
         scene.validate().map_err(Error::InvalidSource)?;
-        self.resize(width, height);
-        self.reset();
+        self.reset_with(ResetOptions {
+            size: Some((width, height)),
+            shrink: false,
+        });
         replay(scene, self);
         self.finish_into(image)
     }
@@ -610,8 +622,10 @@ impl ImageRenderer for VelloCpuRenderer {
             .validate()
             .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
-        self.resize(width, height);
-        self.reset();
+        self.reset_with(ResetOptions {
+            size: Some((width, height)),
+            shrink: false,
+        });
         source
             .paint_after_validation(self)
             .map_err(Error::InvalidSource)
@@ -1067,6 +1081,34 @@ mod tests {
 
         renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(renderer.mask_cache.len(), 1);
+    }
+
+    #[test]
+    fn resizing_and_shrinking_rebuild_size_dependent_masks() {
+        let scene = masked_scene(MaskMode::Alpha);
+        let mut renderer = VelloCpuRenderer::new(64, 64);
+
+        renderer.render_scene(&scene, 64, 64).unwrap();
+        assert_eq!(renderer.mask_cache.len(), 1);
+
+        let expected = VelloCpuRenderer::new(80, 72)
+            .render_scene(&scene, 80, 72)
+            .unwrap();
+        let resized = renderer.render_scene(&scene, 80, 72).unwrap();
+        assert!(
+            resized.data == expected.data,
+            "resize changed the masked drawing"
+        );
+        assert_eq!(renderer.mask_cache.len(), 1);
+
+        renderer.reset_and_shrink();
+        assert!(renderer.mask_cache.is_empty());
+        assert_eq!((renderer.width, renderer.height), (80, 72));
+        let rebuilt = renderer.render_scene(&scene, 80, 72).unwrap();
+        assert!(
+            rebuilt.data == expected.data,
+            "shrink changed the masked drawing"
+        );
     }
 
     #[test]
