@@ -1,14 +1,14 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! `imaging`: backend-agnostic 2D imaging recording + streaming API.
+//! Draw and render 2D graphics across CPU and GPU backends.
 //!
-//! `imaging` has two primary workflows:
-//! - Painting: stream borrowed commands into any [`PaintSink`] with [`Painter`].
-//! - Recording: retain an owned command stream in [`record::Scene`] for validation and replay.
+//! Use the same drawing API with renderer crates for Skia, Vello, and tiny-skia. Stream
+//! borrowed commands into a renderer with [`Painter`] and [`PaintSink`], or retain a
+//! [`record::Scene`] for validation, diagnostics, and replay.
 //!
-//! Start with [`guide::learning_path`] for runnable examples. Use [`guide::mental_model`] to
-//! understand the command stream and [`guide::backends`] to choose a renderer.
+//! Start with [`guide::learning_path`] for runnable examples. Use [`guide::backends`] to
+//! choose a renderer and [`guide::mental_model`] to understand the command stream.
 //!
 //! The root of the crate is intentionally focused on the streaming surface and the shared drawing
 //! vocabulary. Retained scene data and low-level recording payloads live under [`record`].
