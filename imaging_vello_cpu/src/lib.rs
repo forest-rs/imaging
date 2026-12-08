@@ -24,7 +24,7 @@
 //! use kurbo::Rect;
 //! use peniko::{Brush, Color};
 //!
-//! fn main() -> Result<(), imaging_vello_cpu::Error> {
+//! fn main() -> Result<(), imaging_vello_cpu::SceneRenderError> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
 //!     let mut scene = record::Scene::new();
 //!
@@ -130,35 +130,8 @@ impl core::error::Error for Error {
     }
 }
 
-/// A failure rendering a retained scene, with the authored scopes active at the failure.
-#[derive(Debug)]
-pub struct SceneRenderError {
-    /// The original renderer error.
-    pub error: Error,
-    /// Context from the outermost to the innermost authored scope.
-    ///
-    /// Shared validation failures retain their context in [`Error::InvalidSource`].
-    pub contexts: Vec<ContextNote>,
-}
-
-impl core::fmt::Display for SceneRenderError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Display::fmt(&self.error, f)?;
-        for context in &self.contexts {
-            write!(f, "\n  {context}")?;
-            if let Some(source) = &context.source {
-                write!(f, " @ {}:{}:{}", source.file, source.line, source.column)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-impl core::error::Error for SceneRenderError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        Some(&self.error)
-    }
-}
+/// A Vello CPU scene failure with authored context when a command could be attributed.
+pub type SceneRenderError = imaging::render::SceneRenderError<Error>;
 
 #[derive(Debug, Default)]
 struct ContextTrace {
@@ -286,51 +259,43 @@ impl VelloCpuRenderer {
     }
 
     /// Render a recorded scene into an RGBA8 image (unpremultiplied).
+    ///
+    /// Backend command failures include authored scopes, including those in applied masks.
+    /// Validation carries its own context in [`Error::InvalidSource`].
     pub fn render_scene_into(
         &mut self,
         scene: &Scene,
         width: u16,
         height: u16,
         image: &mut RgbaImage,
-    ) -> Result<(), Error> {
+    ) -> Result<(), SceneRenderError> {
         scene.validate().map_err(Error::InvalidSource)?;
         self.reset_with(ResetOptions {
             size: Some((width, height)),
             shrink: false,
         });
+        self.context_trace = Some(ContextTrace::default());
         replay(scene, self);
-        self.finish_into(image)
+        let result = self.finish_into(image);
+        let trace = self.context_trace.take().unwrap_or_default();
+        result.map_err(|error| SceneRenderError {
+            error,
+            contexts: trace.failure,
+        })
     }
 
     /// Render a recorded scene and return an RGBA8 image (unpremultiplied).
+    ///
+    /// Reports authored scopes on backend command failures, as in [`Self::render_scene_into`].
     pub fn render_scene(
         &mut self,
         scene: &Scene,
         width: u16,
         height: u16,
-    ) -> Result<RgbaImage, Error> {
+    ) -> Result<RgbaImage, SceneRenderError> {
         let mut image = RgbaImage::new(u32::from(width), u32::from(height));
         self.render_scene_into(scene, width, height, &mut image)?;
         Ok(image)
-    }
-
-    /// Render a recorded scene and report authored context on backend failures.
-    ///
-    /// The error retains the active contexts, including those inside an applied mask. This
-    /// uses the same rendering path and output as [`Self::render_scene`].
-    pub fn render_scene_with_context(
-        &mut self,
-        scene: &Scene,
-        width: u16,
-        height: u16,
-    ) -> Result<RgbaImage, SceneRenderError> {
-        self.context_trace = Some(ContextTrace::default());
-        let result = self.render_scene(scene, width, height);
-        let contexts = self
-            .context_trace
-            .take()
-            .map_or_else(Vec::new, |trace| trace.failure);
-        result.map_err(|error| SceneRenderError { error, contexts })
     }
 
     /// Finish rendering the current command stream into an RGBA8 image (unpremultiplied).
@@ -1055,21 +1020,14 @@ mod tests {
         });
 
         let mut renderer = VelloCpuRenderer::new(8, 8);
-        let failure = renderer
-            .render_scene_with_context(&scene, 8, 8)
-            .unwrap_err();
+        let failure = renderer.render_scene(&scene, 8, 8).unwrap_err();
         assert!(matches!(failure.error, Error::UnsupportedFilter));
         assert_eq!(
             failure.contexts,
             [ContextNote::from(widget), ContextNote::from(mask_scope)]
         );
-        assert!(matches!(
-            renderer.render_scene(&scene, 8, 8),
-            Err(Error::UnsupportedFilter)
-        ));
-
         let unscoped = Scene::new();
-        assert!(renderer.render_scene_with_context(&unscoped, 8, 8).is_ok());
+        assert!(renderer.render_scene(&unscoped, 8, 8).is_ok());
         assert!(renderer.context_trace.is_none());
     }
 
@@ -1352,7 +1310,10 @@ mod tests {
             scene.validate().unwrap();
             assert!(matches!(
                 renderer.render_scene(&scene, 32, 32),
-                Err(Error::UnsupportedFilter)
+                Err(SceneRenderError {
+                    error: Error::UnsupportedFilter,
+                    ..
+                })
             ));
         }
         assert!(

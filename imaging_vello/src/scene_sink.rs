@@ -5,9 +5,9 @@ use super::Error;
 use crate::vello::{self, Glyph as VelloGlyph};
 use crate::{ExternalTexture, VelloScene};
 use imaging::{
-    BlurredRoundedRect, ClipRef, Composite, FillRef, GeometryRef, GlyphRunRef, GroupRef, MaskMode,
-    PaintSink, StrokeRef,
-    record::{Scene, replay_transformed},
+    BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GeometryRef, GlyphRunRef,
+    GroupRef, MaskMode, PaintSink, StrokeRef,
+    record::{ContextNote, Scene, replay_transformed},
 };
 use kurbo::{Affine, Rect};
 use peniko::{Brush, Fill};
@@ -27,7 +27,14 @@ pub struct VelloSceneSink<'a> {
     finished: bool,
     surface_clip: Rect,
     error: Option<Error>,
+    context_trace: Option<ContextTrace>,
     layer_stack: Vec<LayerFrame>,
+}
+
+#[derive(Debug, Default)]
+struct ContextTrace {
+    active: Vec<ContextNote>,
+    failure: Vec<ContextNote>,
 }
 
 #[derive(Clone, Debug)]
@@ -35,6 +42,7 @@ struct PendingMask {
     scene: Scene,
     mode: MaskMode,
     transform: Affine,
+    entry_contexts: Vec<ContextNote>,
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +86,7 @@ impl<'a> VelloSceneSink<'a> {
             finished: false,
             surface_clip,
             error: None,
+            context_trace: None,
             layer_stack: Vec::new(),
         }
     }
@@ -118,7 +127,21 @@ impl<'a> VelloSceneSink<'a> {
     /// Complete recording and report translation or unbalanced-stack errors.
     ///
     /// Failed or unfinished recordings are discarded, releasing their image bindings.
-    pub fn finish(mut self) -> Result<(), Error> {
+    pub fn finish(self) -> Result<(), Error> {
+        self.finish_impl(None)
+    }
+
+    pub(crate) fn enable_context_trace(&mut self) {
+        self.context_trace = Some(ContextTrace::default());
+    }
+
+    pub(crate) fn finish_impl(
+        mut self,
+        error_contexts: Option<&mut Vec<ContextNote>>,
+    ) -> Result<(), Error> {
+        if let (Some(contexts), Some(trace)) = (error_contexts, self.context_trace.take()) {
+            *contexts = trace.failure;
+        }
         let result = if let Some(err) = self.error.take() {
             Err(err)
         } else if !self.layer_stack.is_empty() {
@@ -137,6 +160,9 @@ impl<'a> VelloSceneSink<'a> {
 
     fn set_error_once(&mut self, err: Error) {
         if self.error.is_none() {
+            if let Some(trace) = &mut self.context_trace {
+                trace.failure.clone_from(&trace.active);
+            }
             self.error = Some(err);
         }
     }
@@ -263,12 +289,31 @@ impl<'a> VelloSceneSink<'a> {
         );
     }
 
-    fn replay_masked_subscene(&mut self, scene: &Scene, transform: Affine) {
-        replay_transformed(scene, self, transform);
+    fn replay_mask(&mut self, mask: PendingMask) {
+        let previous_contexts = self
+            .context_trace
+            .as_mut()
+            .map(|trace| std::mem::replace(&mut trace.active, mask.entry_contexts));
+        replay_transformed(&mask.scene, self, mask.transform);
+        if let (Some(trace), Some(previous)) = (&mut self.context_trace, previous_contexts) {
+            trace.active = previous;
+        }
     }
 }
 
 impl PaintSink for VelloSceneSink<'_> {
+    fn push_context(&mut self, context: ContextRef<'_>) {
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.push(ContextNote::from(context));
+        }
+    }
+
+    fn pop_context(&mut self) {
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.pop();
+        }
+    }
+
     fn push_clip(&mut self, clip: ClipRef<'_>) {
         if self.error.is_some() {
             return;
@@ -399,10 +444,16 @@ impl PaintSink for VelloSceneSink<'_> {
                 &self.surface_clip,
             );
         }
-        self.push_group_frame(group.mask.map(|mask| PendingMask {
-            scene: mask.mask.scene.clone(),
-            mode: mask.mask.mode,
-            transform: mask.transform,
+        self.push_group_frame(group.mask.map(|mask| {
+            PendingMask {
+                scene: mask.mask.scene.clone(),
+                mode: mask.mask.mode,
+                transform: mask.transform,
+                entry_contexts: self
+                    .context_trace
+                    .as_ref()
+                    .map_or_else(Vec::new, |trace| trace.active.clone()),
+            }
         }));
     }
 
@@ -431,7 +482,7 @@ impl PaintSink for VelloSceneSink<'_> {
             }
             // Render the mask normally into an isolated source. DestIn uses its final alpha,
             // preserving overlap, blend modes, nested groups, and image sampling.
-            self.replay_masked_subscene(&mask.scene, mask.transform);
+            self.replay_mask(mask);
             self.scene.pop_layer();
         }
         self.scene.pop_layer();
@@ -629,6 +680,49 @@ mod tests {
     use imaging::{Filter, MaskMode, MaskRef};
     use peniko::{Blob, Color, Fill, FontData, Style};
     use std::sync::Arc;
+
+    #[test]
+    fn traces_deferred_mask_failure_at_group_entry() {
+        use imaging::{
+            ExternalImage, Painter, SourceLocationRef,
+            record::{AppliedMask, Group, Mask, replay},
+        };
+
+        let outer = ContextRef::widget(72, Some(SourceLocationRef::new("viewport.rs", 8, 2)));
+        let inner = ContextRef::slot("mask image", None);
+        let external = ExternalImage::new(1, 1, peniko::ImageAlphaType::AlphaPremultiplied);
+        let mut mask = Scene::new();
+        Painter::new(&mut mask).with_context_ref(inner, |mask| {
+            mask.draw_image(&external, Affine::IDENTITY);
+        });
+
+        let mut drawing = Scene::new();
+        let mask = drawing.define_mask(Mask::new(MaskMode::Alpha, mask));
+        drawing.push_context_ref(outer);
+        drawing.push_group(Group {
+            mask: Some(AppliedMask::new(mask)),
+            ..Group::default()
+        });
+        drawing.pop_context();
+        drawing.push_context_ref(ContextRef::label("group exit", None));
+        Painter::new(&mut drawing).fill_rect(Rect::new(0.0, 0.0, 8.0, 8.0), Color::WHITE);
+        drawing.pop_group();
+        drawing.pop_context();
+
+        let mut native = VelloScene::new();
+        let mut sink = VelloSceneSink::new(&mut native, Rect::new(0.0, 0.0, 8.0, 8.0));
+        sink.enable_context_trace();
+        replay(&drawing, &mut sink);
+        let mut contexts = Vec::new();
+        assert!(matches!(
+            sink.finish_impl(Some(&mut contexts)),
+            Err(Error::UnboundImage(image)) if image == external
+        ));
+        assert_eq!(
+            contexts,
+            [ContextNote::from(outer), ContextNote::from(inner)]
+        );
+    }
 
     #[test]
     fn vello_scene_sink_reports_unbalanced_layer_stack() {

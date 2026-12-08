@@ -37,7 +37,7 @@
 //! use kurbo::Rect;
 //! use peniko::{Brush, Color};
 //!
-//! fn main() -> Result<(), imaging_vello::Error> {
+//! fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
 //!     let mut scene = record::Scene::new();
 //!
@@ -152,10 +152,10 @@ pub use scene::VelloScene;
 mod wgpu_support;
 
 use imaging::RgbaImage;
-use imaging::record::{Scene, ValidateError};
+use imaging::record::{ContextNote, Scene, ValidateError};
 use imaging::render::{
     GpuReadbackError, ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError,
-    ImageTargetError, RenderContentError, RenderSource, RenderUnsupportedError,
+    ImageTargetError, RenderContentError, RenderSource, RenderUnsupportedError, SceneRenderError,
 };
 use imaging_wgpu::{TextureRenderer, TextureRendererError, TextureTargetError, TextureViewTarget};
 use kurbo::Rect;
@@ -292,6 +292,7 @@ impl VelloRendererState {
         source: &mut S,
         width: u32,
         height: u32,
+        error_contexts: Option<&mut Vec<ContextNote>>,
     ) -> Result<VelloScene, Error> {
         source.validate().map_err(Error::InvalidSource)?;
         let mut native = VelloScene::new();
@@ -302,10 +303,13 @@ impl VelloRendererState {
             &self.external_images,
             &self.identity,
         );
+        if error_contexts.is_some() {
+            sink.enable_context_trace();
+        }
         source
             .paint_after_validation(&mut sink)
             .map_err(Error::InvalidSource)?;
-        sink.finish()?;
+        sink.finish_impl(error_contexts)?;
         Ok(native)
     }
 
@@ -368,13 +372,20 @@ impl VelloRenderer {
     }
 
     /// Lower a semantic [`imaging::record::Scene`] into an encoded [`VelloScene`].
+    ///
+    /// Encoding failures include authored scopes. Deferred masks inherit the scopes where
+    /// the group began. Validation carries its own context in [`Error::InvalidSource`].
+    /// GPU execution occurs when the encoded scene is rendered.
     pub fn encode_scene(
         &self,
         mut scene: &Scene,
         width: u32,
         height: u32,
-    ) -> Result<VelloScene, Error> {
-        self.state.encode_source(&mut scene, width, height)
+    ) -> Result<VelloScene, SceneRenderError<Error>> {
+        let mut contexts = Vec::new();
+        self.state
+            .encode_source(&mut scene, width, height, Some(&mut contexts))
+            .map_err(|error| SceneRenderError { error, contexts })
     }
 
     fn encode_source<S: RenderSource + ?Sized>(
@@ -383,7 +394,7 @@ impl VelloRenderer {
         width: u32,
         height: u32,
     ) -> Result<VelloScene, Error> {
-        self.state.encode_source(source, width, height)
+        self.state.encode_source(source, width, height, None)
     }
 
     /// Render an encoded [`VelloScene`] into a caller-provided texture view.
@@ -795,11 +806,13 @@ mod tests {
         let handle = ExternalImage::new(2, 2, peniko::ImageAlphaType::AlphaPremultiplied);
         let brush = ImageBrush::new(handle.clone());
         let mut recording = Scene::new();
-        Painter::new(&mut recording).draw_image(&brush, kurbo::Affine::IDENTITY);
-        assert!(matches!(
-            renderer.encode_scene(&recording, 2, 2),
-            Err(Error::UnboundImage(_))
-        ));
+        let preview = imaging::ContextRef::slot("live preview", None);
+        Painter::new(&mut recording).with_context_ref(preview, |painter| {
+            painter.draw_image(&brush, kurbo::Affine::IDENTITY);
+        });
+        let failure = renderer.encode_scene(&recording, 2, 2).unwrap_err();
+        assert!(matches!(failure.error, Error::UnboundImage(_)));
+        assert_eq!(failure.contexts, [ContextNote::from(preview)]);
         assert!(matches!(
             renderer.bind_image(&ExternalImage::new(1, 2, handle.alpha_type()), &texture),
             Err(TextureImageError::InvalidTexture(_))
@@ -861,7 +874,10 @@ mod tests {
         assert!(!renderer.unbind_image(&handle));
         assert!(matches!(
             renderer.encode_scene(&recording, 2, 2),
-            Err(Error::UnboundImage(_))
+            Err(SceneRenderError {
+                error: Error::UnboundImage(_),
+                ..
+            })
         ));
         // Rebinding affects new commands without invalidating earlier captured bindings.
         let replacement = device.create_texture(&descriptor);

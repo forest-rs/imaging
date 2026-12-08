@@ -44,7 +44,7 @@ use imaging_vello_cpu::VelloCpuRenderer;
 use kurbo::Rect;
 use peniko::{Brush, Color};
 
-fn main() -> Result<(), imaging_vello_cpu::Error> {
+fn main() -> Result<(), imaging_vello_cpu::SceneRenderError> {
     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
     let mut scene = record::Scene::new();
 
