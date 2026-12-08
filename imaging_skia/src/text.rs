@@ -73,6 +73,12 @@ struct BaseTypefaceKey {
     font_index: u32,
 }
 
+#[derive(Clone, Debug)]
+struct BaseTypeface {
+    typeface: sk::Typeface,
+    collection_index: u32,
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct TypefaceKey {
     base: BaseTypefaceKey,
@@ -91,7 +97,7 @@ struct FontCache {
     font_mgr: sk::FontMgr,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     extracted_font_data: HashMap<BaseTypefaceKey, peniko::FontData>,
-    base_typefaces: HashMap<BaseTypefaceKey, sk::Typeface>,
+    base_typefaces: HashMap<BaseTypefaceKey, BaseTypeface>,
     typefaces: HashMap<TypefaceKey, sk::Typeface>,
     fonts: HashMap<FontKey, sk::Font>,
 }
@@ -151,13 +157,16 @@ impl FontCache {
         font: &peniko::FontData,
     ) -> Option<sk::Typeface> {
         if key.normalized_coords.is_empty() {
-            return self.base_typeface(&key.base, font);
+            return Some(self.base_typeface(&key.base, font)?.typeface);
         }
         if let Some(typeface) = self.typefaces.get(key) {
             return Some(typeface.clone());
         }
 
-        let typeface = self.base_typeface(&key.base, font)?;
+        let BaseTypeface {
+            typeface,
+            collection_index,
+        } = self.base_typeface(&key.base, font)?;
         let axes = typeface.variation_design_parameters().unwrap_or_default();
         if axes.is_empty() {
             self.typefaces.insert(key.clone(), typeface.clone());
@@ -181,11 +190,14 @@ impl FontCache {
             return Some(typeface);
         }
 
-        let arguments = sk::FontArguments::new().set_variation_design_position(
-            sk::font_arguments::VariationPosition {
+        // DirectWrite only applies variations when the clone selects the loaded face.
+        // On Apple, a face extracted from a collection was loaded at index zero.
+        let mut arguments = sk::FontArguments::new();
+        arguments.set_collection_index(usize::try_from(collection_index).ok()?);
+        let arguments =
+            arguments.set_variation_design_position(sk::font_arguments::VariationPosition {
                 coordinates: &coordinates,
-            },
-        );
+            });
         let typeface = typeface.clone_with_arguments(&arguments)?;
         self.typefaces.insert(key.clone(), typeface.clone());
         Some(typeface)
@@ -195,7 +207,7 @@ impl FontCache {
         &mut self,
         key: &BaseTypefaceKey,
         font: &peniko::FontData,
-    ) -> Option<sk::Typeface> {
+    ) -> Option<BaseTypeface> {
         if let Some(typeface) = self.base_typefaces.get(key) {
             return Some(typeface.clone());
         }
@@ -206,8 +218,12 @@ impl FontCache {
         let typeface = self
             .font_mgr
             .new_from_data(sk::Data::new_copy(font_bytes), font_index)?;
-        self.base_typefaces.insert(key.clone(), typeface.clone());
-        Some(typeface)
+        let base = BaseTypeface {
+            typeface,
+            collection_index: font_index,
+        };
+        self.base_typefaces.insert(key.clone(), base.clone());
+        Some(base)
     }
 
     #[cfg(test)]

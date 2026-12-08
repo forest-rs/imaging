@@ -12,6 +12,11 @@ The latest release notes for `imaging_skia` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Fixed
+
+- Apply variable-font coordinates to nonzero collection faces on Windows.
+  ([#130][] by [@waywardmonkeys][])
+
 ## [0.0.2][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.
@@ -71,6 +76,7 @@ This is the initial release.
 [#104]: https://github.com/forest-rs/imaging/pull/104
 
 [#113]: https://github.com/forest-rs/imaging/pull/113
+[#130]: https://github.com/forest-rs/imaging/pull/130
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.2...HEAD
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.1...imaging_skia-v0.0.2
