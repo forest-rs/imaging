@@ -75,10 +75,10 @@ use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
 use imaging::{
-    BlurredRoundedRect, ClipRef, Composite, FillRef, Filter, GeometryRef, GlyphRunRef, GroupRef,
-    MaskMode, PaintSink, RgbaImage, StrokeRef,
+    BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, Filter, GeometryRef, GlyphRunRef,
+    GroupRef, MaskMode, PaintSink, RgbaImage, StrokeRef,
     filter::FilterEffectsRef,
-    record::{Scene, ValidateError, replay, replay_transformed},
+    record::{ContextNote, Scene, ValidateError, replay, replay_transformed},
     render::{
         ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError, ImageTargetError,
         RenderContentError, RenderSource, RenderUnsupportedError,
@@ -127,6 +127,42 @@ impl core::error::Error for Error {
     }
 }
 
+/// A failure rendering a retained scene, with the authored scopes active at the failure.
+#[derive(Debug)]
+pub struct SceneRenderError {
+    /// The original renderer error.
+    pub error: Error,
+    /// Context from the outermost to the innermost authored scope.
+    ///
+    /// Shared validation failures retain their context in [`Error::InvalidSource`].
+    pub contexts: Vec<ContextNote>,
+}
+
+impl core::fmt::Display for SceneRenderError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.error, f)?;
+        for context in &self.contexts {
+            write!(f, "\n  {context}")?;
+            if let Some(source) = &context.source {
+                write!(f, " @ {}:{}:{}", source.file, source.line, source.column)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl core::error::Error for SceneRenderError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+#[derive(Debug, Default)]
+struct ContextTrace {
+    active: Vec<ContextNote>,
+    failure: Vec<ContextNote>,
+}
+
 /// Renderer that executes `imaging` commands using `vello_cpu`.
 #[derive(Debug)]
 pub struct VelloCpuRenderer {
@@ -136,6 +172,7 @@ pub struct VelloCpuRenderer {
     height: u16,
     tolerance: f64,
     error: Option<Error>,
+    context_trace: Option<ContextTrace>,
     clip_depth: u32,
     group_layers: Vec<usize>,
     mask_cache: VecDeque<CachedMask>,
@@ -170,6 +207,7 @@ impl VelloCpuRenderer {
             height,
             tolerance: 0.1,
             error: None,
+            context_trace: None,
             clip_depth: 0,
             group_layers: Vec::new(),
             mask_cache: VecDeque::new(),
@@ -188,6 +226,10 @@ impl VelloCpuRenderer {
     pub fn reset(&mut self) {
         self.ctx.reset();
         self.error = None;
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.clear();
+            trace.failure.clear();
+        }
         self.clip_depth = 0;
         self.group_layers.clear();
     }
@@ -241,6 +283,25 @@ impl VelloCpuRenderer {
         let mut image = RgbaImage::new(u32::from(width), u32::from(height));
         self.render_scene_into(scene, width, height, &mut image)?;
         Ok(image)
+    }
+
+    /// Render a recorded scene and report authored context on backend failures.
+    ///
+    /// The error retains the active contexts, including those inside an applied mask. This
+    /// uses the same rendering path and output as [`Self::render_scene`].
+    pub fn render_scene_with_context(
+        &mut self,
+        scene: &Scene,
+        width: u16,
+        height: u16,
+    ) -> Result<RgbaImage, SceneRenderError> {
+        self.context_trace = Some(ContextTrace::default());
+        let result = self.render_scene(scene, width, height);
+        let contexts = self
+            .context_trace
+            .take()
+            .map_or_else(Vec::new, |trace| trace.failure);
+        result.map_err(|error| SceneRenderError { error, contexts })
     }
 
     /// Finish rendering the current command stream into an RGBA8 image (unpremultiplied).
@@ -314,6 +375,9 @@ impl VelloCpuRenderer {
 
     fn set_error_once(&mut self, err: Error) {
         if self.error.is_none() {
+            if let Some(trace) = &mut self.context_trace {
+                trace.failure.clone_from(&trace.active);
+            }
             self.error = Some(err);
         }
     }
@@ -460,9 +524,17 @@ impl VelloCpuRenderer {
 
         let mut renderer = Self::new(self.width, self.height);
         renderer.set_tolerance(self.tolerance);
+        if self.context_trace.is_some() {
+            renderer.context_trace = Some(ContextTrace::default());
+        }
         replay_transformed(scene, &mut renderer, transform);
         if let Some(err) = renderer.error.take() {
             self.set_error_once(err);
+            if let (Some(trace), Some(mask_trace)) =
+                (&mut self.context_trace, renderer.context_trace.take())
+            {
+                trace.failure.extend(mask_trace.failure);
+            }
             return None;
         }
         if renderer.clip_depth != 0 {
@@ -676,6 +748,18 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
 }
 
 impl PaintSink for VelloCpuRenderer {
+    fn push_context(&mut self, context: ContextRef<'_>) {
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.push(context.into());
+        }
+    }
+
+    fn pop_context(&mut self) {
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.pop();
+        }
+    }
+
     fn push_clip(&mut self, clip: ClipRef<'_>) {
         if self.error.is_some() {
             return;
@@ -912,6 +996,50 @@ mod tests {
         replay(&content, &mut scene);
         scene.pop_group();
         scene
+    }
+
+    #[test]
+    fn renderer_reports_parent_and_mask_context_for_first_failure() {
+        use imaging::{ContextRef, GroupRef, MaskMode, Painter, SourceLocationRef};
+
+        let mut scene = Scene::new();
+        let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let widget = ContextRef::widget(21, Some(SourceLocationRef::new("widget.rs", 37, 5)));
+        let mask_scope = ContextRef::slot("selection mask", None);
+        let filter = Filter::ColorMatrix {
+            coefficients: [0.25; 20],
+        };
+        Painter::new(&mut scene).with_context_ref(widget, |painter| {
+            painter.with_masked_group(
+                MaskMode::Alpha,
+                |mask| {
+                    mask.with_context_ref(mask_scope, |mask| {
+                        mask.with_group(GroupRef::new().with_filters(&[filter]), |group| {
+                            group.fill_rect(bounds, Color::WHITE);
+                        });
+                    });
+                },
+                |content| content.fill_rect(bounds, Color::WHITE),
+            );
+        });
+
+        let mut renderer = VelloCpuRenderer::new(8, 8);
+        let failure = renderer
+            .render_scene_with_context(&scene, 8, 8)
+            .unwrap_err();
+        assert!(matches!(failure.error, Error::UnsupportedFilter));
+        assert_eq!(
+            failure.contexts,
+            [ContextNote::from(widget), ContextNote::from(mask_scope)]
+        );
+        assert!(matches!(
+            renderer.render_scene(&scene, 8, 8),
+            Err(Error::UnsupportedFilter)
+        ));
+
+        let unscoped = Scene::new();
+        assert!(renderer.render_scene_with_context(&unscoped, 8, 8).is_ok());
+        assert!(renderer.context_trace.is_none());
     }
 
     #[test]
