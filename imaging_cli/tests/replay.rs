@@ -79,6 +79,30 @@ fn reproduces_backend_error_from_archive() {
 }
 
 #[test]
+fn default_backend_reports_authored_context_for_render_failures() {
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../test_assets/archives/diagnostics.imgscene");
+    let output =
+        std::env::temp_dir().join(format!("imaging-skia-error-{}.png", std::process::id()));
+    let result = Command::new(env!("CARGO_BIN_EXE_imaging"))
+        .arg("replay")
+        .arg(input)
+        .arg(output)
+        .output()
+        .unwrap();
+
+    assert!(!result.status.success());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    let (_, error) = stderr
+        .split_once("Skia CPU failed to render scene")
+        .expect(&stderr);
+    assert!(
+        error.contains("diagnostics/root @ test_assets/archives/diagnostics:10:5"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn opens_a_zip_named_capture_with_a_filter_graph_and_frozen_viewport() {
     use imaging::ExternalImage;
     use imaging::filter::{

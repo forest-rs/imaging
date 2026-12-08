@@ -208,7 +208,10 @@ fn singular_non_axis_aligned_filter_returns_unsupported() {
     );
     assert!(matches!(
         SkiaCpuRenderer::new().render_scene(&scene, 8, 8),
-        Err(Error::UnsupportedFilter)
+        Err(SceneRenderError {
+            error: Error::UnsupportedFilter,
+            ..
+        })
     ));
 }
 
