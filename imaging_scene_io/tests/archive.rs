@@ -49,6 +49,38 @@ fn preserves_contexts_across_archive_roundtrip() {
 }
 
 #[test]
+fn inventories_nested_draws_and_context_locations() {
+    let mut scene = record::Scene::new();
+    let root_context = ContextRef::label("surface", None);
+    let mask_context = ContextRef::widget(42, Some(SourceLocationRef::new("mask.rs", 5, 2)));
+    let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
+    Painter::new(&mut scene).with_context_ref(root_context, |painter| {
+        let mask = Painter::<record::Scene>::record_mask(MaskMode::Alpha, |mask| {
+            mask.with_context_ref(mask_context, |mask| mask.fill_rect(bounds, Color::WHITE));
+        });
+        painter.with_group(GroupRef::new().with_mask(mask.as_ref()), |group| {
+            group.fill_rect(bounds, Color::BLACK);
+        });
+    });
+
+    let archive = zip_roundtrip(&scene);
+    let summary = archive.summary();
+    assert_eq!(
+        (summary.subscenes, summary.commands, summary.draws),
+        (1, 8, 2)
+    );
+    assert_eq!(archive.frame_size(), None);
+    let contexts: Vec<_> = archive
+        .contexts()
+        .map(|entry| (entry.subscene, entry.command_index, entry.context))
+        .collect();
+    assert_eq!(
+        contexts,
+        [(None, 0, root_context), (Some(0), 0, mask_context)]
+    );
+}
+
+#[test]
 fn preserves_groups_masks_and_images() {
     let mut scene = record::Scene::new();
     let image = ImageData {
