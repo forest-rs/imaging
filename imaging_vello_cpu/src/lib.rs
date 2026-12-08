@@ -88,6 +88,7 @@ use kurbo::{Affine, Shape as _};
 use peniko::{BlendMode, Brush, Fill, Style};
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource};
+pub use vello_cpu::HintCacheConfig;
 use vello_cpu::kurbo::{BezPath, StrokeOpts, stroke};
 use vello_cpu::{
     Glyph as VelloGlyph, Pixmap, PixmapMut, RenderContext, RenderSettings, ResetOptions, Resources,
@@ -170,6 +171,7 @@ struct ContextTrace {
 pub struct VelloCpuRenderer {
     ctx: RenderContext,
     resources: Resources,
+    hint_cache_config: HintCacheConfig,
     width: u16,
     height: u16,
     tolerance: f64,
@@ -201,10 +203,25 @@ impl VelloCpuRenderer {
     /// Scene rendering methods resize this target on demand. The renderer uses Vello CPU's
     /// `OptimizeSpeed` mode by default to keep snapshots stable.
     pub fn new(width: u16, height: u16) -> Self {
+        Self::new_with_hint_cache_config(width, height, HintCacheConfig::default())
+    }
+
+    /// Create a renderer with an explicit cache limit for glyph hinting instances.
+    ///
+    /// Glifo caches separate instances for combinations of font, size, and variation
+    /// coordinates. Increase the limit when a regular workload uses more combinations
+    /// than the default can retain. This setting survives resizes and
+    /// [`Self::reset_and_shrink`].
+    pub fn new_with_hint_cache_config(
+        width: u16,
+        height: u16,
+        hint_cache_config: HintCacheConfig,
+    ) -> Self {
         let ctx = RenderContext::new_with(width, height, RenderSettings::default());
         Self {
             ctx,
-            resources: Resources::new(),
+            resources: Resources::with_hint_cache_config(hint_cache_config),
+            hint_cache_config,
             width,
             height,
             tolerance: 0.1,
@@ -251,7 +268,7 @@ impl VelloCpuRenderer {
     fn reset_with(&mut self, options: ResetOptions) {
         let size = options.size.unwrap_or((self.width, self.height));
         if options.shrink {
-            self.resources = Resources::new();
+            self.resources = Resources::with_hint_cache_config(self.hint_cache_config);
             self.mask_cache = VecDeque::new();
             self.group_layers = Vec::new();
         } else if size != (self.width, self.height) {
@@ -1086,7 +1103,8 @@ mod tests {
     #[test]
     fn resizing_and_shrinking_rebuild_size_dependent_masks() {
         let scene = masked_scene(MaskMode::Alpha);
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let hint_cache_config = HintCacheConfig { max_instances: 48 };
+        let mut renderer = VelloCpuRenderer::new_with_hint_cache_config(64, 64, hint_cache_config);
 
         renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(renderer.mask_cache.len(), 1);
@@ -1104,6 +1122,7 @@ mod tests {
         renderer.reset_and_shrink();
         assert!(renderer.mask_cache.is_empty());
         assert_eq!((renderer.width, renderer.height), (80, 72));
+        assert_eq!(renderer.hint_cache_config, hint_cache_config);
         let rebuilt = renderer.render_scene(&scene, 80, 72).unwrap();
         assert!(
             rebuilt.data == expected.data,
