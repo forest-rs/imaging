@@ -7,6 +7,7 @@ a retained scene, or a tool that inspects commands.
 ```text
 Painter → PaintSink → renderer or other streaming consumer
                     → record::Scene → validate, diagnose, or replay
+                                    → .imgscene capture → inspect, validate, or render
 ```
 
 ## Stream commands
@@ -23,5 +24,22 @@ and payloads, including balanced scopes and valid resource references.
 [`crate::record::Scene::diagnose`] reports suspicious patterns, such as an empty clip or a fully
 transparent draw. [`crate::record::replay`] sends the recording to another sink.
 
-A valid scene can still use a drawing feature that its renderer does not support. Consult the
-renderer crate's documentation for capabilities and resource requirements.
+Use [`crate::with_context!`] for a labeled scope with a source location, or
+[`crate::Painter::with_context_ref`] for typed context such as a widget ID or child index.
+Validation errors and diagnostics can report the active scopes. Context is also preserved
+when you [capture a recording](crate::guide::captures).
+
+## Check the drawing and the renderer
+
+A valid scene can ask for a filter that a backend does not support or reference an external image
+whose binding is missing. These failures surface when that backend renders the drawing.
+Check the [backend map](crate::guide::backends) when choosing a renderer.
+
+## Apply effects to a group
+
+A clip limits where its contents can draw. Use [`crate::Painter::with_group`] with a
+[`crate::GroupRef`] when opacity, blending, or a filter should apply to the combined result.
+Use [`crate::GroupRef::with_filters`] for a sequence of effects or
+[`crate::GroupRef::with_filter_graph`] for effects with branching inputs. To mask combined
+content, use [`crate::Painter::with_masked_group`] with a drawing that supplies alpha or
+luminance. Check backend support before relying on a particular effect or mask mode.
