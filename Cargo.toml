@@ -4,6 +4,7 @@ members = [
     "imaging",
     "imaging_conformance",
     "imaging_examples",
+    "imaging_scene_io",
     "imaging_skia",
     "imaging_snapshot_tests",
     "imaging_tiny_skia",
@@ -30,6 +31,7 @@ repository = "https://github.com/forest-rs/imaging"
 # Internal crate dependencies are centralized here so path dependencies carry
 # the version requirements needed for packaging.
 imaging = { default-features = false, path = "imaging", version = "0.0.2" }
+imaging_scene_io = { path = "imaging_scene_io" }
 imaging_skia = { path = "imaging_skia", version = "0.0.2" }
 imaging_tiny_skia = { path = "imaging_tiny_skia", version = "0.0.2" }
 imaging_vello = { path = "imaging_vello", version = "0.0.3" }

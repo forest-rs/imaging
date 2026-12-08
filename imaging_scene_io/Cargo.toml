@@ -1,0 +1,31 @@
+[package]
+name = "imaging_scene_io"
+version.workspace = true
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Portable scene archive I/O for imaging recordings"
+readme = "README.md"
+keywords = ["graphics", "rendering", "imaging", "serialization"]
+categories = ["graphics", "rendering"]
+
+[dependencies]
+image = { default-features = false, features = ["png"], workspace = true }
+imaging = { features = ["std"], workspace = true }
+kurbo = { default-features = false, features = ["serde", "std"], workspace = true }
+peniko = { default-features = false, features = ["serde", "std"], workspace = true }
+read-fonts = "0.47.0"
+serde = { features = ["derive"], version = "1.0" }
+serde_json = { features = ["float_roundtrip"], version = "1.0" }
+sha2 = "0.11.3"
+skera = "0.10.0"
+zip = { default-features = false, features = ["deflate-flate2-zlib-rs"], version = "9.9.0" }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = []
