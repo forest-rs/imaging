@@ -12,6 +12,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Added
+
+- `render::SceneRenderError` wraps a backend's typed error and authored drawing scopes.
+
 ### Changed
 
 - `Filter::Blur` now carries an `edge_mode`. Use `Filter::blur` or `Filter::blur_xy`

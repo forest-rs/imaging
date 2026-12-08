@@ -12,6 +12,12 @@ The latest release notes for `imaging_skia` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Changed
+
+- `SkiaCpuRenderer::render_scene` and `render_scene_into` return `SceneRenderError` with
+  authored scopes, including those in masked groups and filter image scenes. Match
+  `failure.error` to handle a specific Skia error.
+
 ### Fixed
 
 - Apply variable-font coordinates to nonzero collection faces on Windows.

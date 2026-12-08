@@ -90,6 +90,46 @@ where
     }
 }
 
+/// A backend failure with the authored drawing scopes active at the failing command.
+#[derive(Debug)]
+pub struct SceneRenderError<E> {
+    /// The original backend error.
+    pub error: E,
+    /// Authored scopes from outermost to innermost.
+    ///
+    /// Failures outside command translation can leave this empty. Shared validation
+    /// errors carry their own context in the original error.
+    pub contexts: Vec<record::ContextNote>,
+}
+
+impl<E> From<E> for SceneRenderError<E> {
+    fn from(error: E) -> Self {
+        Self {
+            error,
+            contexts: Vec::new(),
+        }
+    }
+}
+
+impl<E: core::fmt::Display> core::fmt::Display for SceneRenderError<E> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.error, f)?;
+        for context in &self.contexts {
+            write!(f, "\n  {context}")?;
+            if let Some(source) = &context.source {
+                write!(f, " @ {}:{}:{}", source.file, source.line, source.column)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<E: core::error::Error + 'static> core::error::Error for SceneRenderError<E> {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
 /// Shared source/content failures surfaced by renderer traits.
 #[derive(Debug)]
 #[non_exhaustive]

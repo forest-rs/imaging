@@ -6,7 +6,7 @@ use skia_safe as sk;
 use super::caches::{SkiaCaches, SkiaConfig};
 use super::sinks::SkCanvasSink;
 use super::target::{read_surface_into_target, supported_image_formats};
-use crate::Error;
+use crate::{Error, SceneRenderError};
 use imaging::RgbaImage;
 use imaging::record::{Scene, replay};
 use imaging::render::{
@@ -106,13 +106,17 @@ impl SkiaCpuRenderer {
     }
 
     /// Render a recorded scene into an RGBA8 image (unpremultiplied).
+    ///
+    /// Backend command failures include authored scopes, including those in masked groups,
+    /// masks, and filter image scenes. Validation carries its own context in
+    /// [`Error::InvalidSource`]. Image readback errors have no authored context.
     pub fn render_scene_into(
         &mut self,
         scene: &Scene,
         width: u16,
         height: u16,
         image: &mut RgbaImage,
-    ) -> Result<(), Error> {
+    ) -> Result<(), SceneRenderError> {
         scene.validate().map_err(Error::InvalidSource)?;
         self.resize(i32::from(width), i32::from(height));
         self.reset();
@@ -122,18 +126,25 @@ impl SkiaCpuRenderer {
             self.caches.font_cache(),
         );
         sink.set_tolerance(self.tolerance);
+        sink.enable_context_trace();
         replay(scene, &mut sink);
-        sink.finish()?;
+        sink.finish().map_err(|error| SceneRenderError {
+            error,
+            contexts: sink.take_failure_contexts().unwrap_or_default(),
+        })?;
         self.read_into_target(ImageBufferTarget::from_rgba_image(image))
+            .map_err(SceneRenderError::from)
     }
 
     /// Render a recorded scene and return an RGBA8 image (unpremultiplied).
+    ///
+    /// Reports authored scopes on backend command failures, as in [`Self::render_scene_into`].
     pub fn render_scene(
         &mut self,
         scene: &Scene,
         width: u16,
         height: u16,
-    ) -> Result<RgbaImage, Error> {
+    ) -> Result<RgbaImage, SceneRenderError> {
         let mut image = RgbaImage::new(u32::from(width), u32::from(height));
         self.render_scene_into(scene, width, height, &mut image)?;
         Ok(image)

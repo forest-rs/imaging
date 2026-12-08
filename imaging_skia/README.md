@@ -42,7 +42,7 @@ use imaging_skia::SkiaCpuRenderer;
 use kurbo::Rect;
 use peniko::{Brush, Color};
 
-fn main() -> Result<(), imaging_skia::Error> {
+fn main() -> Result<(), imaging_skia::SceneRenderError> {
     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
     let mut scene = record::Scene::new();
 

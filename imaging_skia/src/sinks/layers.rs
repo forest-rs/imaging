@@ -3,7 +3,7 @@
 
 use super::{SkCanvasSink, SkPictureRecorderSink};
 use crate::{
-    Error,
+    Error, SceneRenderError,
     brushes::map_blend_mode,
     caches::ImageCache,
     filters::{self, GroupFilter, save_filter_layer},
@@ -13,9 +13,9 @@ use crate::{
     text::SkiaFontCache,
 };
 use imaging::{
-    ClipRef, GroupRef, MaskMode, PaintSink,
+    ClipRef, ContextRef, GroupRef, MaskMode, PaintSink,
     filter::{FilterEffects, FilterEffectsRef},
-    record::{self, replay_transformed},
+    record::{self, ContextNote, replay_transformed},
 };
 use kurbo::Affine;
 use skia_safe as sk;
@@ -27,6 +27,13 @@ pub(super) struct StreamState {
     pub(super) error: Option<Error>,
     pub(super) clip_depth: u32,
     group_stack: Vec<GroupFrame>,
+    context_trace: Option<ContextTrace>,
+}
+
+#[derive(Debug)]
+struct ContextTrace {
+    active: Vec<ContextNote>,
+    failure: Vec<ContextNote>,
 }
 
 #[derive(Debug)]
@@ -49,6 +56,7 @@ pub(super) struct MaskedGroupFrame {
     mask: record::Scene,
     pub(super) content: record::Scene,
     nested_group_depth: u32,
+    entry_contexts: Option<Vec<ContextNote>>,
 }
 
 impl StreamState {
@@ -58,11 +66,56 @@ impl StreamState {
             error: None,
             clip_depth: 0,
             group_stack: Vec::new(),
+            context_trace: None,
         }
     }
 
+    pub(super) fn start_trace(&mut self, active: Vec<ContextNote>) {
+        self.context_trace = Some(ContextTrace {
+            active,
+            failure: Vec::new(),
+        });
+    }
+
+    pub(super) fn push_context(&mut self, context: ContextRef<'_>) {
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.push(ContextNote::from(context));
+            if let Some(frame) = active_masked_group_mut(self) {
+                frame.content.push_context_ref(context);
+            }
+        }
+    }
+
+    pub(super) fn pop_context(&mut self) {
+        if let Some(trace) = &mut self.context_trace {
+            trace.active.pop();
+            if let Some(frame) = active_masked_group_mut(self) {
+                frame.content.pop_context();
+            }
+        }
+    }
+
+    fn active_contexts(&self) -> Option<&[ContextNote]> {
+        self.context_trace
+            .as_ref()
+            .map(|trace| trace.active.as_slice())
+    }
+
+    pub(super) fn take_failure_contexts(&mut self) -> Option<Vec<ContextNote>> {
+        self.context_trace
+            .as_mut()
+            .map(|trace| std::mem::take(&mut trace.failure))
+    }
+
     pub(super) fn set_error_once(&mut self, err: Error) {
+        self.set_error_with_contexts(err, None);
+    }
+
+    fn set_error_with_contexts(&mut self, err: Error, contexts: Option<Vec<ContextNote>>) {
         if self.error.is_none() {
+            if let Some(trace) = &mut self.context_trace {
+                trace.failure = contexts.unwrap_or_else(|| trace.active.clone());
+            }
             self.error = Some(err);
         }
     }
@@ -162,6 +215,7 @@ fn replay_scene_into_canvas(
     font_cache: Option<&SkiaFontCache>,
     scene: &record::Scene,
     transform: Affine,
+    entry_contexts: Option<&[ContextNote]>,
 ) -> bool {
     let mut sink = match font_cache {
         Some(font_cache) => {
@@ -170,9 +224,12 @@ fn replay_scene_into_canvas(
         None => SkCanvasSink::new(canvas),
     };
     sink.set_tolerance(state.tolerance);
+    if let Some(contexts) = entry_contexts {
+        sink.state.start_trace(contexts.to_vec());
+    }
     replay_transformed(scene, &mut sink, transform);
     if let Err(err) = sink.finish() {
-        state.set_error_once(err);
+        state.set_error_with_contexts(err, sink.take_failure_contexts());
         return false;
     }
     true
@@ -184,7 +241,9 @@ fn build_group_filter(
     tolerance: f64,
     image_cache: Option<&Rc<RefCell<ImageCache>>>,
     font_cache: Option<&SkiaFontCache>,
-) -> Result<Option<GroupFilter>, Error> {
+    entry_contexts: Option<&[ContextNote]>,
+) -> Result<Option<GroupFilter>, SceneRenderError> {
+    let mut failure_contexts = None;
     filters::build_group_filter(effects, transform, &mut |scene, bounds| {
         let mut recorder = SkPictureRecorderSink::new_with_options(
             bounds,
@@ -193,8 +252,19 @@ fn build_group_filter(
             font_cache.cloned(),
         );
         recorder.set_tolerance(tolerance);
+        if let Some(contexts) = entry_contexts {
+            recorder.state.start_trace(contexts.to_vec());
+        }
         record::replay(scene, &mut recorder);
-        recorder.finish_picture()
+        let result = recorder.finish_recording();
+        if result.is_err() {
+            failure_contexts = recorder.state.take_failure_contexts();
+        }
+        result
+    })
+    .map_err(|error| SceneRenderError {
+        error,
+        contexts: failure_contexts.unwrap_or_else(|| entry_contexts.unwrap_or_default().to_vec()),
     })
 }
 
@@ -215,10 +285,11 @@ fn draw_masked_group(
         state.tolerance,
         image_cache,
         font_cache,
+        masked.entry_contexts.as_deref(),
     ) {
         Ok(filter) => filter,
-        Err(err) => {
-            state.set_error_once(err);
+        Err(failure) => {
+            state.set_error_with_contexts(failure.error, Some(failure.contexts));
             return;
         }
     };
@@ -244,6 +315,7 @@ fn draw_masked_group(
         font_cache,
         &masked.content,
         Affine::IDENTITY,
+        masked.entry_contexts.as_deref(),
     ) {
         if filter.is_some() {
             canvas.restore();
@@ -276,6 +348,7 @@ fn draw_masked_group(
         font_cache,
         &masked.mask,
         masked.transform,
+        masked.entry_contexts.as_deref(),
     ) {
         canvas.restore();
         canvas.restore();
@@ -341,6 +414,8 @@ pub(super) fn paint_sink_push_group(
         return;
     }
     if let Some(mask) = group.mask {
+        // Deferred content starts with the original scopes and replays any changes to them.
+        let entry_contexts = state.active_contexts().map(<[_]>::to_vec);
         state
             .group_stack
             .push(GroupFrame::Masked(Box::new(MaskedGroupFrame {
@@ -353,6 +428,7 @@ pub(super) fn paint_sink_push_group(
                 mask: mask.mask.scene.clone(),
                 content: record::Scene::new(),
                 nested_group_depth: 0,
+                entry_contexts,
             })));
         return;
     }
@@ -362,10 +438,11 @@ pub(super) fn paint_sink_push_group(
         state.tolerance,
         image_cache,
         font_cache,
+        state.active_contexts(),
     ) {
         Ok(filter) => filter,
-        Err(err) => {
-            state.set_error_once(err);
+        Err(failure) => {
+            state.set_error_with_contexts(failure.error, Some(failure.contexts));
             return;
         }
     };

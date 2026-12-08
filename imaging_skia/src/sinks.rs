@@ -7,7 +7,7 @@ use self::layers::{
     StreamState, active_masked_group_mut, paint_sink_pop_clip, paint_sink_pop_group,
     paint_sink_push_clip, paint_sink_push_group,
 };
-use imaging::record;
+use imaging::record::{self, ContextNote};
 use kurbo::Shape as _;
 use skia_safe as sk;
 
@@ -20,7 +20,8 @@ use super::geometry::{
 use super::text::{SkiaFontCache, draw_glyph_run};
 use crate::Error;
 use imaging::{
-    BlurredRoundedRect, ClipRef, FillRef, GeometryRef, GlyphRunRef, GroupRef, PaintSink, StrokeRef,
+    BlurredRoundedRect, ClipRef, ContextRef, FillRef, GeometryRef, GlyphRunRef, GroupRef,
+    PaintSink, StrokeRef,
 };
 use kurbo::{Affine, Rect};
 use std::cell::RefCell;
@@ -191,6 +192,14 @@ impl<'a> SkCanvasSink<'a> {
         self.state.tolerance = tolerance;
     }
 
+    pub(crate) fn enable_context_trace(&mut self) {
+        self.state.start_trace(Vec::new());
+    }
+
+    pub(crate) fn take_failure_contexts(&mut self) -> Option<Vec<ContextNote>> {
+        self.state.take_failure_contexts()
+    }
+
     /// Return the first deferred translation error, if any, and ensure clip/group stacks are balanced.
     pub fn finish(&mut self) -> Result<(), Error> {
         self.state.finish()
@@ -198,6 +207,14 @@ impl<'a> SkCanvasSink<'a> {
 }
 
 impl PaintSink for SkCanvasSink<'_> {
+    fn push_context(&mut self, context: ContextRef<'_>) {
+        self.state.push_context(context);
+    }
+
+    fn pop_context(&mut self) {
+        self.state.pop_context();
+    }
+
     fn push_clip(&mut self, clip: ClipRef<'_>) {
         paint_sink_push_clip(self.canvas, &mut self.state, clip);
     }
@@ -348,6 +365,10 @@ impl SkPictureRecorderSink {
 
     /// Finish recording and return the resulting [`skia_safe::Picture`].
     pub fn finish_picture(mut self) -> Result<sk::Picture, Error> {
+        self.finish_recording()
+    }
+
+    fn finish_recording(&mut self) -> Result<sk::Picture, Error> {
         self.state.finish()?;
         self.recorder
             .finish_recording_as_picture(None)
@@ -356,6 +377,14 @@ impl SkPictureRecorderSink {
 }
 
 impl PaintSink for SkPictureRecorderSink {
+    fn push_context(&mut self, context: ContextRef<'_>) {
+        self.state.push_context(context);
+    }
+
+    fn pop_context(&mut self) {
+        self.state.pop_context();
+    }
+
     fn push_clip(&mut self, clip: ClipRef<'_>) {
         let recorder = &mut self.recorder;
         let state = &mut self.state;

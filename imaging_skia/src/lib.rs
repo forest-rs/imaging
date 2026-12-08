@@ -27,7 +27,7 @@
 //! use kurbo::Rect;
 //! use peniko::{Brush, Color};
 //!
-//! fn main() -> Result<(), imaging_skia::Error> {
+//! fn main() -> Result<(), imaging_skia::SceneRenderError> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
 //!     let mut scene = record::Scene::new();
 //!
@@ -161,6 +161,8 @@
 
 mod brushes;
 mod caches;
+#[cfg(test)]
+mod context_tests;
 #[cfg(all(feature = "gpu", windows))]
 mod d3d;
 mod filter_graph;
@@ -196,6 +198,9 @@ pub use caches::{SkiaCacheConfig, SkiaCaches, SkiaConfig};
 #[cfg(feature = "gpu")]
 pub use gpu_renderer::SkiaRenderer;
 pub use renderer::SkiaCpuRenderer;
+
+/// A Skia scene failure with authored context when a command could be attributed.
+pub type SceneRenderError = imaging::render::SceneRenderError<Error>;
 pub use sinks::{SkCanvasSink, SkPictureRecorderSink};
 pub use text::SkiaFontCache;
 #[cfg(feature = "gpu")]
