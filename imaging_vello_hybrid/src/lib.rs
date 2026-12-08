@@ -221,7 +221,7 @@ mod scene;
 mod scene_sink;
 mod wgpu_support;
 
-use image_registry::{HybridImageRegistry, ImageTexture};
+use image_registry::{HybridImageRegistry, ImageTexture, ImageTextureBinding};
 use imaging::RgbaImage;
 use imaging::record::{Scene, ValidateError};
 use imaging::render::{
@@ -410,7 +410,15 @@ impl VelloHybridRendererState {
         }
         let mut bindings = TextureBindings::new();
         for (index, image) in scene.images.iter().enumerate() {
-            bindings.insert(vello_common::TextureId(index as u64), image.view.clone());
+            let id = vello_common::TextureId(index as u64);
+            match &image.binding {
+                ImageTextureBinding::View(view) => bindings.insert(id, view.clone()),
+                ImageTextureBinding::External {
+                    texture,
+                    width,
+                    height,
+                } => bindings.insert_wgpu_external_texture(id, texture.clone(), *width, *height),
+            }
         }
         self.renderer
             .render(
@@ -475,6 +483,61 @@ impl VelloHybridRenderer {
             state: VelloHybridRendererState::new(device, queue, settings),
             target: None,
         }
+    }
+
+    /// Bind an application-owned WebGPU external texture, such as a multi-planar video frame.
+    ///
+    /// Create the texture on this renderer's device with `wgpu::Features::EXTERNAL_TEXTURE`
+    /// enabled. The image handle's dimensions must match the external texture descriptor.
+    /// Use premultiplied alpha for RGBA input. YCbCr input is converted by wgpu and is opaque.
+    ///
+    /// Sampling uses the full texture with pad extension and nearest or bilinear filtering.
+    /// Use a brush transform and drawing geometry to place or crop the frame.
+    ///
+    /// An encoded scene retains the frame it resolved during encoding. Unbind and bind a
+    /// replacement before encoding a new frame. Keep frames and their planes valid until
+    /// all submitted work that samples them has completed.
+    pub fn bind_wgpu_external_texture(
+        &mut self,
+        image: &imaging::ExternalImage,
+        texture: &wgpu::ExternalTexture,
+    ) -> Result<(), imaging_wgpu::TextureImageError> {
+        use imaging_wgpu::TextureImageError;
+        if !self
+            .state
+            .device
+            .features()
+            .contains(wgpu::Features::EXTERNAL_TEXTURE)
+        {
+            return Err(TextureImageError::InvalidTexture(
+                "hybrid external video requires EXTERNAL_TEXTURE on the renderer device",
+            ));
+        }
+        let (width, height) = (image.width(), image.height());
+        let limit = u32::from(u16::MAX).min(self.state.device.limits().max_texture_dimension_2d);
+        if width == 0 || height == 0 || width > limit || height > limit {
+            return Err(TextureImageError::InvalidTexture(
+                "external video image dimensions are outside the supported range",
+            ));
+        }
+        if image.alpha_type() != peniko::ImageAlphaType::AlphaPremultiplied {
+            return Err(TextureImageError::UnsupportedAlphaType);
+        }
+        if self.state.external_images.contains_key(image) {
+            return Err(TextureImageError::AlreadyBound);
+        }
+        self.state.external_images.insert(
+            image.clone(),
+            Arc::new(ImageTexture {
+                binding: ImageTextureBinding::External {
+                    texture: texture.clone(),
+                    width,
+                    height,
+                },
+                may_have_transparency: true,
+            }),
+        );
+        Ok(())
     }
 
     /// Set the tolerance used when converting shapes to paths.
@@ -866,7 +929,9 @@ impl imaging_wgpu::TextureImageRenderer for VelloHybridRenderer {
         self.state.external_images.insert(
             image.clone(),
             Arc::new(ImageTexture {
-                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                binding: ImageTextureBinding::View(
+                    texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                ),
                 may_have_transparency: true,
             }),
         );
@@ -941,6 +1006,123 @@ mod tests {
         let mut scene = Scene::new();
         Painter::new(&mut scene).fill_rect(Rect::new(0.0, 0.0, 8.0, 8.0), &brush);
         renderer.encode_scene(&scene, 8, 8).unwrap()
+    }
+
+    #[test]
+    fn external_video_frames_survive_rebinding() {
+        use imaging::{ExternalImage, ImageBrush};
+        use imaging_wgpu::TextureImageRenderer;
+
+        if std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() == Ok("no") {
+            return;
+        }
+        let Ok(gpu) = block_on(imaging_wgpu::request_headless_device()) else {
+            assert!(
+                std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() != Ok("yes"),
+                "GPU initialization failed"
+            );
+            return;
+        };
+        let features = wgpu::Features::EXTERNAL_TEXTURE;
+        if !gpu.adapter.features().contains(features) {
+            eprintln!("adapter does not support EXTERNAL_TEXTURE");
+            return;
+        }
+        let (device, queue) = block_on(gpu.adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: features,
+            ..Default::default()
+        }))
+        .unwrap();
+
+        let plane = |format, width, height, pixels: &[u8], bytes_per_row| {
+            let size = Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("external video test plane"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                texture.as_image_copy(),
+                pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: None,
+                },
+                size,
+            );
+            texture.create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let frame = |luma| {
+            let y = plane(TextureFormat::R8Unorm, 2, 2, &[luma; 4], 2);
+            let uv = plane(TextureFormat::Rg8Unorm, 1, 1, &[80, 160], 2);
+            device.create_external_texture(
+                &wgpu::ExternalTextureDescriptor {
+                    label: Some("external video test frame"),
+                    width: 2,
+                    height: 2,
+                    format: wgpu::ExternalTextureFormat::Nv12,
+                    // Return Y, Cb, and Cr in RGB channels to check both planes.
+                    yuv_conversion_matrix: [
+                        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+                        1.0,
+                    ],
+                    gamut_conversion_matrix: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                    src_transfer_function: wgpu::ExternalTextureTransferFunction::default(),
+                    dst_transfer_function: wgpu::ExternalTextureTransferFunction::default(),
+                    sample_transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                    load_transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                },
+                &[&y, &uv],
+            )
+        };
+
+        let mut renderer = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let image = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).draw_image(&image, kurbo::Affine::IDENTITY);
+        renderer
+            .bind_wgpu_external_texture(&image, &frame(48))
+            .unwrap();
+        let first = renderer.encode_scene(&scene, 2, 2).unwrap();
+        assert!(renderer.unbind_image(&image));
+        renderer
+            .bind_wgpu_external_texture(&image, &frame(112))
+            .unwrap();
+        let second = renderer.encode_scene(&scene, 2, 2).unwrap();
+        for (encoded, expected) in [(first, [48, 80, 160, 255]), (second, [112, 80, 160, 255])] {
+            let pixels = renderer.render(&encoded, 2, 2).unwrap();
+            for pixel in pixels.data.as_chunks::<4>().0 {
+                assert!(
+                    pixel
+                        .iter()
+                        .zip(expected)
+                        .all(|(actual, value)| actual.abs_diff(value) <= 1),
+                    "expected {expected:?}, got {pixel:?}"
+                );
+            }
+        }
+
+        let mut scene = Scene::new();
+        let mut brush = ImageBrush::new(image);
+        brush.sampler.x_extend = peniko::Extend::Repeat;
+        Painter::new(&mut scene).draw_image(&brush, kurbo::Affine::IDENTITY);
+        let scene = renderer.encode_scene(&scene, 2, 2).unwrap();
+        assert!(matches!(
+            renderer.render(&scene, 2, 2),
+            Err(Error::Render(
+                RenderError::UnsupportedExternalTextureSampling(_)
+            ))
+        ));
     }
 
     #[test]
