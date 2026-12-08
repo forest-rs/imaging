@@ -57,7 +57,7 @@ use imaging_vello::VelloRenderer;
 use kurbo::Rect;
 use peniko::{Brush, Color};
 
-fn main() -> Result<(), imaging_vello::Error> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
     let mut scene = record::Scene::new();
 

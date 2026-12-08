@@ -153,7 +153,7 @@ impl Backend {
                     ReplayError::new(format!("Skia CPU failed to render scene: {error}"))
                 }),
             Self::VelloCpu => VelloCpuRenderer::new(width, height)
-                .render_scene_with_context(scene, width, height)
+                .render_scene(scene, width, height)
                 .map_err(|error| {
                     ReplayError::new(format!("Vello CPU failed to render scene: {error}"))
                 }),

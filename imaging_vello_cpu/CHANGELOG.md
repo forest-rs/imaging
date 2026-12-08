@@ -14,13 +14,14 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
 
 ### Added
 
-- `VelloCpuRenderer::render_scene_with_context` returns the original renderer error together
-  with the authored scopes where the error occurred.
 - `VelloCpuRenderer::reset_and_shrink` clears render state and releases cached resources.
 - `VelloCpuRenderer::new_with_hint_cache_config` controls the number of cached glyph hinting instances.
 
 ### Changed
 
+- `VelloCpuRenderer::render_scene` and `render_scene_into` return `SceneRenderError` with
+  authored scopes, including those in applied masks. Match `failure.error` to handle
+  a specific Vello CPU error. Use `render_scene` in place of `render_scene_with_context`.
 - Updated Vello CPU and Vello Common to 0.5 and Glifo to 0.6.
 - Resizing reuses the render context and glyph resources while clearing cached masks.
 
