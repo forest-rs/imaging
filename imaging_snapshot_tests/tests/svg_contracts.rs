@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Pixel contracts for SVG clipping, masking, filters, and group composition.
+//! Pixel contracts for SVG gradients, clipping, masking, filters, and group composition.
 
 #![cfg(any(
     feature = "tiny_skia",
@@ -38,6 +38,28 @@ fn assert_alpha(image: &RgbaImage, expected: impl Fn(usize, usize) -> u8) {
             "alpha at ({x}, {y}): {pixel:?}, expected {alpha}"
         );
     }
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn linear_light_gradient() {
+    let image = render(
+        &mut imaging_tiny_skia::TinySkiaRenderer::new(),
+        "<defs><linearGradient id='g' color-interpolation='linearRGB'
+                  gradientUnits='userSpaceOnUse' x1='0' x2='31'>
+              <stop offset='0' stop-color='black'/>
+              <stop offset='1' stop-color='white'/>
+          </linearGradient></defs>
+          <rect width='32' height='16' fill='url(#g)'/>",
+        Affine::IDENTITY,
+    );
+    let pixel = &image.data[15 * 4..16 * 4];
+    // Linear intensity 0.5 encodes to about 188 in sRGB.
+    assert!(
+        pixel[..3].iter().all(|value| value.abs_diff(188) <= 2),
+        "{pixel:?}"
+    );
+    assert_eq!(pixel[3], 255, "gradient should be opaque: {pixel:?}");
 }
 
 fn transformed_clip(renderer: &mut dyn ImageRenderer) {
@@ -357,6 +379,46 @@ fn transformed_filter_chain_crops_each_stage() {
             0
         }
     });
+}
+
+#[cfg(any(feature = "tiny_skia", feature = "skia"))]
+fn offset_crops_its_result(renderer: &mut dyn ImageRenderer, previous: &str) {
+    let image = render(
+        renderer,
+        &format!(
+            "<defs>
+                <filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='16' height='16'>
+                    {previous}
+                    <feOffset dx='2' x='5' y='4' width='2' height='2'/>
+                </filter>
+             </defs>
+             <rect x='4' y='4' width='2' height='2' fill='white' filter='url(#f)'/>"
+        ),
+        Affine::IDENTITY,
+    );
+    // The offset moves x=4..6 to x=6..8, then the primitive crops it to x=5..7.
+    assert_alpha(&image, |x, y| {
+        if x == 6 && (4..6).contains(&y) {
+            255
+        } else {
+            0
+        }
+    });
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn linear_offset_crops_its_result() {
+    offset_crops_its_result(&mut imaging_tiny_skia::TinySkiaRenderer::new(), "");
+}
+
+#[cfg(feature = "skia")]
+#[test]
+fn graph_offset_crops_its_result() {
+    offset_crops_its_result(
+        &mut imaging_skia::SkiaCpuRenderer::new(),
+        "<feColorMatrix type='saturate' values='1'/>",
+    );
 }
 
 #[cfg(feature = "tiny_skia")]

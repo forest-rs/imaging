@@ -7,11 +7,16 @@ mod filter;
 
 use hashbrown::HashMap;
 
-use imaging::{Filter, MaskMode};
+use imaging::{
+    Filter, MaskMode,
+    filter::{
+        FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive, FilterPrimitiveKind,
+    },
+};
 use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape as _, Stroke};
 use peniko::{
     BlendMode, Blob, Brush, ColorStop, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
-    ImageData, ImageFormat, ImageQuality, Mix,
+    ImageData, ImageFormat, ImageQuality, Mix, color::ColorSpaceTag,
 };
 use usvg::{Node, PaintOrder};
 
@@ -95,8 +100,8 @@ impl LowerCx {
         if group.filters().is_empty() {
             return None;
         }
-        let chain = lower_linear_filters(group)
-            .or_else(|| filter::lower_graphs(group).map(PlanFilterChain::Graphs));
+        let chain = filter::lower_graphs(group)
+            .map(|graphs| lower_linear_filters(&graphs).unwrap_or(PlanFilterChain::Graphs(graphs)));
         if chain.is_none() {
             self.unsupported(UnsupportedFeatureKind::Filter, group.id());
         }
@@ -332,6 +337,12 @@ impl LowerCx {
             return mask_id;
         }
 
+        if mask.kind() == usvg::MaskType::Luminance
+            && mask.color_interpolation() == usvg::ColorInterpolation::LinearRGB
+        {
+            self.unsupported(UnsupportedFeatureKind::Mask, mask.id());
+        }
+
         // Definitions stay in mask-local coordinates and can be placed by multiple groups.
         // Finish dependencies before assigning an ID so nested definitions cannot share a slot.
         let children = self.lower_group(mask.root(), Affine::IDENTITY);
@@ -431,35 +442,22 @@ impl LowerCx {
     }
 }
 
-fn lower_linear_filters(group: &usvg::Group) -> Option<PlanFilterChain> {
-    let filters = group.filters();
-    let source_region = convert_rect(filters.first()?.rect());
+fn lower_linear_filters(graphs: &[FilterGraph]) -> Option<PlanFilterChain> {
+    let source_region = graphs.first()?.region;
     let mut steps: Vec<PlanFilterStep> = Vec::new();
-    for filter in filters {
-        let region = convert_rect(filter.rect());
-        // This filter sees the previous filter's output as SourceGraphic, cropped
-        // to the new filter region. Its named results start fresh.
+    for graph in graphs {
+        // Each filter sees the previous filter's output cropped to its region.
         if let Some(step) = steps.last_mut() {
-            step.output_region = step.output_region.intersect(region);
+            step.output_region = step.output_region.intersect(graph.region);
         }
-        let mut previous = None;
-        let mut output_region = region;
-        for primitive in filter.primitives() {
-            let (effect, input) = lower_filter_primitive(primitive)?;
-            match (input, previous) {
-                (None, _) | (Some(usvg::filter::Input::SourceGraphic), None) => {}
-                (Some(usvg::filter::Input::Reference(name)), Some(result)) if name == result => {}
-                _ => return None,
-            }
-            // As in AnyRender and resvg, an offset inherits its input's subregion.
-            if !matches!(effect, Filter::Offset { .. }) {
-                output_region = region.intersect(convert_rect(primitive.rect()));
-            }
+        let mut previous = FilterInput::SourceGraphic;
+        for (index, primitive) in graph.primitives.iter().enumerate() {
+            let effect = lower_linear_primitive(primitive, previous)?;
             steps.push(PlanFilterStep {
                 effect,
-                output_region,
+                output_region: primitive.subregion.unwrap_or(graph.region),
             });
-            previous = Some(primitive.result());
+            previous = FilterInput::Result(FilterId(index));
         }
     }
     Some(PlanFilterChain::Linear {
@@ -468,38 +466,29 @@ fn lower_linear_filters(group: &usvg::Group) -> Option<PlanFilterChain> {
     })
 }
 
-fn lower_filter_primitive(
-    primitive: &usvg::filter::Primitive,
-) -> Option<(Filter, Option<&usvg::filter::Input>)> {
-    use usvg::filter::{ColorInterpolation, Kind};
-
-    let srgb = primitive.color_interpolation() == ColorInterpolation::SRGB;
-    Some(match primitive.kind() {
-        Kind::Flood(fe) => (
-            Filter::flood(convert_color(fe.color(), fe.opacity().get())),
-            None,
-        ),
-        Kind::Offset(fe) if fe.dx().is_finite() && fe.dy().is_finite() => (
-            Filter::offset(f64::from(fe.dx()), f64::from(fe.dy())),
-            Some(fe.input()),
-        ),
-        Kind::GaussianBlur(fe) if srgb => (
-            Filter::blur_xy(
-                f64::from(fe.std_dev_x().get()),
-                f64::from(fe.std_dev_y().get()),
-            ),
-            Some(fe.input()),
-        ),
-        Kind::DropShadow(fe) if srgb && fe.dx().is_finite() && fe.dy().is_finite() => (
-            Filter::DropShadow {
-                dx: f64::from(fe.dx()),
-                dy: f64::from(fe.dy()),
-                std_deviation_x: f64::from(fe.std_dev_x().get()),
-                std_deviation_y: f64::from(fe.std_dev_y().get()),
-                color: convert_color(fe.color(), fe.opacity().get()),
-            },
-            Some(fe.input()),
-        ),
+fn lower_linear_primitive(primitive: &FilterPrimitive, previous: FilterInput) -> Option<Filter> {
+    let srgb = primitive.color_space == FilterColorSpace::Srgb;
+    Some(match primitive.kind {
+        FilterPrimitiveKind::Flood { color } => Filter::flood(color),
+        FilterPrimitiveKind::Offset { input, offset } if input == previous => {
+            Filter::offset(offset.x, offset.y)
+        }
+        FilterPrimitiveKind::GaussianBlur {
+            input,
+            std_deviation,
+        } if srgb && input == previous => Filter::blur_xy(std_deviation.x, std_deviation.y),
+        FilterPrimitiveKind::DropShadow {
+            input,
+            offset,
+            std_deviation,
+            color,
+        } if srgb && input == previous => Filter::DropShadow {
+            dx: offset.x,
+            dy: offset.y,
+            std_deviation_x: std_deviation.x,
+            std_deviation_y: std_deviation.y,
+            color,
+        },
         _ => return None,
     })
 }
@@ -619,6 +608,7 @@ fn convert_linear_gradient(gradient: &usvg::LinearGradient) -> Gradient {
         (gradient.x2(), gradient.y2()),
     )
     .with_extend(convert_extend(gradient.spread_method()))
+    .with_interpolation_cs(gradient_color_space(gradient.color_interpolation()))
     .with_stops(stops.as_slice())
 }
 
@@ -631,7 +621,15 @@ fn convert_radial_gradient(gradient: &usvg::RadialGradient) -> Gradient {
         gradient.r().get(),
     )
     .with_extend(convert_extend(gradient.spread_method()))
+    .with_interpolation_cs(gradient_color_space(gradient.color_interpolation()))
     .with_stops(stops.as_slice())
+}
+
+fn gradient_color_space(interpolation: usvg::ColorInterpolation) -> ColorSpaceTag {
+    match interpolation {
+        usvg::ColorInterpolation::SRGB => ColorSpaceTag::Srgb,
+        usvg::ColorInterpolation::LinearRGB => ColorSpaceTag::LinearSrgb,
+    }
 }
 
 fn convert_stops(stops: &[usvg::Stop]) -> Vec<ColorStop> {
