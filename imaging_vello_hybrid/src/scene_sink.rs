@@ -377,9 +377,8 @@ impl<'a> VelloHybridSceneSink<'a> {
             .set_paint_transform(glyph_run.brush_transform.unwrap_or(Affine::IDENTITY));
         self.scene.set_blend_mode(glyph_run.composite.blend);
         self.scene.set_paint(paint);
-        // TODO: Revisit this allocation. `PaintSink` currently gives us a
-        // one-shot iterator, while glifo's glyph builders need a cloneable
-        // glyph source.
+        // Buffer the one-shot `PaintSink` iterator so Glifo can clone a slice
+        // iterator without copying the glyph buffer.
         let glyphs = glyphs
             .map(|glyph| VelloGlyph {
                 id: glyph.id,
@@ -410,8 +409,8 @@ impl<'a> VelloHybridSceneSink<'a> {
                     builder
                 };
                 match glyph_run.style {
-                    Style::Fill(_) => builder.fill_glyphs(glyphs.into_iter()),
-                    Style::Stroke(_) => builder.stroke_glyphs(glyphs.into_iter()),
+                    Style::Fill(_) => builder.fill_glyphs(glyphs.iter().copied()),
+                    Style::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
                 }
             }
             SceneSinkResources::Owned(cache) => {
@@ -437,8 +436,8 @@ impl<'a> VelloHybridSceneSink<'a> {
                     builder
                 };
                 match glyph_run.style {
-                    Style::Fill(_) => builder.fill_glyphs(glyphs.into_iter()),
-                    Style::Stroke(_) => builder.stroke_glyphs(glyphs.into_iter()),
+                    Style::Fill(_) => builder.fill_glyphs(glyphs.iter().copied()),
+                    Style::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
                 }
             }
         };

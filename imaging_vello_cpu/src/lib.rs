@@ -438,9 +438,8 @@ impl VelloCpuRenderer {
             .set_paint_transform(glyph_run.brush_transform.unwrap_or(Affine::IDENTITY));
         self.ctx.set_paint(paint);
         self.ctx.set_blend_mode(glyph_run.composite.blend);
-        // TODO: Revisit this allocation. `PaintSink` currently gives us a
-        // one-shot iterator, while glifo's glyph builders need a cloneable
-        // glyph source.
+        // Buffer the one-shot `PaintSink` iterator so Glifo can clone a slice
+        // iterator without copying the glyph buffer.
         let glyphs = glyphs
             .map(|glyph| VelloGlyph {
                 id: glyph.id,
@@ -467,7 +466,7 @@ impl VelloCpuRenderer {
                 } else {
                     builder
                 };
-                builder.fill_glyphs(glyphs.into_iter())
+                builder.fill_glyphs(glyphs.iter().copied())
             }
             Style::Stroke(stroke) => {
                 self.ctx.set_stroke(stroke.clone());
@@ -486,7 +485,7 @@ impl VelloCpuRenderer {
                 } else {
                     builder
                 };
-                builder.stroke_glyphs(glyphs.into_iter())
+                builder.stroke_glyphs(glyphs.iter().copied())
             }
         };
         if result.is_err() {
