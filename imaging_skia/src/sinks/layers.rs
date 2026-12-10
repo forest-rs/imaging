@@ -338,7 +338,7 @@ fn draw_masked_group(
         }
         MaskMode::LinearLuminance => {
             mask_paint.set_color_filter(
-                sk::ColorFilter::luma().composed(sk::color_filters::srgb_to_linear_gamma()),
+                sk::ColorFilter::luma().with_working_color_space(sk::ColorSpace::new_srgb_linear()),
             );
         }
     }

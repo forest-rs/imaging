@@ -141,6 +141,33 @@ fn render_scene_renders_luminance_masks() {
     assert_masked_scene_renders(MaskMode::Luminance);
 }
 
+#[test]
+fn linear_luminance_mask_uses_the_same_coverage_on_srgb_and_linear_targets() {
+    let rect = Rect::new(0.0, 0.0, 4.0, 4.0);
+    let mask = Painter::<Scene>::record_mask(MaskMode::LinearLuminance, |p| {
+        p.fill_rect(rect, Color::from_rgb8(128, 128, 128));
+    });
+    for color_space in [
+        sk::ColorSpace::new_srgb(),
+        sk::ColorSpace::new_srgb_linear(),
+    ] {
+        let info = sk::ImageInfo::new(
+            (4, 4),
+            sk::ColorType::RGBA8888,
+            sk::AlphaType::Premul,
+            color_space,
+        );
+        let mut surface = sk::surfaces::raster(&info, None, None).unwrap();
+        let mut sink = SkCanvasSink::new(surface.canvas());
+        Painter::new(&mut sink).with_group(GroupRef::new().with_mask(mask.as_ref()), |p| {
+            p.fill_rect(rect, Color::WHITE);
+        });
+        sink.finish().unwrap();
+        let pixels = surface.peek_pixels().unwrap();
+        assert_eq!(pixels.bytes().unwrap()[3], 55);
+    }
+}
+
 fn filtered_mask_scene(mode: MaskMode) -> Scene {
     let mask = Painter::<Scene>::record_mask(mode, |p| {
         p.fill_rect(
