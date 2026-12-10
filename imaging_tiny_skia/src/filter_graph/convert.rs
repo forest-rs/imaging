@@ -46,33 +46,70 @@ pub(super) fn graph(graph: &FilterGraph) -> Option<ft::Filter<&Scene>> {
         if !used[index] {
             continue;
         }
+        let input_bounds = |input| match input {
+            FilterInput::Result(FilterId(index)) => mapped[index].and_then(|(_, bounds)| bounds),
+            FilterInput::SourceGraphic | FilterInput::SourceAlpha => Some(graph.region),
+        };
+        let natural_bounds = || match &node.kind {
+            FilterPrimitiveKind::Offset { input, offset } => {
+                input_bounds(*input).map(|bounds: Rect| bounds + *offset)
+            }
+            FilterPrimitiveKind::ColorMatrix { input, matrix } => match matrix {
+                ColorMatrix::Matrix(values) if values[19] > 0.0 => Some(graph.region),
+                _ => input_bounds(*input),
+            },
+            FilterPrimitiveKind::Flood { .. }
+            | FilterPrimitiveKind::Tile { .. }
+            | FilterPrimitiveKind::Turbulence { .. } => Some(graph.region),
+            _ => None,
+        };
+        let bounds = node
+            .subregion
+            .or_else(natural_bounds)
+            .map(|bounds| bounds.intersect(graph.region));
+        let output = bounds.unwrap_or(graph.region);
         let mut converted = ft::Node::new(
             primitive(&node.kind, &f)?,
             node.kind
                 .inputs()
                 .map(|input| convert_input(input, &mapped)),
         );
-        // Preserve the shifted bounds of an offset for consumers such as Tile. For
-        // kernels that can grow an image, the filter region is a conservative bound.
-        let bounds = node.subregion.unwrap_or_else(|| match node.kind {
-            FilterPrimitiveKind::Offset { input, offset } => {
-                let input_bounds = match input {
-                    FilterInput::Result(FilterId(index)) => {
-                        mapped[index].expect("validated dependency").1
-                    }
-                    _ => graph.region,
-                };
-                input_bounds + offset
+        let kernel_bounds = match node.kind {
+            FilterPrimitiveKind::Tile { input } => {
+                // Tile observes the input dimensions. A conservative bound changes its period.
+                input_bounds(input)?;
+                output
             }
-            _ => graph.region,
-        });
-        let bounds = bounds.intersect(graph.region);
-        converted.subregion = rect(bounds, &f).into();
+            FilterPrimitiveKind::ConvolveMatrix {
+                input, edge_mode, ..
+            } => {
+                // Filtra samples edges at the destination boundary. Convolve over the
+                // source domain before cropping. With transparent edges, the source
+                // can also be padded to include output beyond its bounds.
+                let input = input_bounds(input)?;
+                if input.intersect(output) == output {
+                    input
+                } else if edge_mode == EdgeMode::None {
+                    let padded = input.union(output);
+                    converted.inputs[0] =
+                        crop_or_pad(&mut filter, converted.inputs[0], rect(padded, &f));
+                    padded
+                } else {
+                    return None;
+                }
+            }
+            _ => output,
+        };
+        converted.subregion = rect(kernel_bounds, &f).into();
         converted.color_interpolation = match node.color_space {
             FilterColorSpace::Srgb => ft::ColorInterpolation::Srgb,
             FilterColorSpace::LinearRgb => ft::ColorInterpolation::LinearRgb,
         };
-        mapped[index] = Some((filter.push(converted), bounds));
+        let mut output_id = filter.push(converted);
+        if kernel_bounds != output {
+            output_id = crop_or_pad(&mut filter, output_id, rect(output, &f));
+        }
+        mapped[index] = Some((output_id, bounds));
     }
     if !matches!(graph.output, FilterInput::Result(_)) {
         let mut node = ft::Node::new(
@@ -85,7 +122,16 @@ pub(super) fn graph(graph: &FilterGraph) -> Option<ft::Filter<&Scene>> {
     (!overflow.get()).then_some(filter)
 }
 
-fn convert_input(input: FilterInput, mapped: &[Option<(ft::Input, Rect)>]) -> ft::Input {
+fn crop_or_pad(filter: &mut ft::Filter<&Scene>, input: ft::Input, bounds: ft::Rect) -> ft::Input {
+    let mut node = ft::Node::new(
+        ft::Primitive::Offset(ft::Offset { dx: 0.0, dy: 0.0 }),
+        [input],
+    );
+    node.subregion = bounds.into();
+    filter.push(node)
+}
+
+fn convert_input(input: FilterInput, mapped: &[Option<(ft::Input, Option<Rect>)>]) -> ft::Input {
     match input {
         FilterInput::SourceGraphic => ft::Input::SourceGraphic,
         FilterInput::SourceAlpha => ft::Input::SourceAlpha,
@@ -205,14 +251,21 @@ fn primitive<'a>(
         FilterPrimitiveKind::Merge { .. } => ft::Primitive::Merge(ft::Merge),
         FilterPrimitiveKind::Morphology {
             operator, radius, ..
-        } => ft::Primitive::Morphology(ft::Morphology {
-            operator: match operator {
-                MorphologyOperator::Erode => ft::MorphologyOperator::Erode,
-                MorphologyOperator::Dilate => ft::MorphologyOperator::Dilate,
-            },
-            radius_x: f(radius.x),
-            radius_y: f(radius.y),
-        }),
+        } => {
+            // Filtra treats a zero radius on either axis as an identity. Imaging
+            // uses independent radii, so the other axis can still change pixels.
+            if (radius.x == 0.0) != (radius.y == 0.0) {
+                return None;
+            }
+            ft::Primitive::Morphology(ft::Morphology {
+                operator: match operator {
+                    MorphologyOperator::Erode => ft::MorphologyOperator::Erode,
+                    MorphologyOperator::Dilate => ft::MorphologyOperator::Dilate,
+                },
+                radius_x: f(radius.x),
+                radius_y: f(radius.y),
+            })
+        }
         FilterPrimitiveKind::Offset { offset, .. } => ft::Primitive::Offset(ft::Offset {
             dx: f(offset.x),
             dy: f(offset.y),

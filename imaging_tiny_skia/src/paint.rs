@@ -576,6 +576,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         #[cfg(feature = "std")]
         if let Some(group) = &mut self.graph_group {
             PaintSink::push_clip(&mut group.content, clip);
+            group.clip_depth += 1;
             return;
         }
         if self.discarding_group() {
@@ -590,7 +591,12 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     fn pop_clip(&mut self) {
         #[cfg(feature = "std")]
         if let Some(group) = &mut self.graph_group {
-            group.content.pop_clip();
+            if let Some(depth) = group.clip_depth.checked_sub(1) {
+                group.content.pop_clip();
+                group.clip_depth = depth;
+            } else {
+                self.error.get_or_insert(Error::UnsupportedFilter);
+            }
             return;
         }
         if self.discarding_group() {
@@ -625,6 +631,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
                     self.graph_group = Some(crate::filter_graph::GraphGroup {
                         content: Scene::new(),
                         depth: 0,
+                        clip_depth: 0,
                         transform: group.filter_transform,
                         graph: graph.clone(),
                         composite: group.composite,
