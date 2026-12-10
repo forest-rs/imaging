@@ -8,8 +8,14 @@ use kurbo::{Affine, Size};
 
 use crate::{Error, RenderReport, emit, lower};
 
-/// Parsing options forwarded to `usvg`.
-pub type ParseOptions<'a> = usvg::Options<'a>;
+/// SVG parser settings and resource resolvers.
+#[derive(Debug, Default)]
+pub struct ParseOptions<'a> {
+    /// Settings for normalizing the SVG tree.
+    pub options: usvg::Options,
+    /// Font and image resource resolvers used while parsing.
+    pub resolvers: usvg::Resolvers<'a>,
+}
 
 /// Top-level rendering options.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,14 +47,14 @@ impl SvgDocument {
     /// Parse an SVG or gzip-compressed SVGZ document from bytes.
     pub fn from_data(data: &[u8], options: &ParseOptions<'_>) -> Result<Self, Error> {
         Ok(Self {
-            tree: usvg::Tree::from_data(data, options)?,
+            tree: usvg::Tree::from_data(data, &options.options, &options.resolvers)?,
         })
     }
 
     /// Parse an SVG document from UTF-8 text.
     pub fn from_str(text: &str, options: &ParseOptions<'_>) -> Result<Self, Error> {
         Ok(Self {
-            tree: usvg::Tree::from_str(text, options)?,
+            tree: usvg::Tree::from_str(text, &options.options, &options.resolvers)?,
         })
     }
 
@@ -82,7 +88,7 @@ impl SvgDocument {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, LazyLock};
 
     use imaging::Brush;
     use imaging::{
@@ -105,19 +111,22 @@ mod tests {
         kind: usvg::ImageKind,
     ) -> ParseOptions<'static> {
         let mut options = ParseOptions::default();
-        options.image_href_resolver.resolve_string =
-            Box::new(move |requested, _| (requested == href).then(|| kind.clone()));
+        options.resolvers.image_href.resolve_string =
+            Box::new(move |requested, _, _| (requested == href).then(|| kind.clone()));
         options
     }
 
     fn parse_options_with_test_font() -> ParseOptions<'static> {
-        let mut options = ParseOptions {
-            font_family: TEST_FONT_FAMILY.to_owned(),
-            ..ParseOptions::default()
-        };
-        options
-            .fontdb_mut()
-            .load_font_data(TEST_FONT_BYTES.to_vec());
+        static FONT_RESOLVER: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
+            usvg::FontdbResolver::new(|| {
+                let mut fonts = usvg::fontdb::Database::new();
+                fonts.load_font_data(TEST_FONT_BYTES.to_vec());
+                fonts
+            })
+        });
+        let mut options = ParseOptions::default();
+        options.options.font_family = TEST_FONT_FAMILY.to_owned();
+        options.resolvers.font = &*FONT_RESOLVER;
         options
     }
 
@@ -236,7 +245,7 @@ mod tests {
                     dy: 1.0,
                     std_deviation_x: 2.0,
                     std_deviation_y: 1.0,
-                    color: peniko::Color::from_rgba8(0x12, 0x34, 0x56, 128),
+                    color: peniko::Color::new([18.0 / 255.0, 52.0 / 255.0, 86.0 / 255.0, 0.5]),
                 },
             ]
         );
@@ -431,7 +440,7 @@ mod tests {
                 input: FilterInput::Result(imaging::filter::FilterId(1)),
                 surface_scale: 2.0,
                 diffuse_constant: 3.0,
-                lighting_color: peniko::Color::from_rgb8(0x12, 0x34, 0x56),
+                lighting_color: peniko::Color::new([18.0 / 255.0, 52.0 / 255.0, 86.0 / 255.0, 1.0]),
                 light: LightSource::Point {
                     position: [5.0, 8.0, 13.0],
                 },
@@ -710,7 +719,8 @@ mod tests {
             br#"
                 <svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'>
                     <defs>
-                        <linearGradient id='g' x1='0' y1='0' x2='10' y2='0' gradientTransform='translate(1 2)'>
+                        <linearGradient id='g' x1='0' y1='0' x2='10' y2='0'
+                            color-interpolation='linearRGB' gradientTransform='translate(1 2)'>
                             <stop offset='0' stop-color='#000000'/>
                             <stop offset='1' stop-color='#ffffff'/>
                         </linearGradient>
@@ -740,10 +750,42 @@ mod tests {
             } => (brush, brush_transform),
             other => panic!("expected fill draw, got {other:?}"),
         };
-        assert!(matches!(draw.0, Brush::Gradient(_)));
+        let Brush::Gradient(gradient) = draw.0 else {
+            panic!("expected gradient brush, got {:?}", draw.0);
+        };
+        assert_eq!(
+            gradient.interpolation_cs,
+            peniko::color::ColorSpaceTag::LinearSrgb
+        );
         assert_eq!(
             draw.1,
             &Some(Affine::new([10.0, 0.0, 0.0, 10.0, 10.0, 20.0]))
+        );
+    }
+
+    #[test]
+    fn reports_linear_light_luminance_mask_approximation() {
+        let document = SvgDocument::from_str(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'>
+                <defs><mask id='m' color-interpolation='linearRGB'>
+                    <rect width='16' height='16' fill='gray'/>
+                </mask></defs>
+                <rect width='16' height='16' fill='white' mask='url(#m)'/>
+            </svg>",
+            &ParseOptions::default(),
+        )
+        .unwrap();
+        let mut scene = record::Scene::new();
+        let report = document
+            .render(&mut Painter::new(&mut scene), &RenderOptions::default())
+            .unwrap();
+        scene.validate().unwrap();
+        assert_eq!(
+            report.unsupported_features,
+            [crate::UnsupportedFeature {
+                kind: crate::UnsupportedFeatureKind::Mask,
+                node_id: Some("m".into()),
+            }]
         );
     }
 

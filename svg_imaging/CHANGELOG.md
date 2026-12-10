@@ -12,6 +12,25 @@ The latest release notes for `svg_imaging` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Added
+
+- Preserve `color-interpolation="linearRGB"` on SVG gradients.
+
+### Changed
+
+- Updated to `usvg` 0.51. `ParseOptions` now holds parser settings in `options` and
+  resource resolvers in `resolvers`. Move font loading to a `usvg::FontdbResolver` and
+  assign it to `options.resolvers.font`. Assign custom image callbacks to
+  `options.resolvers.image_href`. Image callbacks now receive the active resolvers as
+  their third argument. Default parsing calls stay the same. Use `svg_imaging::usvg`
+  or update your direct `usvg` dependency to 0.51 when passing a parsed tree.
+- Report linear-light luminance masks as approximated. They render using sRGB luminance.
+
+### Fixed
+
+- Use the resolved SVG filter primitive subregions for both linear chains and graphs,
+  including cropping the result of `feOffset`.
+
 ## [0.0.2][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.

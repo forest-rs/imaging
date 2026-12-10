@@ -47,7 +47,7 @@ image = { default-features = false, version = "0.25" }
 kurbo = { default-features = false, version = "0.13.1" }
 peniko = { default-features = false, version = "0.6.1" }
 pollster = "1.0.3"
-usvg = { default-features = false, features = ["svgz", "text"], version = "0.50.0" }
+usvg = { default-features = false, features = ["fontdb", "svgz", "text"], version = "0.51.0" }
 vello_common = { default-features = false, version = "0.5.0" }
 vello_gpu = { default-features = false, version = "0.5.0" }
 wgpu = { default-features = false, version = "30.0.2" }

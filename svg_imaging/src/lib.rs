@@ -16,9 +16,11 @@
 //! clip-path chains, nested and referenced masks lowered through reusable `imaging` mask
 //! definitions, text lowered through `usvg`'s flattened vector output, nested SVG
 //! `<image>` nodes, and raster PNG/JPEG/GIF/WebP `<image>` nodes. Pattern paints are reported
-//! as unsupported.
+//! as unsupported. Linear-light gradient interpolation depends on the Imaging backend.
+//! Linear-light luminance masks are reported and rendered using the default sRGB luminance
+//! calculation.
 //!
-//! Filter lowering preserves the normalized SVG primitives, named inputs, color spaces, and
+//! Filter lowering preserves the normalized SVG primitives, resolved inputs, color spaces, and
 //! regions from `usvg`, including retained `feImage` content. Ordered chains of `feFlood`,
 //! `feOffset`, and sRGB `feGaussianBlur` and `feDropShadow` can use Imaging's linear filter API
 //! when each input is the preceding result or the source at the start of a filter. Other chains
@@ -26,9 +28,24 @@
 //! affected group, which is drawn with its original content. Filter execution depends on the
 //! Imaging backend.
 //!
-//! Text rendering depends on the parse options' font database. `usvg::Options::default()` starts
-//! with an empty font database, so callers that need text should load fonts into
-//! [`ParseOptions`] before parsing.
+//! [`ParseOptions::default()`] resolves no fonts. To render text, provide a font resolver
+//! in [`ParseOptions::resolvers`]. [`usvg::FontdbResolver`] can load a font database once
+//! and be reused for multiple documents.
+//!
+//! ```rust
+//! use svg_imaging::{ParseOptions, usvg};
+//!
+//! # fn parse(svg: &str, font_bytes: Vec<u8>) -> Result<svg_imaging::SvgDocument, svg_imaging::Error> {
+//! let fonts = usvg::FontdbResolver::new(move || {
+//!     let mut database = usvg::fontdb::Database::new();
+//!     database.load_font_data(font_bytes);
+//!     database
+//! });
+//! let mut options = ParseOptions::default();
+//! options.resolvers.font = &fonts;
+//! svg_imaging::SvgDocument::from_str(svg, &options)
+//! # }
+//! ```
 //!
 //! `svg_imaging` requires the Rust standard library. SVG parsing through `usvg` and raster
 //! image decoding through `image` both require `std`.
@@ -61,6 +78,7 @@ mod plan;
 
 pub use diagnostics::{RenderReport, UnsupportedFeature, UnsupportedFeatureKind};
 pub use document::{ParseOptions, RenderOptions, SvgDocument};
+pub use usvg;
 
 /// Error produced while parsing or rendering SVG content.
 #[derive(Debug)]

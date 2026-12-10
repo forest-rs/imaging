@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use imaging::{PaintSink, Painter};
-use svg_imaging::{ParseOptions, RenderOptions, SvgDocument};
+use std::sync::LazyLock;
+use svg_imaging::{ParseOptions, RenderOptions, SvgDocument, usvg};
 
 use super::SnapshotCase;
 
@@ -129,13 +130,16 @@ const SVG_LUMINANCE_MASK: &[u8] = br#"
 "#;
 
 fn parse_options_with_test_font() -> ParseOptions<'static> {
-    let mut options = ParseOptions {
-        font_family: TEST_FONT_FAMILY.to_owned(),
-        ..ParseOptions::default()
-    };
-    options
-        .fontdb_mut()
-        .load_font_data(TEST_FONT_BYTES.to_vec());
+    static FONT_RESOLVER: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
+        usvg::FontdbResolver::new(|| {
+            let mut fonts = usvg::fontdb::Database::new();
+            fonts.load_font_data(TEST_FONT_BYTES.to_vec());
+            fonts
+        })
+    });
+    let mut options = ParseOptions::default();
+    options.options.font_family = TEST_FONT_FAMILY.to_owned();
+    options.resolvers.font = &*FONT_RESOLVER;
     options
 }
 
