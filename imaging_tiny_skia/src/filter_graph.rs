@@ -22,6 +22,7 @@ use crate::{Error, Result, TinySkiaRender};
 pub(super) struct GraphGroup {
     pub(super) content: Scene,
     pub(super) depth: usize,
+    pub(super) clip_depth: usize,
     pub(super) graph: FilterGraph,
     pub(super) transform: Affine,
     pub(super) composite: Composite,
@@ -31,6 +32,9 @@ pub(super) struct GraphGroup {
 
 impl TinySkiaRender<'_, '_> {
     pub(super) fn finish_graph_group(&mut self, group: GraphGroup) -> Result<()> {
+        if group.clip_depth != 0 {
+            return Err(Error::UnsupportedFilter);
+        }
         let region = group
             .transform
             .transform_rect_bbox(group.graph.region)
