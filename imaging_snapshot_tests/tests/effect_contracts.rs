@@ -17,6 +17,7 @@ use imaging::{
         FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive, FilterPrimitiveKind,
     },
     record::Scene,
+    render::RenderUnsupportedError,
 };
 use kurbo::{Affine, Rect};
 use peniko::{Blob, Color, Compose, ImageAlphaType, ImageData, ImageFormat};
@@ -24,7 +25,56 @@ use std::sync::Arc;
 
 const SURFACE: Rect = Rect::new(0.0, 0.0, 16.0, 8.0);
 
-fn check_filter_graph_rejection(renderer: &mut dyn ImageRenderer) {
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
+    let graph = FilterGraph {
+        region: SURFACE,
+        primitives: vec![
+            FilterPrimitive {
+                subregion: Some(Rect::new(1.0, 0.0, 3.0, 8.0)),
+                color_space: FilterColorSpace::Srgb,
+                kind: FilterPrimitiveKind::Flood {
+                    color: Color::WHITE,
+                },
+            },
+            FilterPrimitive {
+                subregion: None,
+                color_space: FilterColorSpace::Srgb,
+                kind: FilterPrimitiveKind::Offset {
+                    input: FilterInput::Result(FilterId(0)),
+                    offset: kurbo::Vec2::new(3.0, 0.0),
+                },
+            },
+            FilterPrimitive {
+                subregion: None,
+                color_space: FilterColorSpace::Srgb,
+                kind: FilterPrimitiveKind::Tile {
+                    input: FilterInput::Result(FilterId(1)),
+                },
+            },
+            FilterPrimitive {
+                subregion: None,
+                color_space: FilterColorSpace::Srgb,
+                kind: FilterPrimitiveKind::Flood {
+                    color: Color::BLACK,
+                },
+            },
+        ],
+        output: FilterInput::Result(FilterId(2)),
+    };
+    let mut scene = Scene::new();
+    Painter::new(&mut scene).with_group(GroupRef::new().with_filter_graph(&graph), |_| {});
+    let image = imaging_tiny_skia::TinySkiaRenderer::new()
+        .render_source(&mut &scene, 16, 8)
+        .unwrap();
+    assert!(image.data.iter().all(|&channel| channel == 255));
+}
+
+fn check_filter_graph_rejection(
+    renderer: &mut dyn ImageRenderer,
+    expected: RenderUnsupportedError,
+) {
     let mut image = Scene::new();
     let brush = imaging::ImageBrush::new(imaging::ExternalImage::new(16, 8, ImageAlphaType::Alpha));
     Painter::new(&mut image).draw_image(&brush, Affine::IDENTITY);
@@ -59,9 +109,8 @@ fn check_filter_graph_rejection(renderer: &mut dyn ImageRenderer) {
         assert!(
             matches!(
                 renderer.render_source(&mut &scene, 16, 8),
-                Err(imaging::ImageRendererError::Unsupported(
-                    imaging::render::RenderUnsupportedError::Filter
-                ))
+                Err(imaging::ImageRendererError::Unsupported(error))
+                    if core::mem::discriminant(&error) == core::mem::discriminant(&expected)
             ),
             "filter graph requires an explicit capability error"
         );
@@ -340,7 +389,7 @@ fn check_filter_contract(renderer: &mut dyn ImageRenderer) {
             matches!(
                 renderer.render_source(&mut &unsupported, 16, 8),
                 Err(imaging::ImageRendererError::Unsupported(
-                    imaging::render::RenderUnsupportedError::Filter
+                    RenderUnsupportedError::Filter
                 ))
             ),
             "backend limits must be reported separately from invalid source parameters"
@@ -581,7 +630,7 @@ fn tiny_skia_alpha_masks() {
     let mut renderer = imaging_tiny_skia::TinySkiaRenderer::new();
     check_alpha_mask_contract(&mut renderer);
     check_filter_contract(&mut renderer);
-    check_filter_graph_rejection(&mut renderer);
+    check_filter_graph_rejection(&mut renderer, RenderUnsupportedError::ExternalImage);
 }
 
 #[test]
@@ -590,7 +639,7 @@ fn vello_cpu_alpha_masks() {
     let mut renderer = imaging_vello_cpu::VelloCpuRenderer::new(16, 8);
     check_alpha_mask_contract(&mut renderer);
     check_filter_contract(&mut renderer);
-    check_filter_graph_rejection(&mut renderer);
+    check_filter_graph_rejection(&mut renderer, RenderUnsupportedError::Filter);
 }
 
 #[test]
@@ -611,7 +660,7 @@ fn vello_alpha_masks() {
         return;
     };
     check_alpha_mask_contract(&mut renderer);
-    check_filter_graph_rejection(&mut renderer);
+    check_filter_graph_rejection(&mut renderer, RenderUnsupportedError::Filter);
 }
 
 #[test]
@@ -622,5 +671,5 @@ fn hybrid_alpha_masks() {
     };
     check_alpha_mask_contract(&mut renderer);
     check_filter_contract(&mut renderer);
-    check_filter_graph_rejection(&mut renderer);
+    check_filter_graph_rejection(&mut renderer, RenderUnsupportedError::Filter);
 }

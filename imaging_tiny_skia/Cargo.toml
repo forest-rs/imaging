@@ -13,6 +13,7 @@ categories = ["graphics", "rendering"]
 [features]
 default = ["std"]
 std = [
+    "dep:filtra",
     "imaging/std",
     "peniko/std",
     "rustc-hash/std",
@@ -31,6 +32,7 @@ libm = [
 [dependencies]
 bytemuck = { default-features = false, version = "1.24" }
 core_maths = { optional = true, version = "0.1.1" }
+filtra = { optional = true, version = "0.1.1" }
 hashbrown = { optional = true, workspace = true }
 imaging = { workspace = true }
 kurbo.workspace = true
