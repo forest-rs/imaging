@@ -95,6 +95,26 @@ fn svg_gradient_interpolates_straight_color_with_varying_opacity() {
     );
 }
 
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn linear_light_gradient_keeps_authored_stop_on_short_segment() {
+    let image = render(
+        &mut imaging_tiny_skia::TinySkiaRenderer::new(),
+        "<defs><linearGradient id='g' color-interpolation='linearRGB'
+                  gradientUnits='userSpaceOnUse' x1='.5' x2='32.5'>
+              <stop offset='0' stop-color='black'/>
+              <stop offset='.5' stop-color='black'/>
+              <stop offset='.50000762939453125' stop-color='white'/>
+              <stop offset='1' stop-color='white'/>
+          </linearGradient></defs>
+          <rect width='32' height='16' fill='url(#g)'/>",
+        Affine::IDENTITY,
+    );
+    let pixels = image.data.as_chunks::<4>().0;
+    assert_eq!(pixels[16], [0, 0, 0, 255]);
+    assert_eq!(pixels[17], [255, 255, 255, 255]);
+}
+
 fn transformed_clip(renderer: &mut dyn ImageRenderer) {
     let image = render(
         renderer,
