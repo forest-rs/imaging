@@ -159,10 +159,23 @@ fn expand_gradient_segment(
         GRADIENT_TOLERANCE
     };
     let mut push_sample = |(t, color): (f32, color::AlphaColor<Srgb>)| {
-        if expanded.is_empty() || t != 0.0 {
+        let offset = if t == 0.0 {
+            if !expanded.is_empty() {
+                return;
+            }
+            segment.start_offset
+        } else if t == 1.0 {
+            segment.end_offset
+        } else {
             let offset = segment.start_offset + (segment.end_offset - segment.start_offset) * t;
-            push_gradient_stop(expanded, offset, color, opacity);
-        }
+            // Tiny-skia treats repeated offsets as hard stops. A generated sample may
+            // round onto an authored stop when the segment spans few f32 values.
+            if offset <= segment.start_offset || offset >= segment.end_offset {
+                return;
+            }
+            offset
+        };
+        push_gradient_stop(expanded, offset, color, opacity);
     };
     match gradient.interpolation_alpha_space {
         InterpolationAlphaSpace::Premultiplied => color::gradient::<Srgb>(
