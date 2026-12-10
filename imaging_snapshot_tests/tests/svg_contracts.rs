@@ -115,6 +115,45 @@ fn linear_light_gradient_keeps_authored_stop_on_short_segment() {
     assert_eq!(pixels[17], [255, 255, 255, 255]);
 }
 
+#[cfg(any(feature = "tiny_skia", feature = "skia", feature = "vello_cpu"))]
+fn linear_luminance_mask(renderer: &mut dyn ImageRenderer) {
+    let image = render(
+        renderer,
+        "<defs><mask id='m' maskUnits='userSpaceOnUse' x='0' y='0' width='32' height='16'
+                  color-interpolation='linearRGB'>
+            <rect width='8' height='16' fill='#808080'/>
+            <rect x='8' width='8' height='16' fill='#808080' opacity='.5'/>
+            <rect x='16' width='8' height='16' fill='red' opacity='.5'/>
+        </mask></defs>
+        <rect width='32' height='16' fill='white' mask='url(#m)'/>",
+        Affine::IDENTITY,
+    );
+    assert_alpha(&image, |x, _| match x {
+        0..8 => 55,
+        8..16 => 28,
+        16..24 => 27,
+        _ => 0,
+    });
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn tiny_skia_linear_luminance_mask() {
+    linear_luminance_mask(&mut imaging_tiny_skia::TinySkiaRenderer::new());
+}
+
+#[cfg(feature = "skia")]
+#[test]
+fn skia_linear_luminance_mask() {
+    linear_luminance_mask(&mut imaging_skia::SkiaCpuRenderer::new());
+}
+
+#[cfg(feature = "vello_cpu")]
+#[test]
+fn vello_cpu_linear_luminance_mask() {
+    linear_luminance_mask(&mut imaging_vello_cpu::VelloCpuRenderer::new(32, 16));
+}
+
 fn transformed_clip(renderer: &mut dyn ImageRenderer) {
     let image = render(
         renderer,

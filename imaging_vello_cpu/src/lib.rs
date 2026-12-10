@@ -545,6 +545,21 @@ impl VelloCpuRenderer {
         let mask = match mode {
             MaskMode::Alpha => vello_cpu::Mask::new_alpha(&pixmap),
             MaskMode::Luminance => vello_cpu::Mask::new_luminance(&pixmap),
+            MaskMode::LinearLuminance => {
+                let coverage = pixmap
+                    .data()
+                    .iter()
+                    .map(|pixel| {
+                        let color = peniko::color::PremulColor::new(
+                            [pixel.r, pixel.g, pixel.b, pixel.a]
+                                .map(|value| f32::from(value) / 255.0),
+                        );
+                        let coverage = imaging::linear_luminance_mask_coverage(color);
+                        peniko::Color::TRANSPARENT.with_alpha(coverage).to_rgba8().a
+                    })
+                    .collect();
+                vello_cpu::Mask::from_parts(coverage, self.width, self.height)
+            }
         };
         self.store_cached_mask(scene, mode, transform, mask.clone());
         Some(mask)

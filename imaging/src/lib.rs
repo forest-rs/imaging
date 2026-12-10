@@ -233,10 +233,27 @@ pub type NormalizedCoord = i16;
 pub enum MaskMode {
     /// Use the mask scene's alpha channel.
     Alpha,
-    /// Use the mask scene's luminance.
+    /// Compute coverage from the mask scene's nonlinear sRGB luminance and alpha.
     ///
     /// This follows SVG/CSS masking behavior where premultiplied RGB contributes to the mask value.
     Luminance,
+    /// Compute coverage from the mask scene's linear-light sRGB luminance and alpha.
+    LinearLuminance,
+}
+
+/// Convert a composited premultiplied sRGB mask pixel to linear-light luminance coverage.
+///
+/// The pixel is converted to straight linear RGB before applying the luminance weights.
+/// The result includes the pixel's alpha.
+#[must_use]
+pub fn linear_luminance_mask_coverage(
+    pixel: peniko::color::PremulColor<peniko::color::Srgb>,
+) -> f32 {
+    let [r, g, b, alpha] = pixel
+        .un_premultiply()
+        .convert::<peniko::color::LinearSrgb>()
+        .components;
+    (0.2126 * r + 0.7152 * g + 0.0722 * b) * alpha
 }
 
 /// A solid-color rounded rectangle blurred with a gaussian filter.

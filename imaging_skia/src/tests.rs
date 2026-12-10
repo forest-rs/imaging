@@ -168,7 +168,7 @@ fn assert_filtered_mask(image: &RgbaImage, mode: MaskMode) {
             let expected = if (5..7).contains(&x) {
                 match mode {
                     MaskMode::Alpha => 64,
-                    MaskMode::Luminance => 5,
+                    MaskMode::Luminance | MaskMode::LinearLuminance => 5,
                 }
             } else {
                 0

@@ -14,6 +14,8 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Added `MaskMode::LinearLuminance` and a floating-point coverage conversion for backends.
+  Add an arm for the new mode to exhaustive matches on `MaskMode`.
 - `render::SceneRenderError` wraps a backend's typed error and authored drawing scopes.
 
 ### Changed

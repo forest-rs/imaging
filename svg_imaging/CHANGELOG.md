@@ -24,12 +24,11 @@ The latest release notes for `svg_imaging` are for [0.0.2](#002-2026-12-01).
   `options.resolvers.image_href`. Image callbacks now receive the active resolvers as
   their third argument. Default parsing calls stay the same. Use `svg_imaging::usvg`
   or update your direct `usvg` dependency to 0.51 when passing a parsed tree.
-- Report linear-light luminance masks as approximated. They render using sRGB luminance.
 
 ### Fixed
 
 - Interpolate SVG gradient opacity separately from color.
-
+- Preserve linear-light coverage in SVG luminance masks on backends that support it.
 - Use the resolved SVG filter primitive subregions for both linear chains and graphs,
   including cropping the result of `feOffset`.
 
