@@ -14,8 +14,11 @@ use alloc::vec::Vec;
 use core_maths::CoreFloat as _;
 use kurbo::Affine;
 use peniko::color;
-use peniko::color::{ColorSpaceTag, DynamicColor, HueDirection, Srgb};
-use peniko::{BrushRef, Color, Extend, Gradient, GradientKind, RadialGradientPosition};
+use peniko::color::{ColorSpaceTag, DynamicColor, Srgb};
+use peniko::{
+    BrushRef, Color, Extend, Gradient, GradientKind, InterpolationAlphaSpace,
+    RadialGradientPosition,
+};
 use tiny_skia::{
     GradientStop, LinearGradient, Paint, RadialGradient, Shader, SpreadMode, SweepGradient,
 };
@@ -137,13 +140,7 @@ fn expand_gradient_stops(gradient: &Gradient, opacity: f32) -> Vec<ExpandedGradi
             continue;
         }
 
-        expand_gradient_segment(
-            &mut expanded,
-            segment,
-            gradient.interpolation_cs,
-            gradient.hue_direction,
-            opacity,
-        );
+        expand_gradient_segment(&mut expanded, segment, gradient, opacity);
     }
 
     expanded
@@ -152,29 +149,39 @@ fn expand_gradient_stops(gradient: &Gradient, opacity: f32) -> Vec<ExpandedGradi
 fn expand_gradient_segment(
     expanded: &mut Vec<ExpandedGradientStop>,
     segment: GradientSegment,
-    interpolation_cs: ColorSpaceTag,
-    hue_direction: HueDirection,
+    gradient: &Gradient,
     opacity: f32,
 ) {
-    let push_sample =
-        |expanded: &mut Vec<ExpandedGradientStop>, t: f32, color: color::AlphaColor<Srgb>| {
+    let tolerance = if gradient.interpolation_cs == ColorSpaceTag::LinearSrgb {
+        // Preserve the transfer curve to approximately one output level in sRGB8.
+        0.0005
+    } else {
+        GRADIENT_TOLERANCE
+    };
+    let mut push_sample = |(t, color): (f32, color::AlphaColor<Srgb>)| {
+        if expanded.is_empty() || t != 0.0 {
             let offset = segment.start_offset + (segment.end_offset - segment.start_offset) * t;
             push_gradient_stop(expanded, offset, color, opacity);
-        };
-
-    for (i, (t, color)) in color::gradient::<Srgb>(
-        segment.start_color,
-        segment.end_color,
-        interpolation_cs,
-        hue_direction,
-        GRADIENT_TOLERANCE,
-    )
-    .enumerate()
-    {
-        if !expanded.is_empty() && i == 0 {
-            continue;
         }
-        push_sample(expanded, t, color.un_premultiply());
+    };
+    match gradient.interpolation_alpha_space {
+        InterpolationAlphaSpace::Premultiplied => color::gradient::<Srgb>(
+            segment.start_color,
+            segment.end_color,
+            gradient.interpolation_cs,
+            gradient.hue_direction,
+            tolerance,
+        )
+        .map(|(t, color)| (t, color.un_premultiply()))
+        .for_each(&mut push_sample),
+        InterpolationAlphaSpace::Unpremultiplied => color::gradient_unpremultiplied::<Srgb>(
+            segment.start_color,
+            segment.end_color,
+            gradient.interpolation_cs,
+            gradient.hue_direction,
+            tolerance,
+        )
+        .for_each(&mut push_sample),
     }
 }
 
