@@ -789,6 +789,16 @@ mod tests {
     }
 
     #[test]
+    fn vello_scene_sink_rejects_linear_luminance_masks() {
+        let mask = Scene::new();
+        let mut scene = VelloScene::new();
+        let mut sink = VelloSceneSink::new(&mut scene, Rect::new(0.0, 0.0, 32.0, 32.0));
+        sink.push_group(GroupRef::new().with_mask(MaskRef::new(MaskMode::LinearLuminance, &mask)));
+        sink.pop_group();
+        assert!(matches!(sink.finish(), Err(Error::UnsupportedMask)));
+    }
+
+    #[test]
     fn vello_scene_sink_supports_alpha_masks() {
         let mut mask = Scene::new();
         mask.fill(FillRef::new(Rect::new(0.0, 0.0, 16.0, 16.0), Color::WHITE));

@@ -36,6 +36,7 @@ mask or filter graph. Replay uses the frozen raster resources.
 
 A v1 `.imgscene` file is a ZIP archive containing JSON commands and shared resources.
 Mask and filter-image drawings live in a flat subscene table and are referenced by integer IDs.
+Files containing a `linear_luminance` mask require a reader that supports that mask mode.
 Capture and replay accept up to 32 levels of subscene references. Replayable frames have nonzero
 dimensions that fit in 16 bits and no more than 128 Mi pixels. The expanded archive entries and
 decoded raster pixels share a 512 MiB budget.
