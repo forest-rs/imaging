@@ -16,7 +16,7 @@ use imaging::{
 use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape as _, Stroke};
 use peniko::{
     BlendMode, Blob, Brush, ColorStop, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
-    ImageData, ImageFormat, ImageQuality, Mix, color::ColorSpaceTag,
+    ImageData, ImageFormat, ImageQuality, InterpolationAlphaSpace, Mix, color::ColorSpaceTag,
 };
 use usvg::{Node, PaintOrder};
 
@@ -609,6 +609,7 @@ fn convert_linear_gradient(gradient: &usvg::LinearGradient) -> Gradient {
     )
     .with_extend(convert_extend(gradient.spread_method()))
     .with_interpolation_cs(gradient_color_space(gradient.color_interpolation()))
+    .with_interpolation_alpha_space(InterpolationAlphaSpace::Unpremultiplied)
     .with_stops(stops.as_slice())
 }
 
@@ -622,6 +623,7 @@ fn convert_radial_gradient(gradient: &usvg::RadialGradient) -> Gradient {
     )
     .with_extend(convert_extend(gradient.spread_method()))
     .with_interpolation_cs(gradient_color_space(gradient.color_interpolation()))
+    .with_interpolation_alpha_space(InterpolationAlphaSpace::Unpremultiplied)
     .with_stops(stops.as_slice())
 }
 

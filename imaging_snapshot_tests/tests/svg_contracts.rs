@@ -53,13 +53,46 @@ fn linear_light_gradient() {
           <rect width='32' height='16' fill='url(#g)'/>",
         Affine::IDENTITY,
     );
-    let pixel = &image.data[15 * 4..16 * 4];
-    // Linear intensity 0.5 encodes to about 188 in sRGB.
-    assert!(
-        pixel[..3].iter().all(|value| value.abs_diff(188) <= 2),
-        "{pixel:?}"
+    for (x, pixel) in (0_u16..32).zip(image.data.as_chunks::<4>().0) {
+        let t = ((f64::from(x) + 0.5) / 31.0).min(1.0);
+        let encoded = if t <= 0.003_130_8 {
+            t * 12.92
+        } else {
+            1.055 * t.powf(1.0 / 2.4) - 0.055
+        };
+        let expected = (encoded * 255.0).round();
+        assert!(
+            pixel[..3]
+                .iter()
+                .all(|&value| (f64::from(value) - expected).abs() <= 1.0),
+            "linear-light pixel at x={x}: {pixel:?}, expected {expected}"
+        );
+        assert_eq!(pixel[3], 255, "gradient should be opaque: {pixel:?}");
+    }
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn svg_gradient_interpolates_straight_color_with_varying_opacity() {
+    let image = render(
+        &mut imaging_tiny_skia::TinySkiaRenderer::new(),
+        "<defs><linearGradient id='g' color-interpolation='linearRGB'
+                  gradientUnits='userSpaceOnUse' x1='0' x2='31'>
+              <stop offset='0' stop-color='red'/>
+              <stop offset='1' stop-color='blue' stop-opacity='0'/>
+          </linearGradient></defs>
+          <rect width='32' height='16' fill='url(#g)'/>",
+        Affine::IDENTITY,
     );
-    assert_eq!(pixel[3], 255, "gradient should be opaque: {pixel:?}");
+    let pixel = &image.data[15 * 4..16 * 4];
+    let expected = [188, 0, 188, 128];
+    assert!(
+        pixel
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| actual.abs_diff(expected) <= 2),
+        "linear-light midpoint: {pixel:?}, expected {expected:?}"
+    );
 }
 
 fn transformed_clip(renderer: &mut dyn ImageRenderer) {

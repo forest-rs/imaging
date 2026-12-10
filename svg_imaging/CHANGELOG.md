@@ -28,6 +28,8 @@ The latest release notes for `svg_imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Fixed
 
+- Interpolate SVG gradient opacity separately from color.
+
 - Use the resolved SVG filter primitive subregions for both linear chains and graphs,
   including cropping the result of `feOffset`.
 

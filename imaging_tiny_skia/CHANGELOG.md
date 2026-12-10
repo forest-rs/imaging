@@ -12,6 +12,10 @@ The latest release notes for `imaging_tiny_skia` are for [0.0.2](#002-2026-12-01
 
 ## [Unreleased]
 
+### Fixed
+
+- Honor the requested alpha interpolation mode for gradients and improve linear-light sRGB stop sampling.
+
 ## [0.0.2][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.
