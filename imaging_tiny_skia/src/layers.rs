@@ -26,7 +26,7 @@ use alloc::vec::Vec;
 use core_maths::CoreFloat as _;
 use imaging::filter::FilterEffectsRef;
 use imaging::record::{Command, Scene};
-use imaging::{ClipRef, Composite, Filter, MaskMode};
+use imaging::{ClipRef, Composite, Filter, MaskColorSpace, MaskMode};
 use kurbo::{Affine, Point, Rect, Shape};
 use peniko::kurbo::Size;
 use peniko::{BlendMode, Mix};
@@ -1026,7 +1026,9 @@ fn coverage_from_mask_pixmap(pixmap: &Pixmap, mode: MaskMode) -> Arc<[u8]> {
     let (pixels, _) = pixmap.data().as_chunks::<4>();
     match mode {
         MaskMode::Alpha => pixels.iter().map(|px| px[3]).collect::<Vec<_>>().into(),
-        MaskMode::Luminance => pixels
+        MaskMode::Luminance {
+            color_space: MaskColorSpace::Srgb,
+        } => pixels
             .iter()
             .map(|px| {
                 let coverage =
@@ -1037,12 +1039,14 @@ fn coverage_from_mask_pixmap(pixmap: &Pixmap, mode: MaskMode) -> Arc<[u8]> {
             })
             .collect::<Vec<_>>()
             .into(),
-        MaskMode::LinearLuminance => pixels
+        MaskMode::Luminance {
+            color_space: MaskColorSpace::LinearSrgb,
+        } => pixels
             .iter()
             .map(|pixel| {
                 let color =
                     peniko::color::PremulColor::new(pixel.map(|value| f32::from(value) / 255.0));
-                let coverage = imaging::linear_luminance_mask_coverage(color);
+                let coverage = MaskColorSpace::LinearSrgb.coverage(color);
                 peniko::Color::TRANSPARENT.with_alpha(coverage).to_rgba8().a
             })
             .collect::<Vec<_>>()

@@ -13,7 +13,7 @@ use crate::{
     text::SkiaFontCache,
 };
 use imaging::{
-    ClipRef, ContextRef, GroupRef, MaskMode, PaintSink,
+    ClipRef, ContextRef, GroupRef, MaskColorSpace, MaskMode, PaintSink,
     filter::{FilterEffects, FilterEffectsRef},
     record::{self, ContextNote, replay_transformed},
 };
@@ -331,16 +331,13 @@ fn draw_masked_group(
     let mut mask_paint = sk::Paint::default();
     mask_paint.set_anti_alias(true);
     mask_paint.set_blend_mode(sk::BlendMode::DstIn);
-    match masked.mode {
-        MaskMode::Alpha => {}
-        MaskMode::Luminance => {
-            mask_paint.set_color_filter(sk::ColorFilter::luma());
-        }
-        MaskMode::LinearLuminance => {
-            mask_paint.set_color_filter(
-                sk::ColorFilter::luma().with_working_color_space(sk::ColorSpace::new_srgb_linear()),
-            );
-        }
+    if let MaskMode::Luminance { color_space } = masked.mode {
+        let working_space = match color_space {
+            MaskColorSpace::Srgb => sk::ColorSpace::new_srgb(),
+            MaskColorSpace::LinearSrgb => sk::ColorSpace::new_srgb_linear(),
+        };
+        mask_paint
+            .set_color_filter(sk::ColorFilter::luma().with_working_color_space(working_space));
     }
     let mut mask_layer = sk::canvas::SaveLayerRec::default();
     if let Some(bounds) = bounds.as_ref() {

@@ -76,7 +76,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use imaging::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, Filter, GeometryRef, GlyphRunRef,
-    GroupRef, MaskMode, PaintSink, RgbaImage, StrokeRef,
+    GroupRef, MaskColorSpace, MaskMode, PaintSink, RgbaImage, StrokeRef,
     filter::FilterEffectsRef,
     record::{ContextNote, Scene, ValidateError, replay, replay_transformed},
     render::{
@@ -544,8 +544,12 @@ impl VelloCpuRenderer {
         renderer.ctx.render(&mut pixmap, &mut renderer.resources);
         let mask = match mode {
             MaskMode::Alpha => vello_cpu::Mask::new_alpha(&pixmap),
-            MaskMode::Luminance => vello_cpu::Mask::new_luminance(&pixmap),
-            MaskMode::LinearLuminance => {
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::Srgb,
+            } => vello_cpu::Mask::new_luminance(&pixmap),
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::LinearSrgb,
+            } => {
                 let coverage = pixmap
                     .data()
                     .iter()
@@ -554,7 +558,7 @@ impl VelloCpuRenderer {
                             [pixel.r, pixel.g, pixel.b, pixel.a]
                                 .map(|value| f32::from(value) / 255.0),
                         );
-                        let coverage = imaging::linear_luminance_mask_coverage(color);
+                        let coverage = MaskColorSpace::LinearSrgb.coverage(color);
                         peniko::Color::TRANSPARENT.with_alpha(coverage).to_rgba8().a
                     })
                     .collect();
@@ -1059,7 +1063,9 @@ mod tests {
 
     #[test]
     fn clear_cached_masks_drops_realized_masks() {
-        let scene = masked_scene(MaskMode::Luminance);
+        let scene = masked_scene(MaskMode::Luminance {
+            color_space: MaskColorSpace::Srgb,
+        });
         let mut renderer = VelloCpuRenderer::new(64, 64);
 
         renderer.render_scene(&scene, 64, 64).unwrap();

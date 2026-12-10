@@ -837,13 +837,16 @@ mod tests {
 
     #[test]
     fn record_mask_returns_reusable_mask_definition() {
-        let mask = Painter::<record::Scene>::record_mask(MaskMode::Luminance, |mask| {
+        let mode = MaskMode::Luminance {
+            color_space: crate::MaskColorSpace::Srgb,
+        };
+        let mask = Painter::<record::Scene>::record_mask(mode, |mask| {
             mask.fill(Rect::new(0.0, 0.0, 8.0, 8.0), peniko::Color::WHITE)
                 .draw();
         });
 
         assert_eq!(mask.scene.commands().len(), 1);
-        assert_eq!(mask.mode, MaskMode::Luminance);
+        assert_eq!(mask.mode, mode);
     }
 }
 

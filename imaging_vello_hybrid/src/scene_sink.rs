@@ -833,7 +833,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use imaging::{Filter, MaskMode, MaskRef, record};
+    use imaging::{Filter, MaskColorSpace, MaskMode, MaskRef, record};
     use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
     use std::sync::Arc;
 
@@ -1026,7 +1026,12 @@ mod tests {
         let mut scene = VelloHybridScene::new(32, 32);
         scene.reset();
         let mut sink = VelloHybridSceneSink::new(&mut scene);
-        sink.push_group(GroupRef::new().with_mask(MaskRef::new(MaskMode::Luminance, &mask)));
+        sink.push_group(GroupRef::new().with_mask(MaskRef::new(
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::Srgb,
+            },
+            &mask,
+        )));
         sink.fill(FillRef::new(
             kurbo::Rect::new(1.0, 1.0, 7.0, 7.0),
             peniko::Color::BLACK,

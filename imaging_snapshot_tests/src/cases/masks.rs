@@ -144,6 +144,13 @@ impl SnapshotCase for GmMaskLuminance {
     }
 
     fn run(&self, sink: &mut dyn PaintSink, width: f64, height: f64) {
-        run_mask_case(sink, width, height, MaskMode::Luminance);
+        run_mask_case(
+            sink,
+            width,
+            height,
+            MaskMode::Luminance {
+                color_space: imaging::MaskColorSpace::Srgb,
+            },
+        );
     }
 }

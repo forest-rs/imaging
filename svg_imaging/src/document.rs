@@ -785,11 +785,12 @@ mod tests {
             let record::Command::PushGroup(id) = *command else {
                 return false;
             };
-            scene
-                .group(id)
-                .mask
-                .as_ref()
-                .is_some_and(|mask| scene.mask(mask.mask).mode == MaskMode::LinearLuminance)
+            scene.group(id).mask.as_ref().is_some_and(|mask| {
+                scene.mask(mask.mask).mode
+                    == MaskMode::Luminance {
+                        color_space: imaging::MaskColorSpace::LinearSrgb,
+                    }
+            })
         }));
     }
 

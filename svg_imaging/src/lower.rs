@@ -8,7 +8,7 @@ mod filter;
 use hashbrown::HashMap;
 
 use imaging::{
-    Filter, MaskMode,
+    Filter, MaskColorSpace, MaskMode,
     filter::{
         FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive, FilterPrimitiveKind,
     },
@@ -350,12 +350,14 @@ impl LowerCx {
             composite: imaging::Composite::default(),
             children,
         })];
-        let mode = match (mask.kind(), mask.color_interpolation()) {
-            (usvg::MaskType::Alpha, _) => MaskMode::Alpha,
-            (usvg::MaskType::Luminance, usvg::ColorInterpolation::SRGB) => MaskMode::Luminance,
-            (usvg::MaskType::Luminance, usvg::ColorInterpolation::LinearRGB) => {
-                MaskMode::LinearLuminance
-            }
+        let mode = match mask.kind() {
+            usvg::MaskType::Alpha => MaskMode::Alpha,
+            usvg::MaskType::Luminance => MaskMode::Luminance {
+                color_space: match mask.color_interpolation() {
+                    usvg::ColorInterpolation::SRGB => MaskColorSpace::Srgb,
+                    usvg::ColorInterpolation::LinearRGB => MaskColorSpace::LinearSrgb,
+                },
+            },
         };
         let mask_id = self.store_mask(mode, nodes);
         self.lowered_masks.insert(key, mask_id);
