@@ -133,6 +133,8 @@ pub struct TinySkiaRender<'renderer, 'target> {
     pub(super) mask_cache: VecDeque<CachedMask>,
     pub(super) layers: Vec<Layer<'target>>,
     pub(super) group_frames: Vec<GroupFrame>,
+    #[cfg(feature = "std")]
+    pub(super) graph_group: Option<crate::filter_graph::GraphGroup>,
 }
 
 impl core::fmt::Debug for TinySkiaRenderer {
@@ -163,6 +165,8 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
             mask_cache: VecDeque::new(),
             layers: vec![root],
             group_frames: Vec::new(),
+            #[cfg(feature = "std")]
+            graph_group: None,
         }
     }
 

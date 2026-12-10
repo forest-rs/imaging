@@ -515,6 +515,86 @@ fn graph_offset_crops_its_result() {
 
 #[cfg(feature = "tiny_skia")]
 #[test]
+fn tiny_skia_graph_offset_crops_its_result() {
+    offset_crops_its_result(
+        &mut imaging_tiny_skia::TinySkiaRenderer::new(),
+        "<feColorMatrix type='saturate' values='1'/>",
+    );
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn tiny_skia_filter_graph_composites_a_branched_shadow() {
+    let image = render(
+        &mut imaging_tiny_skia::TinySkiaRenderer::new(),
+        "<defs><filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='16' height='16'>
+            <feOffset in='SourceAlpha' dx='4' result='shifted'/>
+            <feFlood flood-color='blue' result='blue'/>
+            <feComposite in='blue' in2='shifted' operator='in' result='shadow'/>
+            <feMerge><feMergeNode in='shadow'/><feMergeNode in='SourceGraphic'/></feMerge>
+        </filter></defs>
+        <rect x='2' y='3' width='3' height='4' fill='red' filter='url(#f)'/>",
+        Affine::IDENTITY,
+    );
+    let pixels = image.data.as_chunks::<4>().0;
+    for (index, pixel) in pixels.iter().enumerate() {
+        let (x, y) = (index % 32, index / 32);
+        let expected = match (x, y) {
+            (2..=4, 3..=6) => [255, 0, 0, 255],
+            (6..=8, 3..=6) => [0, 0, 255, 255],
+            _ => [0; 4],
+        };
+        assert_eq!(*pixel, expected, "color at ({x}, {y})");
+    }
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn tiny_skia_filter_graph_places_a_retained_image() {
+    let image = render(
+        &mut imaging_tiny_skia::TinySkiaRenderer::new(),
+        "<defs><rect id='image' width='2' height='3' fill='red'/>
+            <filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='24' height='12'>
+                <feImage href='#image' x='10' y='6' width='8' height='6'/>
+            </filter>
+        </defs>
+        <g transform='translate(2 3)' filter='url(#f)'><rect width='16' height='8'/></g>",
+        Affine::IDENTITY,
+    );
+    assert_alpha(&image, |x, y| {
+        if (12..14).contains(&x) && (9..12).contains(&y) {
+            255
+        } else {
+            0
+        }
+    });
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn tiny_skia_filter_graph_rotates_the_offset_with_the_group() {
+    let image = render(
+        &mut imaging_tiny_skia::TinySkiaRenderer::new(),
+        "<defs><filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='12' height='7'>
+            <feColorMatrix type='saturate' values='1'/>
+            <feOffset dx='3'/>
+        </filter></defs>
+        <g transform='translate(18 2) rotate(90)' filter='url(#f)'>
+            <rect x='1' y='1' width='3' height='2' fill='white'/>
+        </g>",
+        Affine::IDENTITY,
+    );
+    assert_alpha(&image, |x, y| {
+        if (15..17).contains(&x) && (6..9).contains(&y) {
+            255
+        } else {
+            0
+        }
+    });
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
 fn flood_and_offset_apply_before_group_clip_mask_and_opacity() {
     let mut renderer = imaging_tiny_skia::TinySkiaRenderer::new();
     let image = render(

@@ -24,8 +24,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "libm")]
 #[allow(unused_imports, reason = "std provides inherent float methods")]
 use core_maths::CoreFloat as _;
-use imaging::filter::FilterEffectsRef;
-use imaging::record::{Command, Scene};
+use imaging::record::Scene;
 use imaging::{ClipRef, Composite, Filter, MaskColorSpace, MaskMode};
 use kurbo::{Affine, Point, Rect, Shape};
 use peniko::kurbo::Size;
@@ -530,7 +529,7 @@ pub(super) fn to_fill_rule(rule: peniko::Fill) -> FillRule {
     }
 }
 
-fn translate_clip_path(clip: &ClipPath, dx: f64, dy: f64) -> ClipPath {
+pub(super) fn translate_clip_path(clip: &ClipPath, dx: f64, dy: f64) -> ClipPath {
     let path = clip.path.clone().map(|path| {
         path.transform(Transform::from_translate(f64_to_f32(dx), f64_to_f32(dy)))
             .expect("translation should preserve clip path")
@@ -693,7 +692,7 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         child: &mut Layer<'_>,
         mask_bounds: Option<IntRect>,
     ) -> bool {
-        if !child.filters.is_empty() {
+        if child.deferred_group_clip.is_some() {
             return false;
         }
         let Some(group_mask) = child.group_mask.take() else {
@@ -828,8 +827,14 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         if let Some(coverage) = self.lookup_cached_mask(scene, mode, transform, bounds) {
             return Some(GroupMask { bounds, coverage });
         }
-        let pixmap = rasterize_scene_mask(scene, bounds, transform)?;
-        let coverage = coverage_from_mask_pixmap(pixmap.as_ref(), mode);
+        let pixmap = match rasterize_scene_mask(scene, bounds, transform) {
+            Ok(pixmap) => pixmap,
+            Err(error) => {
+                self.error.get_or_insert(error);
+                return None;
+            }
+        };
+        let coverage = coverage_from_mask_pixmap(&pixmap, mode);
         self.store_cached_mask(scene, mode, transform, bounds, coverage.clone());
         Some(GroupMask { bounds, coverage })
     }
@@ -975,42 +980,34 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         Some(child)
     }
 }
-fn rasterize_scene_pixmap(
+pub(super) fn rasterize_scene_pixmap(
     scene: &Scene,
     width: u32,
     height: u32,
     transform: Affine,
-) -> Option<Arc<Pixmap>> {
+) -> Result<Pixmap> {
     let mut renderer = TinySkiaRenderer::new();
-    let mut render = renderer.begin(width, height).ok()?;
+    let mut render = renderer.begin(width, height)?;
     imaging::record::replay_transformed(scene, &mut render, transform);
-    let layer = render.layers.into_iter().next()?;
+    if let Some(error) = render.error {
+        return Err(error);
+    }
+    let layer = render
+        .layers
+        .into_iter()
+        .next()
+        .ok_or(Error::Internal("missing root layer"))?;
     match layer.pixmap {
-        LayerPixmap::Owned(pixmap) => Some(Arc::new(pixmap)),
-        LayerPixmap::Borrowed(_) => None,
+        LayerPixmap::Owned(pixmap) => Ok(pixmap),
+        LayerPixmap::Borrowed(_) => Err(Error::Internal("expected owned pixmap")),
     }
 }
 
-fn rasterize_scene_mask(scene: &Scene, bounds: IntRect, transform: Affine) -> Option<Arc<Pixmap>> {
+fn rasterize_scene_mask(scene: &Scene, bounds: IntRect, transform: Affine) -> Result<Pixmap> {
     let width = bounds.width();
     let height = bounds.height();
     let origin = Affine::translate((-f64::from(bounds.x()), -f64::from(bounds.y())));
-    let pixmap = rasterize_scene_pixmap(scene, width, height, origin * transform)?;
-    Some(pixmap)
-}
-
-pub(super) fn mask_requires_filter_graph(scene: &Scene) -> bool {
-    scene.commands().iter().any(|command| {
-        let Command::PushGroup(id) = *command else {
-            return false;
-        };
-        let group = scene.group(id);
-        matches!(group.filters.as_ref(), FilterEffectsRef::Graph(_))
-            || group
-                .mask
-                .as_ref()
-                .is_some_and(|mask| mask_requires_filter_graph(&scene.mask(mask.mask).scene))
-    })
+    rasterize_scene_pixmap(scene, width, height, origin * transform)
 }
 
 pub(super) fn clone_pixmap_region(pixmap: PixmapRef<'_>, bounds: IntRect) -> Option<Pixmap> {

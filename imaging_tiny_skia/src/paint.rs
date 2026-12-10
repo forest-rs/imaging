@@ -14,7 +14,7 @@ use super::geometry::{
     rect_to_int_rect, shape_to_path, to_skia_rect,
 };
 use super::images::{cache_image_pixmap, image_brush_pixmap, render_cached_image_rect};
-use super::layers::{ClipPath, GroupFrame, Layer, mask_requires_filter_graph, to_fill_rule};
+use super::layers::{ClipPath, GroupFrame, Layer, to_fill_rule};
 use super::renderer::TinySkiaRender;
 use super::text::draw_glyphs_into_layer;
 use crate::Error;
@@ -573,6 +573,11 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
 
 impl PaintSink for TinySkiaRender<'_, '_> {
     fn push_clip(&mut self, clip: ClipRef<'_>) {
+        #[cfg(feature = "std")]
+        if let Some(group) = &mut self.graph_group {
+            PaintSink::push_clip(&mut group.content, clip);
+            return;
+        }
         if self.discarding_group() {
             return;
         }
@@ -583,6 +588,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     }
 
     fn pop_clip(&mut self) {
+        #[cfg(feature = "std")]
+        if let Some(group) = &mut self.graph_group {
+            group.content.pop_clip();
+            return;
+        }
         if self.discarding_group() {
             return;
         }
@@ -593,19 +603,13 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     }
 
     fn push_group(&mut self, group: GroupRef<'_>) {
+        #[cfg(feature = "std")]
+        if let Some(active) = &mut self.graph_group {
+            PaintSink::push_group(&mut active.content, group);
+            active.depth += 1;
+            return;
+        }
         let mask_scene = group.mask.as_ref().map(|mask| mask.mask.scene);
-        let filters = match group.filters {
-            FilterEffectsRef::Chain(filters)
-                if !mask_scene.is_some_and(mask_requires_filter_graph) =>
-            {
-                filters
-            }
-            _ => {
-                self.error.get_or_insert(Error::UnsupportedFilter);
-                self.group_frames.push(GroupFrame::Empty);
-                return;
-            }
-        };
         if mask_scene.is_some_and(Scene::has_external_images) {
             self.error = Some(Error::UnsupportedExternalImage);
         }
@@ -613,6 +617,31 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             self.group_frames.push(GroupFrame::Empty);
             return;
         }
+        let filters = match group.filters {
+            FilterEffectsRef::Chain(filters) => filters,
+            FilterEffectsRef::Graph(graph) => {
+                #[cfg(feature = "std")]
+                if let Some(clip) = self.group_clip_path(group.clip) {
+                    self.graph_group = Some(crate::filter_graph::GraphGroup {
+                        content: Scene::new(),
+                        depth: 0,
+                        transform: group.filter_transform,
+                        graph: graph.clone(),
+                        composite: group.composite,
+                        mask: self.pending_group_mask(group.mask),
+                        clip,
+                    });
+                    return;
+                }
+                #[cfg(not(feature = "std"))]
+                {
+                    let _ = graph;
+                    self.error.get_or_insert(Error::UnsupportedFilter);
+                }
+                self.group_frames.push(GroupFrame::Empty);
+                return;
+            }
+        };
 
         let supports_blur = |sx, sy| {
             // The box blur's window widths must fit in i32.
@@ -676,6 +705,19 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     }
 
     fn pop_group(&mut self) {
+        #[cfg(feature = "std")]
+        if let Some(active) = &mut self.graph_group {
+            if active.depth == 0 {
+                let active = self.graph_group.take().expect("checked graph group");
+                if let Err(error) = self.finish_graph_group(active) {
+                    self.error.get_or_insert(error);
+                }
+            } else {
+                active.content.pop_group();
+                active.depth -= 1;
+            }
+            return;
+        }
         let Some(frame) = self.group_frames.pop() else {
             return;
         };
@@ -692,6 +734,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     }
 
     fn fill(&mut self, draw: FillRef<'_>) {
+        #[cfg(feature = "std")]
+        if let Some(group) = &mut self.graph_group {
+            group.content.fill(draw);
+            return;
+        }
         let fill_rule = to_fill_rule(draw.fill_rule);
         if self.discarding_group() {
             return;
@@ -773,6 +820,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     }
 
     fn stroke(&mut self, draw: StrokeRef<'_>) {
+        #[cfg(feature = "std")]
+        if let Some(group) = &mut self.graph_group {
+            group.content.stroke(draw);
+            return;
+        }
         if self.discarding_group() {
             return;
         }
@@ -851,6 +903,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         draw: GlyphRunRef<'_>,
         glyphs: &mut dyn Iterator<Item = imaging::record::Glyph>,
     ) {
+        #[cfg(feature = "std")]
+        if let Some(group) = &mut self.graph_group {
+            group.content.glyph_run(draw, glyphs);
+            return;
+        }
         if self.discarding_group() {
             return;
         }
@@ -887,6 +944,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     }
 
     fn blurred_rounded_rect(&mut self, draw: BlurredRoundedRect) {
+        #[cfg(feature = "std")]
+        if let Some(group) = &mut self.graph_group {
+            group.content.blurred_rounded_rect(draw);
+            return;
+        }
         if self.discarding_group() {
             return;
         }
