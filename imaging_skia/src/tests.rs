@@ -23,13 +23,17 @@ use imaging_wgpu::TextureRenderer;
 use kurbo::Affine;
 
 use imaging::{
-    GroupRef, MaskMode, Painter,
+    GroupRef, MaskColorSpace, MaskMode, Painter,
     record::Glyph,
     render::{ImageBufferTarget, ImageTargetError},
 };
 use kurbo::Rect;
 use peniko::{Blob, Brush, Color, Fill, FontData, ImageAlphaType, ImageData, ImageFormat, Style};
 use std::sync::{Arc, OnceLock};
+
+const SRGB_LUMINANCE: MaskMode = MaskMode::Luminance {
+    color_space: MaskColorSpace::Srgb,
+};
 
 const TEST_FONT_BYTES: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -138,33 +142,38 @@ fn render_scene_renders_alpha_masks() {
 
 #[test]
 fn render_scene_renders_luminance_masks() {
-    assert_masked_scene_renders(MaskMode::Luminance);
+    assert_masked_scene_renders(SRGB_LUMINANCE);
 }
 
 #[test]
-fn linear_luminance_mask_uses_the_same_coverage_on_srgb_and_linear_targets() {
+fn luminance_mask_uses_its_working_space_on_srgb_and_linear_targets() {
     let rect = Rect::new(0.0, 0.0, 4.0, 4.0);
-    let mask = Painter::<Scene>::record_mask(MaskMode::LinearLuminance, |p| {
-        p.fill_rect(rect, Color::from_rgb8(128, 128, 128));
-    });
-    for color_space in [
-        sk::ColorSpace::new_srgb(),
-        sk::ColorSpace::new_srgb_linear(),
+    for (color_space, expected) in [
+        (MaskColorSpace::Srgb, 128),
+        (MaskColorSpace::LinearSrgb, 55),
     ] {
-        let info = sk::ImageInfo::new(
-            (4, 4),
-            sk::ColorType::RGBA8888,
-            sk::AlphaType::Premul,
-            color_space,
-        );
-        let mut surface = sk::surfaces::raster(&info, None, None).unwrap();
-        let mut sink = SkCanvasSink::new(surface.canvas());
-        Painter::new(&mut sink).with_group(GroupRef::new().with_mask(mask.as_ref()), |p| {
-            p.fill_rect(rect, Color::WHITE);
+        let mask = Painter::<Scene>::record_mask(MaskMode::Luminance { color_space }, |p| {
+            p.fill_rect(rect, Color::from_rgb8(128, 128, 128));
         });
-        sink.finish().unwrap();
-        let pixels = surface.peek_pixels().unwrap();
-        assert_eq!(pixels.bytes().unwrap()[3], 55);
+        for target_space in [
+            sk::ColorSpace::new_srgb(),
+            sk::ColorSpace::new_srgb_linear(),
+        ] {
+            let info = sk::ImageInfo::new(
+                (4, 4),
+                sk::ColorType::RGBA8888,
+                sk::AlphaType::Premul,
+                target_space,
+            );
+            let mut surface = sk::surfaces::raster(&info, None, None).unwrap();
+            let mut sink = SkCanvasSink::new(surface.canvas());
+            Painter::new(&mut sink).with_group(GroupRef::new().with_mask(mask.as_ref()), |p| {
+                p.fill_rect(rect, Color::WHITE);
+            });
+            sink.finish().unwrap();
+            let pixels = surface.peek_pixels().unwrap();
+            assert_eq!(pixels.bytes().unwrap()[3], expected, "{color_space:?}");
+        }
     }
 }
 
@@ -195,7 +204,7 @@ fn assert_filtered_mask(image: &RgbaImage, mode: MaskMode) {
             let expected = if (5..7).contains(&x) {
                 match mode {
                     MaskMode::Alpha => 64,
-                    MaskMode::Luminance | MaskMode::LinearLuminance => 5,
+                    MaskMode::Luminance { .. } => 5,
                 }
             } else {
                 0
@@ -214,7 +223,7 @@ fn assert_filtered_mask(image: &RgbaImage, mode: MaskMode) {
 #[test]
 fn recorded_pictures_preserve_filtered_masks_and_clips() {
     let mut renderer = SkiaCpuRenderer::new();
-    for mode in [MaskMode::Alpha, MaskMode::Luminance] {
+    for mode in [MaskMode::Alpha, SRGB_LUMINANCE] {
         let scene = filtered_mask_scene(mode);
         let mut sink = SkPictureRecorderSink::new(Rect::new(0.0, 0.0, 16.0, 8.0));
         replay(&scene, &mut sink);
@@ -248,7 +257,7 @@ fn gpu_sources_and_pictures_preserve_filtered_masks_and_clips() {
     let Some(mut renderer) = try_init_gpu_renderer() else {
         return;
     };
-    for mode in [MaskMode::Alpha, MaskMode::Luminance] {
+    for mode in [MaskMode::Alpha, SRGB_LUMINANCE] {
         let scene = filtered_mask_scene(mode);
         let image = ImageRenderer::render_source(&mut renderer, &mut &scene, 16, 8).unwrap();
         assert_filtered_mask(&image, mode);
@@ -285,7 +294,7 @@ fn clear_cached_images_drops_realized_images() {
 
 #[test]
 fn changing_tolerance_keeps_masked_rendering_working() {
-    let scene = masked_scene(MaskMode::Luminance);
+    let scene = masked_scene(SRGB_LUMINANCE);
     let mut renderer = SkiaCpuRenderer::new();
 
     renderer.render_scene(&scene, 64, 64).unwrap();

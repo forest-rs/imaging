@@ -93,9 +93,14 @@ fn preserves_groups_masks_and_images() {
     let image_brush = peniko::ImageBrush::new(image);
     {
         let mut painter = Painter::new(&mut scene);
-        let mask = Painter::<record::Scene>::record_mask(MaskMode::LinearLuminance, |p| {
-            p.fill_rect(Rect::new(2.0, 2.0, 18.0, 18.0), Color::WHITE);
-        });
+        let mask = Painter::<record::Scene>::record_mask(
+            MaskMode::Luminance {
+                color_space: imaging::MaskColorSpace::LinearSrgb,
+            },
+            |p| {
+                p.fill_rect(Rect::new(2.0, 2.0, 18.0, 18.0), Color::WHITE);
+            },
+        );
         painter.with_group(
             GroupRef::new()
                 .with_mask(mask.as_ref())

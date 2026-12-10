@@ -1354,7 +1354,10 @@ mod tests {
             composite: Composite::default(),
         });
         let mut source = Scene::new();
-        let mask_id = source.define_mask(Mask::new(MaskMode::Luminance, mask));
+        let mode = MaskMode::Luminance {
+            color_space: crate::MaskColorSpace::Srgb,
+        };
+        let mask_id = source.define_mask(Mask::new(mode, mask));
         let group = Group {
             mask: Some(AppliedMask {
                 mask: mask_id,
@@ -1381,6 +1384,6 @@ mod tests {
         let mask = group.mask.as_ref().expect("expected group mask");
         assert_eq!(mask.transform, Affine::translate((6.0, 8.0)));
         assert_eq!(dest.masks.len(), 1);
-        assert_eq!(dest.mask(mask.mask).mode, MaskMode::Luminance);
+        assert_eq!(dest.mask(mask.mask).mode, mode);
     }
 }

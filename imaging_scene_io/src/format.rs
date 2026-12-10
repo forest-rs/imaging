@@ -4,8 +4,8 @@
 use imaging::filter::EdgeMode;
 use imaging::record;
 use imaging::{
-    BlurredRoundedRect, Composite, ContextKindRef, ContextRef, ContextValueRef, Filter, MaskMode,
-    SourceLocationRef,
+    BlurredRoundedRect, Composite, ContextKindRef, ContextRef, ContextValueRef, Filter,
+    MaskColorSpace, MaskMode, SourceLocationRef,
 };
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke, Vec2};
 use peniko::{
@@ -435,8 +435,12 @@ impl From<MaskMode> for MaskModeDto {
     fn from(value: MaskMode) -> Self {
         match value {
             MaskMode::Alpha => Self::Alpha,
-            MaskMode::Luminance => Self::Luminance,
-            MaskMode::LinearLuminance => Self::LinearLuminance,
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::Srgb,
+            } => Self::Luminance,
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::LinearSrgb,
+            } => Self::LinearLuminance,
         }
     }
 }
@@ -445,8 +449,12 @@ impl From<MaskModeDto> for MaskMode {
     fn from(value: MaskModeDto) -> Self {
         match value {
             MaskModeDto::Alpha => Self::Alpha,
-            MaskModeDto::Luminance => Self::Luminance,
-            MaskModeDto::LinearLuminance => Self::LinearLuminance,
+            MaskModeDto::Luminance => Self::Luminance {
+                color_space: MaskColorSpace::Srgb,
+            },
+            MaskModeDto::LinearLuminance => Self::Luminance {
+                color_space: MaskColorSpace::LinearSrgb,
+            },
         }
     }
 }
@@ -538,6 +546,27 @@ impl ClipDto {
                 shape: shape.into(),
                 stroke,
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn luminance_mask_modes_keep_their_v1_tags() {
+        for (color_space, tag) in [
+            (MaskColorSpace::Srgb, "\"luminance\""),
+            (MaskColorSpace::LinearSrgb, "\"linear_luminance\""),
+        ] {
+            let mode = MaskMode::Luminance { color_space };
+            assert_eq!(
+                serde_json::to_string(&MaskModeDto::from(mode)).unwrap(),
+                tag
+            );
+            let decoded = serde_json::from_str::<MaskModeDto>(tag).unwrap();
+            assert_eq!(MaskMode::from(decoded), mode);
         }
     }
 }

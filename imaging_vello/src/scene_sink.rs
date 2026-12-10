@@ -6,7 +6,7 @@ use crate::vello::{self, Glyph as VelloGlyph};
 use crate::{ExternalTexture, VelloScene};
 use imaging::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GeometryRef, GlyphRunRef,
-    GroupRef, MaskMode, PaintSink, StrokeRef,
+    GroupRef, MaskColorSpace, MaskMode, PaintSink, StrokeRef,
     record::{ContextNote, Scene, replay_transformed},
 };
 use kurbo::{Affine, Rect};
@@ -364,11 +364,14 @@ impl PaintSink for VelloSceneSink<'_> {
             self.set_error_once(Error::UnsupportedFilter);
             return;
         }
-        if group
-            .mask
-            .as_ref()
-            .is_some_and(|mask| mask.mask.mode == MaskMode::LinearLuminance)
-        {
+        if group.mask.as_ref().is_some_and(|mask| {
+            matches!(
+                mask.mask.mode,
+                MaskMode::Luminance {
+                    color_space: MaskColorSpace::LinearSrgb,
+                }
+            )
+        }) {
             self.set_error_once(Error::UnsupportedMask);
             return;
         }
@@ -481,13 +484,17 @@ impl PaintSink for VelloSceneSink<'_> {
                     Affine::IDENTITY,
                     &self.surface_clip,
                 ),
-                MaskMode::Luminance => self.scene.push_luminance_mask_layer(
+                MaskMode::Luminance {
+                    color_space: MaskColorSpace::Srgb,
+                } => self.scene.push_luminance_mask_layer(
                     Fill::NonZero,
                     1.0,
                     Affine::IDENTITY,
                     &self.surface_clip,
                 ),
-                MaskMode::LinearLuminance => unreachable!("rejected during group push"),
+                MaskMode::Luminance {
+                    color_space: MaskColorSpace::LinearSrgb,
+                } => unreachable!("rejected during group push"),
             }
             // Render the mask normally into an isolated source. DestIn uses its final alpha,
             // preserving overlap, blend modes, nested groups, and image sampling.
@@ -686,7 +693,7 @@ impl PaintSink for VelloSceneSink<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use imaging::{Filter, MaskMode, MaskRef};
+    use imaging::{Filter, MaskRef};
     use peniko::{Blob, Color, Fill, FontData, Style};
     use std::sync::Arc;
 
@@ -782,7 +789,12 @@ mod tests {
 
         let mut scene = VelloScene::new();
         let mut sink = VelloSceneSink::new(&mut scene, Rect::new(0.0, 0.0, 32.0, 32.0));
-        sink.push_group(GroupRef::new().with_mask(MaskRef::new(MaskMode::Luminance, &mask)));
+        sink.push_group(GroupRef::new().with_mask(MaskRef::new(
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::Srgb,
+            },
+            &mask,
+        )));
         sink.fill(FillRef::new(Rect::new(4.0, 4.0, 20.0, 20.0), Color::BLACK));
         sink.pop_group();
         assert!(matches!(sink.finish(), Ok(())));
@@ -793,7 +805,12 @@ mod tests {
         let mask = Scene::new();
         let mut scene = VelloScene::new();
         let mut sink = VelloSceneSink::new(&mut scene, Rect::new(0.0, 0.0, 32.0, 32.0));
-        sink.push_group(GroupRef::new().with_mask(MaskRef::new(MaskMode::LinearLuminance, &mask)));
+        sink.push_group(GroupRef::new().with_mask(MaskRef::new(
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::LinearSrgb,
+            },
+            &mask,
+        )));
         sink.pop_group();
         assert!(matches!(sink.finish(), Err(Error::UnsupportedMask)));
     }

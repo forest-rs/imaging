@@ -1363,15 +1363,17 @@ mod tests {
     #[test]
     fn group_ref_mask_helpers_set_transform() {
         let mask_scene = Scene::new();
+        let mode = MaskMode::Luminance {
+            color_space: crate::MaskColorSpace::Srgb,
+        };
         let group = GroupRef::new().with_mask_transformed(
-            MaskRef::new(MaskMode::Luminance, &mask_scene),
+            MaskRef::new(mode, &mask_scene),
             Affine::translate((3.0, 4.0)),
         );
 
         let mask = group.mask.expect("expected mask");
-        assert_eq!(mask.mask.mode, MaskMode::Luminance);
         assert_eq!(mask.transform, Affine::translate((3.0, 4.0)));
-        assert_eq!(mask.mask, MaskRef::new(MaskMode::Luminance, &mask_scene));
+        assert_eq!(mask.mask, MaskRef::new(mode, &mask_scene));
     }
 
     #[test]

@@ -891,7 +891,12 @@ mod tests {
         let mut scene = Scene::new();
         scene.push_context("scoped", None);
 
-        let empty_mask = scene.define_mask(Mask::new(MaskMode::Luminance, Scene::new()));
+        let empty_mask = scene.define_mask(Mask::new(
+            MaskMode::Luminance {
+                color_space: crate::MaskColorSpace::Srgb,
+            },
+            Scene::new(),
+        ));
         scene.push_group(Group {
             mask: Some(AppliedMask::new(empty_mask)),
             ..Group::default()
