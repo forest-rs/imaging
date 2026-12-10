@@ -814,6 +814,69 @@ fn glyph_cache_retains_entries_used_in_the_current_frame() {
 }
 
 #[test]
+fn gradient_premultiplies_stops_with_different_alphas() {
+    use peniko::InterpolationAlphaSpace;
+
+    for end_alpha in [0, 64] {
+        let mut layer = make_layer(65, 1);
+        let blue = Color::from_rgba8(0, 0, 255, end_alpha);
+        let gradient = Gradient::new_linear((0.0, 0.0), (65.0, 0.0))
+            .with_interpolation_cs(ColorSpaceTag::Srgb)
+            .with_interpolation_alpha_space(InterpolationAlphaSpace::Premultiplied)
+            .with_stops([(0.0, css::RED), (1.0, blue)]);
+        layer.fill(&Rect::new(0.0, 0.0, 65.0, 1.0), &gradient);
+
+        for x in 0_u16..65 {
+            let t = (f32::from(x) + 0.5) / 65.0;
+            let expected_red = 255.0 * (1.0 - t);
+            let expected_blue = f32::from(end_alpha) * t;
+            let (red, green, blue, alpha) = pixel_rgba(&layer, x.into(), 0);
+            assert!(
+                (f32::from(red) - expected_red).abs() <= 1.5
+                    && green == 0
+                    && (f32::from(blue) - expected_blue).abs() <= 1.5
+                    && (f32::from(alpha) - (expected_red + expected_blue)).abs() <= 1.0,
+                "end alpha {end_alpha}, pixel {x}: got {red}, {green}, {blue}, {alpha}"
+            );
+        }
+    }
+}
+
+#[test]
+fn premultiplied_gradient_with_varying_alpha_uses_its_interpolation_space() {
+    let red = css::RED.with_alpha(0.25);
+    let blue = css::BLUE;
+    let interpolation = DynamicColor::from(red).interpolate(
+        blue.into(),
+        ColorSpaceTag::LinearSrgb,
+        HueDirection::Shorter,
+    );
+    let gradient = Gradient::new_linear((0.0, 0.0), (65.0, 0.0))
+        .with_interpolation_cs(ColorSpaceTag::LinearSrgb)
+        .with_interpolation_alpha_space(peniko::InterpolationAlphaSpace::Premultiplied)
+        .with_stops([(0.0, red), (1.0, blue)]);
+    let mut layer = make_layer(65, 1);
+    layer.fill(&Rect::new(0.0, 0.0, 65.0, 1.0), &gradient);
+
+    for x in 0_u16..65 {
+        let t = (f32::from(x) + 0.5) / 65.0;
+        let expected = interpolation
+            .eval(t)
+            .to_alpha_color::<Srgb>()
+            .premultiply()
+            .to_rgba8();
+        let (r, g, b, a) = pixel_rgba(&layer, x.into(), 0);
+        assert!(
+            r.abs_diff(expected.r) <= 2
+                && g == expected.g
+                && b.abs_diff(expected.b) <= 2
+                && a.abs_diff(expected.a) <= 1,
+            "pixel {x}: got {r}, {g}, {b}, {a}, expected {expected:?}"
+        );
+    }
+}
+
+#[test]
 fn linear_gradient_honors_interpolation_color_space() {
     let mut layer = make_layer(101, 1);
     let gradient = Gradient::new_linear(Point::new(0.0, 0.0), Point::new(101.0, 0.0))
