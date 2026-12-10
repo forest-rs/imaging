@@ -337,12 +337,6 @@ impl LowerCx {
             return mask_id;
         }
 
-        if mask.kind() == usvg::MaskType::Luminance
-            && mask.color_interpolation() == usvg::ColorInterpolation::LinearRGB
-        {
-            self.unsupported(UnsupportedFeatureKind::Mask, mask.id());
-        }
-
         // Definitions stay in mask-local coordinates and can be placed by multiple groups.
         // Finish dependencies before assigning an ID so nested definitions cannot share a slot.
         let children = self.lower_group(mask.root(), Affine::IDENTITY);
@@ -356,7 +350,14 @@ impl LowerCx {
             composite: imaging::Composite::default(),
             children,
         })];
-        let mask_id = self.store_mask(lower_mask_mode(mask.kind()), nodes);
+        let mode = match (mask.kind(), mask.color_interpolation()) {
+            (usvg::MaskType::Alpha, _) => MaskMode::Alpha,
+            (usvg::MaskType::Luminance, usvg::ColorInterpolation::SRGB) => MaskMode::Luminance,
+            (usvg::MaskType::Luminance, usvg::ColorInterpolation::LinearRGB) => {
+                MaskMode::LinearLuminance
+            }
+        };
+        let mask_id = self.store_mask(mode, nodes);
         self.lowered_masks.insert(key, mask_id);
         mask_id
     }
@@ -544,13 +545,6 @@ fn convert_transform(transform: usvg::Transform) -> Affine {
 
 fn affine_if_non_identity(transform: usvg::Transform) -> Option<Affine> {
     (!transform.is_identity()).then(|| convert_transform(transform))
-}
-
-fn lower_mask_mode(kind: usvg::MaskType) -> MaskMode {
-    match kind {
-        usvg::MaskType::Luminance => MaskMode::Luminance,
-        usvg::MaskType::Alpha => MaskMode::Alpha,
-    }
 }
 
 fn convert_color(color: usvg::Color, opacity: f32) -> peniko::Color {

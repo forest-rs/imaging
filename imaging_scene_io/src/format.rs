@@ -189,6 +189,7 @@ pub(crate) struct AppliedMaskDto {
 pub(crate) enum MaskModeDto {
     Alpha,
     Luminance,
+    LinearLuminance,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -435,6 +436,7 @@ impl From<MaskMode> for MaskModeDto {
         match value {
             MaskMode::Alpha => Self::Alpha,
             MaskMode::Luminance => Self::Luminance,
+            MaskMode::LinearLuminance => Self::LinearLuminance,
         }
     }
 }
@@ -444,6 +446,7 @@ impl From<MaskModeDto> for MaskMode {
         match value {
             MaskModeDto::Alpha => Self::Alpha,
             MaskModeDto::Luminance => Self::Luminance,
+            MaskModeDto::LinearLuminance => Self::LinearLuminance,
         }
     }
 }

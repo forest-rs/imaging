@@ -36,9 +36,7 @@ compositing, clip paths including unions of independently filled children and re
 clip-path chains, nested and referenced masks lowered through reusable `imaging` mask
 definitions, text lowered through `usvg`'s flattened vector output, nested SVG
 `<image>` nodes, and raster PNG/JPEG/GIF/WebP `<image>` nodes. Pattern paints are reported
-as unsupported. Linear-light gradient interpolation depends on the Imaging backend.
-Linear-light luminance masks are reported and rendered using the default sRGB luminance
-calculation.
+as unsupported. Linear-light gradients and luminance masks depend on the Imaging backend.
 
 Filter lowering preserves the normalized SVG primitives, resolved inputs, color spaces, and
 regions from `usvg`, including retained `feImage` content. Ordered chains of `feFlood`,

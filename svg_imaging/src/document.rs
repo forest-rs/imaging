@@ -764,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_linear_light_luminance_mask_approximation() {
+    fn records_linear_light_luminance_mask() {
         let document = SvgDocument::from_str(
             "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'>
                 <defs><mask id='m' color-interpolation='linearRGB'>
@@ -780,13 +780,17 @@ mod tests {
             .render(&mut Painter::new(&mut scene), &RenderOptions::default())
             .unwrap();
         scene.validate().unwrap();
-        assert_eq!(
-            report.unsupported_features,
-            [crate::UnsupportedFeature {
-                kind: crate::UnsupportedFeatureKind::Mask,
-                node_id: Some("m".into()),
-            }]
-        );
+        assert!(report.is_fully_supported());
+        assert!(scene.commands().iter().any(|command| {
+            let record::Command::PushGroup(id) = *command else {
+                return false;
+            };
+            scene
+                .group(id)
+                .mask
+                .as_ref()
+                .is_some_and(|mask| scene.mask(mask.mask).mode == MaskMode::LinearLuminance)
+        }));
     }
 
     #[test]

@@ -331,8 +331,16 @@ fn draw_masked_group(
     let mut mask_paint = sk::Paint::default();
     mask_paint.set_anti_alias(true);
     mask_paint.set_blend_mode(sk::BlendMode::DstIn);
-    if masked.mode == MaskMode::Luminance {
-        mask_paint.set_color_filter(sk::ColorFilter::luma());
+    match masked.mode {
+        MaskMode::Alpha => {}
+        MaskMode::Luminance => {
+            mask_paint.set_color_filter(sk::ColorFilter::luma());
+        }
+        MaskMode::LinearLuminance => {
+            mask_paint.set_color_filter(
+                sk::ColorFilter::luma().composed(sk::color_filters::srgb_to_linear_gamma()),
+            );
+        }
     }
     let mut mask_layer = sk::canvas::SaveLayerRec::default();
     if let Some(bounds) = bounds.as_ref() {

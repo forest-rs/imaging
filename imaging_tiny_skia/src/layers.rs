@@ -1037,6 +1037,16 @@ fn coverage_from_mask_pixmap(pixmap: &Pixmap, mode: MaskMode) -> Arc<[u8]> {
             })
             .collect::<Vec<_>>()
             .into(),
+        MaskMode::LinearLuminance => pixels
+            .iter()
+            .map(|pixel| {
+                let color =
+                    peniko::color::PremulColor::new(pixel.map(|value| f32::from(value) / 255.0));
+                let coverage = imaging::linear_luminance_mask_coverage(color);
+                peniko::Color::TRANSPARENT.with_alpha(coverage).to_rgba8().a
+            })
+            .collect::<Vec<_>>()
+            .into(),
     }
 }
 

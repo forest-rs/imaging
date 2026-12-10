@@ -364,6 +364,14 @@ impl PaintSink for VelloSceneSink<'_> {
             self.set_error_once(Error::UnsupportedFilter);
             return;
         }
+        if group
+            .mask
+            .as_ref()
+            .is_some_and(|mask| mask.mask.mode == MaskMode::LinearLuminance)
+        {
+            self.set_error_once(Error::UnsupportedMask);
+            return;
+        }
         if let Some(clip) = group.clip {
             match clip {
                 ClipRef::Fill {
@@ -479,6 +487,7 @@ impl PaintSink for VelloSceneSink<'_> {
                     Affine::IDENTITY,
                     &self.surface_clip,
                 ),
+                MaskMode::LinearLuminance => unreachable!("rejected during group push"),
             }
             // Render the mask normally into an isolated source. DestIn uses its final alpha,
             // preserving overlap, blend modes, nested groups, and image sampling.
