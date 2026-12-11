@@ -88,6 +88,7 @@ use kurbo::{Affine, Shape as _};
 use peniko::{BlendMode, Brush, Fill, Style};
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource};
+use vello_common::tile::Tile;
 pub use vello_cpu::HintCacheConfig;
 use vello_cpu::kurbo::{BezPath, StrokeOpts, stroke};
 use vello_cpu::{
@@ -742,6 +743,55 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
     Ok(VelloFilter::from_primitive(primitive))
 }
 
+fn simplify_filters(filters: &mut Vec<VelloFilter>, width: u16, height: u16) {
+    if !(2..=usize::from(u16::MAX)).contains(&filters.len()) {
+        return;
+    }
+
+    let primitives = filters.iter().map(|filter| &filter.graph.primitives()[0]);
+    // Each flood replaces the same seeded extent, regardless of its input.
+    if primitives
+        .clone()
+        .all(|primitive| matches!(primitive, FilterPrimitive::Flood { .. }))
+    {
+        filters.drain(..filters.len() - 1);
+        return;
+    }
+
+    // Whole-pixel right/down offsets can add exactly. Intermediate results
+    // outside the viewport cannot move back into it. Keep per-stage bounds
+    // for any other chain.
+    let mut total_x = 0.0;
+    let mut total_y = 0.0;
+    for primitive in primitives {
+        let FilterPrimitive::Offset { dx, dy } = *primitive else {
+            return;
+        };
+        if dx < 0.0 || dy < 0.0 || dx % 1.0 != 0.0 || dy % 1.0 != 0.0 {
+            return;
+        }
+        total_x += dx;
+        total_y += dy;
+    }
+
+    // Leave room for the old layers' tile padding. Sums within this limit are exact in f32.
+    let padded_width =
+        f64::from(width) + f64::from(total_x) + filters.len() as f64 * f64::from(Tile::WIDTH);
+    let padded_height =
+        f64::from(height) + f64::from(total_y) + filters.len() as f64 * f64::from(Tile::HEIGHT);
+    if padded_width > f64::from(u16::MAX - Tile::WIDTH)
+        || padded_height > f64::from(u16::MAX - Tile::HEIGHT)
+    {
+        return;
+    }
+
+    filters.clear();
+    filters.push(VelloFilter::from_primitive(FilterPrimitive::Offset {
+        dx: total_x,
+        dy: total_y,
+    }));
+}
+
 impl PaintSink for VelloCpuRenderer {
     fn push_context(&mut self, context: ContextRef<'_>) {
         if let Some(trace) = &mut self.context_trace {
@@ -804,7 +854,7 @@ impl PaintSink for VelloCpuRenderer {
             self.set_error_once(Error::UnsupportedFilter);
             return;
         };
-        let filters = match filters
+        let mut filters = match filters
             .iter()
             .copied()
             .map(|filter| {
@@ -821,6 +871,9 @@ impl PaintSink for VelloCpuRenderer {
                 return;
             }
         };
+        if filters.len() > 1 && self.group_layers.iter().all(|&layers| layers == 0) {
+            simplify_filters(&mut filters, self.width, self.height);
+        }
         let (clip_path, clip_transform) = match group.clip {
             None => (None, Affine::IDENTITY),
             Some(clip) => {
@@ -1252,6 +1305,37 @@ mod tests {
             ImageRendererError::Target(ImageTargetError::InvalidTargetBuffer)
         ));
     }
+    #[test]
+    fn simplifies_only_equivalent_filter_chains() {
+        let flood = Filter::flood(Color::BLACK);
+        let offset = Filter::offset(3.0, 2.0);
+        let cases = [
+            (
+                [flood, Filter::flood(Color::WHITE)],
+                Some(Filter::flood(Color::WHITE)),
+            ),
+            ([offset, offset], Some(Filter::offset(6.0, 4.0))),
+            ([offset, Filter::offset(3.0, -2.0)], None),
+            ([offset, Filter::offset(0.5, 0.0)], None),
+            ([offset, Filter::offset(f64::from(u16::MAX), 0.0)], None),
+            ([flood, offset], None),
+            ([Filter::blur(2.0), Filter::blur(2.0)], None),
+        ];
+        for (filters, simplified) in cases {
+            let before = filters
+                .iter()
+                .copied()
+                .map(|filter| filter_to_vello(filter).unwrap())
+                .collect::<Vec<_>>();
+            let mut after = before.clone();
+            simplify_filters(&mut after, 64, 64);
+            match simplified {
+                Some(filter) => assert_eq!(after, [filter_to_vello(filter).unwrap()]),
+                None => assert_eq!(after, before),
+            }
+        }
+    }
+
     #[test]
     fn one_axis_gaussian_blur_renders_in_device_space() {
         let mut renderer = VelloCpuRenderer::new(64, 64);

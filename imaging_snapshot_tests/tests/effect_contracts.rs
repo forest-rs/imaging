@@ -584,6 +584,40 @@ fn tiny_skia_alpha_masks() {
     check_filter_graph_rejection(&mut renderer);
 }
 
+#[cfg(any(feature = "vello_cpu", feature = "vello_hybrid"))]
+fn check_vello_offset_chain(renderer: &mut dyn ImageRenderer) {
+    let mask = Painter::<Scene>::record_mask(MaskMode::Alpha, |p| {
+        p.fill_rect(Rect::new(4.0, 2.0, 16.0, 8.0), Color::WHITE);
+    });
+    let mut scene = Scene::new();
+    Painter::new(&mut scene).with_group(
+        GroupRef::new()
+            .with_clip(imaging::ClipRef::fill(Rect::new(3.0, 1.0, 8.0, 5.0)))
+            .with_mask(mask.as_ref())
+            .with_filters(&[
+                imaging::Filter::offset(2.0, 1.0),
+                imaging::Filter::offset(4.0, 1.0),
+            ])
+            .with_composite(Composite::new(Compose::SrcOver.into(), 0.5)),
+        |p| p.fill_rect(Rect::new(-4.0, -2.0, 4.0, 4.0), Color::WHITE),
+    );
+    let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
+    for y in 0..8 {
+        for x in 0..16 {
+            let expected = if (4..8).contains(&x) && (2..5).contains(&y) {
+                128
+            } else {
+                0
+            };
+            let alpha = image.data[(y * 16 + x) * 4 + 3];
+            assert!(
+                alpha.abs_diff(expected) <= 1,
+                "chain at ({x}, {y}): {alpha}, expected {expected}"
+            );
+        }
+    }
+}
+
 #[test]
 #[cfg(feature = "vello_cpu")]
 fn vello_cpu_alpha_masks() {
@@ -591,6 +625,7 @@ fn vello_cpu_alpha_masks() {
     check_alpha_mask_contract(&mut renderer);
     check_filter_contract(&mut renderer);
     check_filter_graph_rejection(&mut renderer);
+    check_vello_offset_chain(&mut renderer);
 }
 
 #[test]
@@ -623,4 +658,5 @@ fn hybrid_alpha_masks() {
     check_alpha_mask_contract(&mut renderer);
     check_filter_contract(&mut renderer);
     check_filter_graph_rejection(&mut renderer);
+    check_vello_offset_chain(&mut renderer);
 }

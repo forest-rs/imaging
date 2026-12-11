@@ -21,6 +21,8 @@ The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12
 - `VelloHybridRenderer::encode_scene` returns `SceneRenderError<Error>` with authored
   scopes, including those in masks. Match `failure.error` to handle a specific Vello
   Hybrid error.
+- Combine compatible whole-pixel offsets into one shift and replace consecutive floods
+  with the final flood. Other chains retain separate layers and their per-stage bounds.
 - Updated the re-exported Vello GPU to 0.5, along with Vello Common 0.5 and Glifo 0.6.
   For native scenes, replace `reset_and_resize` with
   `reset_with(ResetOptions { size: Some((width, height)), shrink: false })`.
