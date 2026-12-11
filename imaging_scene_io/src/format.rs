@@ -4,13 +4,11 @@
 use imaging::filter::EdgeMode;
 use imaging::record;
 use imaging::{
-    BlurredRoundedRect, Composite, ContextKindRef, ContextRef, ContextValueRef, Filter,
+    BlurredRoundedRect, Composite, ContextKindRef, ContextRef, ContextValueRef, Filter, GlyphStyle,
     MaskColorSpace, MaskMode, SourceLocationRef,
 };
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke, Vec2};
-use peniko::{
-    BlendMode, Brush, Color, Fill, Gradient, ImageAlphaType, ImageBrush, ImageFormat, Style,
-};
+use peniko::{BlendMode, Brush, Color, Fill, Gradient, ImageAlphaType, ImageBrush, ImageFormat};
 use serde::{Deserialize, Serialize};
 
 mod filter_graph;
@@ -224,10 +222,34 @@ pub(crate) struct GlyphRunDto {
     pub(crate) font_size: f32,
     pub(crate) hint: bool,
     pub(crate) normalized_coords: Vec<imaging::NormalizedCoord>,
-    pub(crate) style: Style,
+    pub(crate) style: GlyphStyleDto,
     pub(crate) glyphs: Vec<GlyphDto>,
     pub(crate) brush: SerializableBrush,
     pub(crate) composite: CompositeDto,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum GlyphStyleDto {
+    Fill,
+    Stroke(Stroke),
+}
+
+impl From<GlyphStyle<&Stroke>> for GlyphStyleDto {
+    fn from(value: GlyphStyle<&Stroke>) -> Self {
+        match value {
+            GlyphStyle::Fill => Self::Fill,
+            GlyphStyle::Stroke(stroke) => Self::Stroke(stroke.clone()),
+        }
+    }
+}
+
+impl From<&GlyphStyleDto> for GlyphStyle {
+    fn from(value: &GlyphStyleDto) -> Self {
+        match value {
+            GlyphStyleDto::Fill => Self::Fill,
+            GlyphStyleDto::Stroke(stroke) => Self::Stroke(stroke.clone()),
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -553,6 +575,25 @@ impl ClipDto {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glyph_styles_encode_fill_or_stroke() {
+        let stroke = Stroke::new(2.0);
+        for (style, wire) in [
+            (GlyphStyle::Fill, serde_json::json!("Fill")),
+            (
+                GlyphStyle::Stroke(stroke.clone()),
+                serde_json::json!({ "Stroke": stroke }),
+            ),
+        ] {
+            assert_eq!(
+                serde_json::to_value(GlyphStyleDto::from(style.as_ref())).unwrap(),
+                wire
+            );
+            let decoded = serde_json::from_value::<GlyphStyleDto>(wire).unwrap();
+            assert_eq!(GlyphStyle::from(&decoded), style);
+        }
+    }
 
     #[test]
     fn luminance_mask_modes_keep_their_v1_tags() {

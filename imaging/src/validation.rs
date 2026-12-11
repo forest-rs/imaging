@@ -82,7 +82,7 @@ use alloc::{boxed::Box, vec::Vec};
 use crate::BrushRef;
 use crate::{
     AppliedMaskRef, BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, Filter,
-    GeometryRef, GlyphRunRef, GroupRef, PaintSink, StrokeRef,
+    GeometryRef, GlyphRunRef, GlyphStyle, GroupRef, PaintSink, StrokeRef,
     filter::{FilterEffectsRef, FilterGraph, FilterGraphError},
     paint::NullSink,
     record::{self, ContextNote, Glyph},
@@ -827,8 +827,8 @@ where
             )
             && self.validate_brush(glyph_run.brush)
             && match glyph_run.style {
-                peniko::Style::Fill(_) => true,
-                peniko::Style::Stroke(stroke) => self.validate_stroke(stroke),
+                GlyphStyle::Fill => true,
+                GlyphStyle::Stroke(stroke) => self.validate_stroke(stroke),
             }
             && self.validate_composite(&glyph_run.composite)
     }
@@ -1043,7 +1043,7 @@ mod tests {
     use alloc::vec;
     use kurbo::Rect;
     use peniko::{
-        Blob, Brush, Color, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
+        Blob, Brush, Color, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
     };
 
     fn first_kind<S, H>(sink: &ValidatingSink<S, H>) -> Option<&ValidationErrorKind>
@@ -1314,7 +1314,6 @@ mod tests {
         let inner = Scene::new();
         let mut sink = ValidatingSink::new(inner);
         let font = FontData::new(Blob::new(Arc::new([0_u8, 1_u8, 2_u8, 3_u8])), 0);
-        let style = peniko::Style::Fill(Fill::NonZero);
         let glyphs = vec![Glyph {
             id: 1,
             x: 0.0,
@@ -1331,7 +1330,7 @@ mod tests {
                 font_embolden: Vec2::ZERO,
                 hint: false,
                 normalized_coords: &[],
-                style: &style,
+                style: GlyphStyle::Fill,
                 brush: (&paint).into(),
                 composite: Composite::default(),
             },
@@ -1349,7 +1348,6 @@ mod tests {
     fn glyph_runs_forward_buffered_glyphs() {
         let mut sink = ValidatingSink::new(Scene::new());
         let font = FontData::new(Blob::new(Arc::new([0_u8; 4])), 0);
-        let style = peniko::Style::Fill(Fill::NonZero);
         let glyphs = [
             Glyph {
                 id: 1,
@@ -1364,7 +1362,7 @@ mod tests {
         ];
         for _ in 0..2 {
             sink.glyph_run(
-                GlyphRunRef::new(&font, &style, Color::BLACK),
+                GlyphRunRef::new(&font, GlyphStyle::Fill, Color::BLACK),
                 &mut glyphs.iter().copied(),
             );
         }
@@ -1382,7 +1380,6 @@ mod tests {
     #[test]
     fn glyph_runs_validate_embolden() {
         let font = FontData::new(Blob::new(Arc::new([0_u8; 4])), 0);
-        let style = peniko::Style::Fill(Fill::NonZero);
         for amount in [
             Vec2::new(-1.0, 0.0),
             Vec2::new(0.0, -1.0),
@@ -1390,7 +1387,7 @@ mod tests {
             Vec2::new(0.0, f64::INFINITY),
         ] {
             let mut sink = ValidatingSink::new(Scene::new());
-            let mut run = GlyphRunRef::new(&font, &style, Color::BLACK);
+            let mut run = GlyphRunRef::new(&font, GlyphStyle::Fill, Color::BLACK);
             run.font_embolden = amount;
             sink.glyph_run(run, &mut core::iter::empty());
             assert_eq!(
@@ -1407,7 +1404,6 @@ mod tests {
         let inner = Scene::new();
         let mut sink = ValidatingSink::new(inner);
         let font = FontData::new(Blob::new(Arc::new([0_u8, 1_u8, 2_u8, 3_u8])), 0);
-        let style = peniko::Style::Fill(Fill::NonZero);
         let glyphs = vec![Glyph {
             id: 1,
             x: 0.0,
@@ -1415,7 +1411,7 @@ mod tests {
         }];
         let paint = Brush::Solid(Color::BLACK);
         sink.glyph_run(
-            GlyphRunRef::new(&font, &style, &paint)
+            GlyphRunRef::new(&font, GlyphStyle::Fill, &paint)
                 .brush_transform(Some(Affine::translate((f64::NAN, 0.0)))),
             &mut glyphs.into_iter(),
         );

@@ -3,7 +3,7 @@
 
 use imaging::{PaintSink, Painter, record::Glyph};
 use kurbo::{Affine, Rect, Stroke};
-use peniko::{Brush, Color, Fill, Style};
+use peniko::{Brush, Color};
 use skrifa::{FontRef, MetadataProvider};
 
 use crate::cases::SnapshotCase;
@@ -28,23 +28,22 @@ impl SnapshotCase for GmGlyphRuns {
         let font = test_font();
         let fill_glyphs = glyphs_for_text(&font, 42.0, "imaging");
         let fill_paint = Brush::Solid(Color::from_rgba8(28, 32, 36, 255));
-        let fill_style = Style::Fill(Fill::NonZero);
         painter
             .glyphs(&font, &fill_paint)
             .transform(Affine::translate((18.0, 88.0)))
             .font_size(42.0)
             .hint(true)
-            .draw(&fill_style, &fill_glyphs);
+            .fill_glyphs(&fill_glyphs);
 
         let stroke_glyphs = glyphs_for_text(&font, 34.0, "glyph run");
         let stroke_paint = Brush::Solid(Color::from_rgba8(178, 74, 30, 255));
-        let stroke_style = Style::Stroke(Stroke::new(1.5));
+        let stroke = Stroke::new(1.5);
         painter
             .glyphs(&font, &stroke_paint)
             .transform(Affine::translate((22.0, 172.0)))
             .glyph_transform(Some(Affine::skew(0.28, 0.0)))
             .font_size(34.0)
-            .draw(&stroke_style, &stroke_glyphs);
+            .stroke_glyphs(&stroke, &stroke_glyphs);
     }
 }
 
@@ -71,13 +70,12 @@ impl SnapshotCase for GmGlyphRunsGradientFill {
                 (1.0, Color::from_rgba8(52, 88, 160, 255)),
             ]),
         );
-        let style = Style::Fill(Fill::NonZero);
         painter
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, 112.0)))
             .font_size(44.0)
             .hint(true)
-            .draw(&style, &glyphs);
+            .fill_glyphs(&glyphs);
     }
 }
 
@@ -114,21 +112,20 @@ impl SnapshotCase for GmGlyphRunsGradientBrushTransform {
                 (1.0, Color::from_rgba8(42, 80, 176, 255)),
             ]),
         );
-        let style = Style::Fill(Fill::NonZero);
 
         painter
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, height * 0.42)))
             .font_size(42.0)
             .hint(true)
-            .draw(&style, &glyphs);
+            .fill_glyphs(&glyphs);
         painter
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, height * 0.72)))
             .brush_transform(Some(Affine::translate((-200.0, 0.0))))
             .font_size(42.0)
             .hint(true)
-            .draw(&style, &glyphs);
+            .fill_glyphs(&glyphs);
     }
 }
 
@@ -150,14 +147,13 @@ impl SnapshotCase for GmGlyphRunsEmbolden {
         let font = test_font();
         let base_glyphs = glyphs_for_text(&font, 36.0, "regular");
         let emboldened_glyphs = glyphs_for_text(&font, 36.0, "embolden");
-        let fill_style = Style::Fill(Fill::NonZero);
 
         painter
             .glyphs(&font, &Brush::Solid(Color::from_rgba8(39, 44, 52, 255)))
             .transform(Affine::translate((20.0, height * 0.38)))
             .font_size(36.0)
             .hint(true)
-            .draw(&fill_style, &base_glyphs);
+            .fill_glyphs(&base_glyphs);
 
         painter
             .glyphs(&font, &Brush::Solid(Color::from_rgba8(171, 76, 33, 255)))
@@ -165,7 +161,7 @@ impl SnapshotCase for GmGlyphRunsEmbolden {
             .font_size(36.0)
             .font_embolden(kurbo::Vec2::new(1.5, 0.5))
             .hint(true)
-            .draw(&fill_style, &emboldened_glyphs);
+            .fill_glyphs(&emboldened_glyphs);
     }
 }
 
@@ -191,13 +187,13 @@ impl SnapshotCase for GmGlyphRunsGradientStroke {
                 (1.0, Color::from_rgba8(74, 120, 216, 255)),
             ]),
         );
-        let style = Style::Stroke(Stroke::new(2.0));
+        let stroke = Stroke::new(2.0);
         painter
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, 120.0)))
             .glyph_transform(Some(Affine::skew(0.22, 0.0)))
             .font_size(42.0)
-            .draw(&style, &glyphs);
+            .stroke_glyphs(&stroke, &glyphs);
     }
 }
 
@@ -225,13 +221,12 @@ impl SnapshotCase for GmGlyphRunsImageFill {
                 .with_quality(peniko::ImageQuality::Medium)
                 .with_extend(peniko::Extend::Repeat),
         );
-        let style = Style::Fill(Fill::NonZero);
         painter
             .glyphs(&font, &brush)
             .transform(Affine::translate((14.0, 116.0)))
             .font_size(42.0)
             .hint(true)
-            .draw(&style, &glyphs);
+            .fill_glyphs(&glyphs);
     }
 }
 
@@ -264,13 +259,13 @@ impl SnapshotCase for GmGlyphRunsImageStroke {
                 .with_quality(peniko::ImageQuality::Medium)
                 .with_extend(peniko::Extend::Repeat),
         );
-        let style = Style::Stroke(Stroke::new(1.75));
+        let stroke = Stroke::new(1.75);
         painter
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, 118.0)))
             .glyph_transform(Some(Affine::skew(0.18, 0.0)))
             .font_size(40.0)
-            .draw(&style, &glyphs);
+            .stroke_glyphs(&stroke, &glyphs);
     }
 }
 
@@ -393,7 +388,6 @@ impl SnapshotCase for GmTextEditorLorem {
         let text_brush = Brush::Solid(Color::from_rgba8(214, 220, 229, 255));
         let active_no_brush = Brush::Solid(Color::from_rgba8(158, 195, 255, 255));
         let status_brush = Brush::Solid(Color::from_rgba8(233, 247, 244, 255));
-        let fill_style = Style::Fill(Fill::NonZero);
 
         let tab_glyphs = glyphs_for_text(&font, 8.0, TAB_TEXT);
         painter
@@ -401,7 +395,7 @@ impl SnapshotCase for GmTextEditorLorem {
             .transform(Affine::translate((14.0, 14.0)))
             .font_size(8.0)
             .hint(true)
-            .draw(&fill_style, &tab_glyphs);
+            .fill_glyphs(&tab_glyphs);
 
         let status_glyphs = glyphs_for_text(&font, 7.5, STATUS_TEXT);
         painter
@@ -409,7 +403,7 @@ impl SnapshotCase for GmTextEditorLorem {
             .transform(Affine::translate((11.0, height - 4.6)))
             .font_size(7.5)
             .hint(true)
-            .draw(&fill_style, &status_glyphs);
+            .fill_glyphs(&status_glyphs);
 
         for (index, text) in LINE_TEXTS.iter().enumerate() {
             let baseline_y = text_top + line_height * (index as f64);
@@ -425,7 +419,7 @@ impl SnapshotCase for GmTextEditorLorem {
                 .transform(Affine::translate((11.0, baseline_y)))
                 .font_size(7.5)
                 .hint(true)
-                .draw(&fill_style, &line_no_glyphs);
+                .fill_glyphs(&line_no_glyphs);
 
             let text_glyphs = glyphs_for_text(&font, 8.5, text);
             painter
@@ -433,7 +427,7 @@ impl SnapshotCase for GmTextEditorLorem {
                 .transform(Affine::translate((gutter_width + 13.0, baseline_y)))
                 .font_size(8.5)
                 .hint(true)
-                .draw(&fill_style, &text_glyphs);
+                .fill_glyphs(&text_glyphs);
         }
     }
 }

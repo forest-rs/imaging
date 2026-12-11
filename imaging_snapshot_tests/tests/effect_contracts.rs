@@ -332,14 +332,11 @@ fn check_alpha_mask_contract(renderer: &mut dyn ImageRenderer) {
                 .font_size(8.0)
                 .transform(Affine::translate((3.0, 7.0)))
                 .brush_transform(Some(Affine::scale(4.0)))
-                .draw(
-                    &peniko::Style::Fill(peniko::Fill::NonZero),
-                    [imaging::record::Glyph {
-                        id: glyph.to_u32(),
-                        x: 0.0,
-                        y: 0.0,
-                    }],
-                );
+                .fill_glyphs([imaging::record::Glyph {
+                    id: glyph.to_u32(),
+                    x: 0.0,
+                    y: 0.0,
+                }]);
         },
     );
     let image = renderer.render_source(&mut &text, 16, 8).unwrap();

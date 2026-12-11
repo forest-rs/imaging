@@ -7,11 +7,11 @@ use core::borrow::Borrow;
 
 use crate::{BrushRef, ImageBrushRef};
 use kurbo::{Affine, BezPath, CubicBez, Line, QuadBez, Rect, RoundedRect, Stroke, Vec2};
-use peniko::Style;
 
 use crate::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GeometryRef, GlyphRunRef,
-    GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef, record,
+    GlyphStyle, GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
+    record,
 };
 
 const DEFAULT_SHAPE_TOLERANCE: f64 = 0.1;
@@ -1000,8 +1000,26 @@ where
         self
     }
 
-    /// Emit the glyph run to the wrapped sink.
-    pub fn draw<I, G>(self, style: &'a Style, glyphs: I)
+    /// Fill the glyph outlines using nonzero winding.
+    pub fn fill_glyphs<I, G>(self, glyphs: I)
+    where
+        I: IntoIterator<Item = G>,
+        G: Borrow<record::Glyph>,
+    {
+        self.draw(GlyphStyle::Fill, glyphs);
+    }
+
+    /// Stroke the glyph outlines with the given stroke style.
+    pub fn stroke_glyphs<I, G>(self, stroke: &Stroke, glyphs: I)
+    where
+        I: IntoIterator<Item = G>,
+        G: Borrow<record::Glyph>,
+    {
+        self.draw(GlyphStyle::Stroke(stroke), glyphs);
+    }
+
+    /// Emit the glyph run with an explicit style.
+    pub fn draw<I, G>(self, style: GlyphStyle<&Stroke>, glyphs: I)
     where
         I: IntoIterator<Item = G>,
         G: Borrow<record::Glyph>,

@@ -563,7 +563,7 @@ mod tests {
     use crate::MaskMode;
     use crate::Painter;
     use crate::record::{AppliedMask, Clip, ContextId, Draw, Geometry, Group, Mask};
-    use crate::{Composite, SourceLocationRef};
+    use crate::{Composite, GlyphStyle, SourceLocationRef};
 
     #[test]
     fn scope_findings_keep_the_context_at_the_opening_command() {
@@ -716,11 +716,10 @@ mod tests {
     #[test]
     fn diagnosing_glyph_runs_preserves_forwarding_and_replay() {
         use alloc::sync::Arc;
-        use peniko::{Blob, FontData, Style};
+        use peniko::{Blob, FontData};
 
         let font = FontData::new(Blob::new(Arc::new([0_u8; 4])), 0);
-        let style = Style::Fill(Fill::NonZero);
-        let draw = || GlyphRunRef::new(&font, &style, Color::TRANSPARENT);
+        let draw = || GlyphRunRef::new(&font, GlyphStyle::Fill, Color::TRANSPARENT);
         let mut sink = DiagnosingSink::new(Scene::new());
         let expected_glyphs = [
             Glyph {

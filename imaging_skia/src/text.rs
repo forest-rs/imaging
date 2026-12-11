@@ -7,11 +7,10 @@ use skia_safe as sk;
 use super::brushes::{brush_to_paint, map_blend_mode};
 use super::caches::ImageCache;
 use super::geometry::{
-    affine_to_matrix, apply_stroke_style, bez_to_sk_path, f64_to_f32, path_with_fill_rule,
-    set_matrix,
+    affine_to_matrix, apply_stroke_style, bez_to_sk_path, f64_to_f32, set_matrix,
 };
 use crate::Error;
-use imaging::GlyphRunRef;
+use imaging::{GlyphRunRef, GlyphStyle};
 use kurbo::Affine;
 use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
@@ -317,10 +316,10 @@ pub(super) fn draw_glyph_run(
     sk_paint.set_blend_mode(map_blend_mode(&glyph_run.composite.blend));
 
     match glyph_run.style {
-        peniko::Style::Fill(_) => {
+        GlyphStyle::Fill => {
             sk_paint.set_style(sk::PaintStyle::Fill);
         }
-        peniko::Style::Stroke(stroke) => apply_stroke_style(&mut sk_paint, stroke),
+        GlyphStyle::Stroke(stroke) => apply_stroke_style(&mut sk_paint, stroke),
     }
 
     let mut glyph_ids = Vec::new();
@@ -350,10 +349,6 @@ pub(super) fn draw_glyph_run(
                         * glyph_transform,
                 );
                 if let Some(path) = bez_to_sk_path(&path) {
-                    let path = match glyph_run.style {
-                        peniko::Style::Fill(rule) => path_with_fill_rule(&path, *rule),
-                        peniko::Style::Stroke(_) => path,
-                    };
                     canvas.draw_path(&path, &sk_paint);
                 }
             } else {

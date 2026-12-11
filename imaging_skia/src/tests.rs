@@ -28,7 +28,7 @@ use imaging::{
     render::{ImageBufferTarget, ImageTargetError},
 };
 use kurbo::Rect;
-use peniko::{Blob, Brush, Color, Fill, FontData, ImageAlphaType, ImageData, ImageFormat, Style};
+use peniko::{Blob, Brush, Color, FontData, ImageAlphaType, ImageData, ImageFormat};
 use std::sync::{Arc, OnceLock};
 
 const SRGB_LUMINANCE: MaskMode = MaskMode::Luminance {
@@ -450,7 +450,6 @@ fn cpu_renderer_rejects_short_buffer_as_target_error() {
 #[test]
 fn normalized_coords_on_non_variable_font_render_and_cache() {
     let font = test_font();
-    let fill_style = Style::Fill(Fill::NonZero);
     let glyphs = [Glyph {
         id: 0,
         x: 8.0,
@@ -465,7 +464,7 @@ fn normalized_coords_on_non_variable_font_render_and_cache() {
             .glyphs(&font, &Brush::Solid(Color::from_rgb8(0x22, 0x66, 0xaa)))
             .font_size(18.0)
             .normalized_coords(&normalized_coords)
-            .draw(&fill_style, glyphs);
+            .fill_glyphs(glyphs);
     }
 
     let caches = SkiaCaches::new().with_font_cache(SkiaFontCache::new());
@@ -500,7 +499,6 @@ fn glyph_transform_precedes_placement_and_keeps_brush_in_run_space() {
     let brush_transform = Affine::translate((15.0, 0.0)) * Affine::scale(2.0);
     let gradient = peniko::Gradient::new_linear((0.0, 0.0), (40.0, 0.0))
         .with_stops([Color::from_rgb8(255, 0, 0), Color::from_rgb8(0, 0, 255)]);
-    let style = Style::Fill(Fill::NonZero);
     let mut renderer = SkiaCpuRenderer::new();
 
     for glyph_transform in [
@@ -516,7 +514,7 @@ fn glyph_transform_precedes_placement_and_keeps_brush_in_run_space() {
             .transform(run_transform)
             .glyph_transform(Some(glyph_transform))
             .brush_transform(Some(brush_transform))
-            .draw(&style, glyphs);
+            .fill_glyphs(glyphs);
 
         let mut expected_scene = Scene::new();
         let mut painter = Painter::new(&mut expected_scene);
@@ -528,7 +526,7 @@ fn glyph_transform_precedes_placement_and_keeps_brush_in_run_space() {
                 .font_size(22.0)
                 .transform(run_transform * glyph_to_run)
                 .brush_transform(Some(glyph_to_run.inverse() * brush_transform))
-                .draw(&style, [Glyph { id, x: 0.0, y: 0.0 }]);
+                .fill_glyphs([Glyph { id, x: 0.0, y: 0.0 }]);
         }
 
         let expected = renderer.render_scene(&expected_scene, 112, 112).unwrap();
@@ -578,7 +576,7 @@ fn transformed_glyph_outline_is_stroked_in_run_space() {
         .font_size(font_size)
         .transform(run_transform)
         .glyph_transform(Some(glyph_transform))
-        .draw(&Style::Stroke(stroke.clone()), [glyph]);
+        .stroke_glyphs(&stroke, [glyph]);
 
     let mut native_font = sk::Font::from_typeface(typeface, font_size);
     native_font

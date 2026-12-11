@@ -12,7 +12,7 @@ use imaging::{
 use imaging_scene_io::SerializeConfig;
 use imaging_scene_io::{SceneArchive, SceneArchiveError, replay_dimensions};
 use kurbo::{Affine, Rect, Stroke, Vec2};
-use peniko::{Blob, Color, Fill, FontData, ImageAlphaType, ImageData, ImageFormat};
+use peniko::{Blob, Color, FontData, ImageAlphaType, ImageData, ImageFormat};
 
 fn sample_font() -> FontData {
     FontData::new(Blob::from(vec![9_u8, 8, 7, 6, 5]), 0)
@@ -142,7 +142,11 @@ fn preserves_glyph_runs_and_strokes() {
             .normalized_coords(&[120, -40])
             .brush_transform(Some(Affine::translate((2.0, 3.0))))
             .font_embolden(Vec2::new(0.9, 1.5))
-            .draw(&peniko::Style::Fill(Fill::NonZero), glyphs);
+            .fill_glyphs(glyphs);
+        painter
+            .glyphs(&font, Color::BLACK)
+            .font_size(18.0)
+            .stroke_glyphs(&Stroke::new(1.0), glyphs);
         painter
             .stroke(
                 Rect::new(0.0, 0.0, 12.0, 8.0),
@@ -179,7 +183,7 @@ fn supports_font_subsetting_via_public_config() {
         painter
             .glyphs(&font, Color::BLACK)
             .font_size(18.0)
-            .draw(&peniko::Style::Fill(Fill::NonZero), glyphs);
+            .fill_glyphs(glyphs);
     }
 
     let archive = SceneArchive::from_scene_with_config(

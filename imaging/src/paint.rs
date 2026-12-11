@@ -10,7 +10,7 @@
 use crate::BrushRef;
 use alloc::string::{String, ToString};
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke, Vec2};
-use peniko::{Fill, Style};
+use peniko::Fill;
 
 use crate::{
     BlurredRoundedRect, Composite, Filter, MaskMode, NormalizedCoord,
@@ -589,6 +589,37 @@ impl<'a> StrokeRef<'a> {
     }
 }
 
+/// How to paint the glyph outlines in a run, with an owned or borrowed stroke.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GlyphStyle<S = Stroke> {
+    /// Fill glyph outlines using nonzero winding.
+    Fill,
+    /// Stroke glyph outlines with this stroke style.
+    Stroke(S),
+}
+
+impl<S> GlyphStyle<S> {
+    /// Borrow the stroke style, if present.
+    #[must_use]
+    pub fn as_ref(&self) -> GlyphStyle<&S> {
+        match self {
+            Self::Fill => GlyphStyle::Fill,
+            Self::Stroke(stroke) => GlyphStyle::Stroke(stroke),
+        }
+    }
+}
+
+impl GlyphStyle<&Stroke> {
+    /// Copy this style into an owned glyph style.
+    #[must_use]
+    pub fn to_owned(self) -> GlyphStyle {
+        match self {
+            Self::Fill => GlyphStyle::Fill,
+            Self::Stroke(stroke) => GlyphStyle::Stroke(stroke.clone()),
+        }
+    }
+}
+
 /// Borrowed glyph run payload.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlyphRunRef<'a> {
@@ -614,7 +645,7 @@ pub struct GlyphRunRef<'a> {
     /// Normalized variation coordinates for a variable font instance.
     pub normalized_coords: &'a [NormalizedCoord],
     /// Fill or stroke style for the glyphs.
-    pub style: &'a Style,
+    pub style: GlyphStyle<&'a Stroke>,
     /// Brush used for the run.
     pub brush: BrushRef<'a>,
     /// Per-draw compositing.
@@ -635,7 +666,7 @@ impl<'a> GlyphRunRef<'a> {
     #[must_use]
     pub fn new(
         font: &'a peniko::FontData,
-        style: &'a Style,
+        style: GlyphStyle<&'a Stroke>,
         brush: impl Into<BrushRef<'a>>,
     ) -> Self {
         Self {
@@ -672,7 +703,7 @@ impl<'a> GlyphRunRef<'a> {
             font_embolden: self.font_embolden,
             hint: self.hint,
             normalized_coords: self.normalized_coords.to_vec(),
-            style: self.style.clone(),
+            style: self.style.to_owned(),
             glyphs: glyphs.into_iter().collect(),
             brush: self.brush.to_owned(),
             composite: self.composite,
@@ -1131,7 +1162,7 @@ impl GlyphRun {
             font_embolden: self.font_embolden,
             hint: self.hint,
             normalized_coords: &self.normalized_coords,
-            style: &self.style,
+            style: self.style.as_ref(),
             brush: (&self.brush).into(),
             composite: self.composite,
         }
@@ -1409,8 +1440,7 @@ mod tests {
     #[test]
     fn glyph_run_ref_prepend_transform_only_prefixes_run_transform() {
         let font = FontData::new(peniko::Blob::new(Arc::new([0_u8, 1_u8, 2_u8, 3_u8])), 0);
-        let style = Style::Fill(Fill::NonZero);
-        let draw = GlyphRunRef::new(&font, &style, peniko::Color::BLACK);
+        let draw = GlyphRunRef::new(&font, GlyphStyle::Fill, peniko::Color::BLACK);
         let draw = GlyphRunRef {
             transform: Affine::translate((1.0, 2.0)),
             glyph_transform: Some(Affine::translate((3.0, 4.0))),
@@ -1477,7 +1507,7 @@ mod tests {
             font_embolden: Vec2::new(1.0, 2.0),
             hint: false,
             normalized_coords: vec![],
-            style: Style::Fill(Fill::NonZero),
+            style: GlyphStyle::Fill,
             glyphs: vec![Glyph {
                 id: 7,
                 x: 0.0,

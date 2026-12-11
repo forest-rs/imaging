@@ -960,7 +960,7 @@ impl imaging_wgpu::TextureImageRenderer for VelloHybridRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use imaging::{Painter, record::Scene, render::ImageTargetError};
+    use imaging::{GlyphStyle, Painter, record::Scene, render::ImageTargetError};
     use imaging_wgpu::HeadlessInitError;
     use kurbo::Rect;
     use peniko::{Blob, Brush, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
@@ -1566,8 +1566,8 @@ mod tests {
         );
 
         for style in [
-            peniko::Style::Fill(peniko::Fill::NonZero),
-            peniko::Style::Stroke(kurbo::Stroke::new(1.5)),
+            GlyphStyle::Fill,
+            GlyphStyle::Stroke(kurbo::Stroke::new(1.5)),
         ] {
             let mut scene = VelloHybridScene::new(64, 64);
             {
@@ -1577,7 +1577,7 @@ mod tests {
                     .font_size(40.0)
                     .transform(kurbo::Affine::translate((8.0, 48.0)))
                     .draw(
-                        &style,
+                        style.as_ref(),
                         [imaging::record::Glyph {
                             id: 36,
                             x: 0.0,
