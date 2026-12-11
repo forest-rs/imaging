@@ -76,7 +76,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use imaging::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, Filter, GeometryRef, GlyphRunRef,
-    GroupRef, MaskColorSpace, MaskMode, PaintSink, RgbaImage, StrokeRef,
+    GlyphStyle, GroupRef, MaskColorSpace, MaskMode, PaintSink, RgbaImage, StrokeRef,
     filter::FilterEffectsRef,
     record::{ContextNote, Scene, ValidateError, replay, replay_transformed},
     render::{
@@ -85,7 +85,7 @@ use imaging::{
     },
 };
 use kurbo::{Affine, Shape as _};
-use peniko::{BlendMode, Brush, Fill, Style};
+use peniko::{BlendMode, Brush, Fill};
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource};
 pub use vello_cpu::HintCacheConfig;
@@ -449,8 +449,8 @@ impl VelloCpuRenderer {
             .collect::<Vec<_>>();
 
         let result = match glyph_run.style {
-            Style::Fill(fill_rule) => {
-                self.ctx.set_fill_rule(*fill_rule);
+            GlyphStyle::Fill => {
+                self.ctx.set_fill_rule(Fill::NonZero);
                 let builder = self
                     .ctx
                     .glyph_run(&mut self.resources, glyph_run.font)
@@ -468,7 +468,7 @@ impl VelloCpuRenderer {
                 };
                 builder.fill_glyphs(glyphs.iter().copied())
             }
-            Style::Stroke(stroke) => {
+            GlyphStyle::Stroke(stroke) => {
                 self.ctx.set_stroke(stroke.clone());
                 let builder = self
                     .ctx
@@ -1168,14 +1168,11 @@ mod tests {
         let mut renderer = VelloCpuRenderer::new(32, 32);
         Painter::new(&mut renderer)
             .glyphs(&font, Color::BLACK)
-            .draw(
-                &Style::Fill(Fill::NonZero),
-                [imaging::record::Glyph {
-                    id: u32::MAX,
-                    x: 0.0,
-                    y: 0.0,
-                }],
-            );
+            .fill_glyphs([imaging::record::Glyph {
+                id: u32::MAX,
+                x: 0.0,
+                y: 0.0,
+            }]);
         assert!(matches!(
             renderer.finish(),
             Err(Error::Internal("glyph rendering failed"))

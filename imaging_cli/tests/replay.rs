@@ -176,7 +176,7 @@ fn captures_a_hinted_variable_font_from_a_nonzero_collection_face() {
     use imaging::kurbo::Affine;
     use imaging_skia::SkiaCpuRenderer;
     use imaging_vello_cpu::VelloCpuRenderer;
-    use peniko::{Blob, Fill, FontData, Style};
+    use peniko::{Blob, FontData};
 
     let collection = include_bytes!("../../test_assets/fonts/NotoSans-RobotoFlex-test.ttc");
     let font = FontData::new(Blob::from(collection.to_vec()), 1);
@@ -188,14 +188,11 @@ fn captures_a_hinted_variable_font_from_a_nonzero_collection_face() {
             .hint(true)
             .normalized_coords(coords)
             .transform(Affine::translate((4.0, 48.0)))
-            .draw(
-                &Style::Fill(Fill::NonZero),
-                [record::Glyph {
-                    id: 36,
-                    x: 0.0,
-                    y: 0.0,
-                }],
-            );
+            .fill_glyphs([record::Glyph {
+                id: 36,
+                x: 0.0,
+                y: 0.0,
+            }]);
         scene
     };
     // Roboto Flex's second axis is weight. The face at index zero is static.

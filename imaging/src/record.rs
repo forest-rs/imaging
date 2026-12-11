@@ -15,11 +15,12 @@ pub use crate::validation::ValidationError as ValidateError;
 
 use crate::Brush;
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke, Vec2};
-use peniko::{Fill, FontData, Style};
+use peniko::{Fill, FontData};
 
 use crate::{
     BlurredRoundedRect, ClipRef, Composite, ContextKindRef, ContextRef, ContextValueRef, FillRef,
-    GlyphRunRef, GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
+    GlyphRunRef, GlyphStyle, GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef,
+    StrokeRef,
     filter::{FilterEffects, FilterPrimitiveKind},
 };
 
@@ -422,7 +423,7 @@ pub struct GlyphRun {
     /// Normalized variation coordinates for variable fonts.
     pub normalized_coords: Vec<NormalizedCoord>,
     /// Fill or stroke style for the glyphs.
-    pub style: Style,
+    pub style: GlyphStyle,
     /// Positioned glyphs in the run.
     pub glyphs: Vec<Glyph>,
     /// Brush used for the run.
@@ -444,7 +445,7 @@ impl GlyphRun {
             font_embolden: Vec2::ZERO,
             hint: false,
             normalized_coords: Vec::new(),
-            style: Style::Fill(Fill::NonZero),
+            style: GlyphStyle::Fill,
             glyphs: Vec::new(),
             brush: Brush::Solid(peniko::Color::BLACK),
             composite: Composite::default(),
@@ -1035,7 +1036,7 @@ mod tests {
             font_embolden: Vec2::ZERO,
             hint: false,
             normalized_coords: Vec::new(),
-            style: Style::Fill(Fill::NonZero),
+            style: GlyphStyle::Fill,
             glyphs: vec![Glyph {
                 id: 7,
                 x: 0.0,

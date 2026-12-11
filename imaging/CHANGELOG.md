@@ -18,6 +18,13 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Changed
 
+- Glyph runs now use `GlyphStyle`. Replace `peniko::Style::Fill(Fill::NonZero)` with
+  `GlyphStyle::Fill` and `peniko::Style::Stroke(stroke)` with `GlyphStyle::Stroke(stroke)`.
+  Use `GlyphRunBuilder::fill_glyphs(glyphs)` for filled text and
+  `stroke_glyphs(&stroke, glyphs)` for outlines. For callers that already store a
+  `GlyphStyle`, use `draw(style.as_ref(), glyphs)`. Draw glyph outlines as paths
+  to apply an even-odd fill.
+
 - `MaskMode::Luminance` now takes a `color_space`. Use
   `MaskMode::Luminance { color_space: MaskColorSpace::Srgb }` for the previous behavior or
   choose `MaskColorSpace::LinearSrgb` for linear-light coverage. Use

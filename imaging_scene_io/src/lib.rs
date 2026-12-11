@@ -808,7 +808,7 @@ impl PaintSink for EncodingSink<'_, '_> {
                 font_size: draw.font_size,
                 hint: draw.hint,
                 normalized_coords: draw.normalized_coords.to_vec(),
-                style: draw.style.clone(),
+                style: draw.style.into(),
                 glyphs,
                 brush,
                 composite: draw.composite.into(),
@@ -1071,7 +1071,7 @@ fn decode_draw(
             font_size: run.font_size,
             hint: run.hint,
             normalized_coords: run.normalized_coords.clone(),
-            style: run.style.clone(),
+            style: (&run.style).into(),
             glyphs: run.glyphs.iter().copied().map(Into::into).collect(),
             brush: brush_from_dto(&run.brush, resources)?,
             composite: run.composite.into(),
@@ -1329,7 +1329,7 @@ mod tests {
     use imaging::Painter;
     use imaging::record::{Glyph, Scene};
     use kurbo::{Affine, BezPath, Rect, Stroke};
-    use peniko::{Color, Fill, FontData, Gradient, ImageAlphaType, ImageData, ImageFormat, Style};
+    use peniko::{Color, FontData, Gradient, ImageAlphaType, ImageData, ImageFormat};
 
     fn sample_font() -> FontData {
         FontData::new(Blob::from(vec![0_u8, 1, 2, 3, 4, 5]), 0)
@@ -1403,7 +1403,7 @@ mod tests {
             .font_size(14.0)
             .hint(true)
             .normalized_coords(&[100])
-            .draw(&Style::Fill(Fill::NonZero), glyphs);
+            .fill_glyphs(glyphs);
 
         scene
     }
@@ -1547,7 +1547,7 @@ mod tests {
                 .glyphs(&font, Color::BLACK)
                 .font_size(18.0)
                 .hint(true)
-                .draw(&Style::Fill(Fill::NonZero), glyphs);
+                .fill_glyphs(glyphs);
         }
 
         let original = SceneArchive::capture(&scene, 64, 64).unwrap();
@@ -1589,7 +1589,7 @@ mod tests {
             painter
                 .glyphs(&font, Color::BLACK)
                 .font_size(16.0)
-                .draw(&Style::Fill(Fill::NonZero), glyphs);
+                .fill_glyphs(glyphs);
         }
 
         let archive = SceneArchive::from_scene(&scene).unwrap();

@@ -9,12 +9,12 @@ use crate::{
 use glifo::Glyph as VelloGlyph;
 use imaging::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GeometryRef, GlyphRunRef,
-    GroupRef, MaskMode, PaintSink, StrokeRef,
+    GlyphStyle, GroupRef, MaskMode, PaintSink, StrokeRef,
     filter::FilterEffectsRef,
     record::{ContextNote, Scene, replay_transformed},
 };
 use kurbo::{Affine, Shape as _};
-use peniko::{Brush, ImageBrush, Style};
+use peniko::{Brush, ImageBrush};
 use std::sync::Arc;
 use vello_common::TextureId;
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
@@ -388,8 +388,8 @@ impl<'a> VelloHybridSceneSink<'a> {
             .collect::<Vec<_>>();
 
         match glyph_run.style {
-            Style::Fill(fill) => self.scene.set_fill_rule(*fill),
-            Style::Stroke(stroke) => self.scene.set_stroke(stroke.clone()),
+            GlyphStyle::Fill => self.scene.set_fill_rule(peniko::Fill::NonZero),
+            GlyphStyle::Stroke(stroke) => self.scene.set_stroke(stroke.clone()),
         }
         let result = match &mut self.resources {
             SceneSinkResources::Borrowed(resources) => {
@@ -409,8 +409,8 @@ impl<'a> VelloHybridSceneSink<'a> {
                     builder
                 };
                 match glyph_run.style {
-                    Style::Fill(_) => builder.fill_glyphs(glyphs.iter().copied()),
-                    Style::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
+                    GlyphStyle::Fill => builder.fill_glyphs(glyphs.iter().copied()),
+                    GlyphStyle::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
                 }
             }
             SceneSinkResources::Owned(cache) => {
@@ -436,8 +436,8 @@ impl<'a> VelloHybridSceneSink<'a> {
                     builder
                 };
                 match glyph_run.style {
-                    Style::Fill(_) => builder.fill_glyphs(glyphs.iter().copied()),
-                    Style::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
+                    GlyphStyle::Fill => builder.fill_glyphs(glyphs.iter().copied()),
+                    GlyphStyle::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
                 }
             }
         };
@@ -981,14 +981,11 @@ mod tests {
         let mut sink = VelloHybridSceneSink::new(&mut scene);
         imaging::Painter::new(&mut sink)
             .glyphs(&font, peniko::Color::BLACK)
-            .draw(
-                &Style::Fill(peniko::Fill::NonZero),
-                [record::Glyph {
-                    id: u32::MAX,
-                    x: 0.0,
-                    y: 0.0,
-                }],
-            );
+            .fill_glyphs([record::Glyph {
+                id: u32::MAX,
+                x: 0.0,
+                y: 0.0,
+            }]);
         assert!(matches!(
             sink.finish(),
             Err(Error::Internal("glyph rendering failed"))
@@ -1003,10 +1000,7 @@ mod tests {
         imaging::Painter::new(&mut sink)
             .glyphs(&font, peniko::Color::BLACK)
             .composite(Composite::new(peniko::Compose::Copy.into(), 1.0))
-            .draw(
-                &Style::Fill(peniko::Fill::NonZero),
-                core::iter::empty::<record::Glyph>(),
-            );
+            .fill_glyphs(core::iter::empty::<record::Glyph>());
         assert!(matches!(sink.finish(), Err(Error::UnsupportedGlyphBlend)));
     }
 

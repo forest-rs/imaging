@@ -710,7 +710,7 @@ impl imaging_wgpu::TextureImageRenderer for VelloRenderer {
 mod tests {
     use super::*;
     use imaging::{
-        Painter,
+        GlyphStyle, Painter,
         render::{ImageBufferTarget, ImageTargetError},
     };
     use imaging_wgpu::HeadlessInitError;
@@ -1257,8 +1257,8 @@ mod tests {
         ];
         for brush in &brushes {
             for style in [
-                peniko::Style::Fill(peniko::Fill::NonZero),
-                peniko::Style::Stroke(kurbo::Stroke::new(3.0)),
+                GlyphStyle::Fill,
+                GlyphStyle::Stroke(kurbo::Stroke::new(3.0)),
             ] {
                 let mut scene = Scene::new();
                 Painter::new(&mut scene)
@@ -1269,7 +1269,7 @@ mod tests {
                         ..Default::default()
                     })
                     .draw(
-                        &style,
+                        style.as_ref(),
                         [imaging::record::Glyph {
                             id: 36,
                             x: 8.0,

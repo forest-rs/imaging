@@ -13,7 +13,7 @@
 
 use imaging::{ImageRenderer, Painter, RgbaImage, record::Scene};
 use kurbo::{Affine, Vec2};
-use peniko::{Blob, Color, Fill, FontData, Style};
+use peniko::{Blob, Color, FontData};
 use skrifa::MetadataProvider as _;
 use std::sync::{Arc, OnceLock};
 
@@ -52,10 +52,7 @@ fn render(
         .font_embolden(amount)
         .transform(transform)
         .glyph_transform(glyph_transform)
-        .draw(
-            &Style::Fill(Fill::NonZero),
-            [imaging::record::Glyph { id, x: 0.0, y: 0.0 }],
-        );
+        .fill_glyphs([imaging::record::Glyph { id, x: 0.0, y: 0.0 }]);
     renderer.render_source(&mut &scene, 128, 128).unwrap()
 }
 
@@ -189,14 +186,11 @@ fn brush_and_opacity(renderer: &mut dyn ImageRenderer) {
                 .transform(Affine::translate((24.0, 70.0)))
                 .brush_transform(Some(Affine::scale(16.0)))
                 .composite(imaging::Composite::new(peniko::BlendMode::default(), 0.5))
-                .draw(
-                    &Style::Fill(Fill::NonZero),
-                    [imaging::record::Glyph {
-                        id,
-                        x: 10.0,
-                        y: 0.0,
-                    }],
-                );
+                .fill_glyphs([imaging::record::Glyph {
+                    id,
+                    x: 10.0,
+                    y: 0.0,
+                }]);
         },
     );
     let image = renderer.render_source(&mut &scene, 128, 128).unwrap();

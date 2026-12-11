@@ -6,7 +6,7 @@ use crate::vello::{self, Glyph as VelloGlyph};
 use crate::{ExternalTexture, VelloScene};
 use imaging::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GeometryRef, GlyphRunRef,
-    GroupRef, MaskColorSpace, MaskMode, PaintSink, StrokeRef,
+    GlyphStyle, GroupRef, MaskColorSpace, MaskMode, PaintSink, StrokeRef,
     record::{ContextNote, Scene, replay_transformed},
 };
 use kurbo::{Affine, Rect};
@@ -272,7 +272,11 @@ impl<'a> VelloSceneSink<'a> {
             x: glyph.x,
             y: glyph.y,
         });
-        builder.draw(glyph_run.style, glyphs);
+        let style = match glyph_run.style {
+            GlyphStyle::Fill => peniko::StyleRef::Fill(Fill::NonZero),
+            GlyphStyle::Stroke(stroke) => peniko::StyleRef::Stroke(stroke),
+        };
+        builder.draw(style, glyphs);
     }
 
     fn draw_blurred_rounded_rect(&mut self, draw: BlurredRoundedRect) {
@@ -694,7 +698,7 @@ impl PaintSink for VelloSceneSink<'_> {
 mod tests {
     use super::*;
     use imaging::{Filter, MaskRef};
-    use peniko::{Blob, Color, Fill, FontData, Style};
+    use peniko::{Blob, Color, FontData};
     use std::sync::Arc;
 
     #[test]
@@ -764,7 +768,6 @@ mod tests {
         ));
 
         let font = FontData::new(Blob::new(Arc::new(TEST_FONT_BYTES)), 0);
-        let style = Style::Fill(Fill::NonZero);
         let mut glyphs = [imaging::record::Glyph {
             id: 1,
             x: 0.0,
@@ -775,7 +778,7 @@ mod tests {
         let mut scene = VelloScene::new();
         let mut sink = VelloSceneSink::new(&mut scene, Rect::new(0.0, 0.0, 32.0, 32.0));
         sink.glyph_run(
-            GlyphRunRef::new(&font, &style, Color::BLACK)
+            GlyphRunRef::new(&font, GlyphStyle::Fill, Color::BLACK)
                 .brush_transform(Some(Affine::translate((-200.0, 0.0)))),
             &mut glyphs,
         );
