@@ -154,6 +154,15 @@ where
         record::replay(scene, self.sink);
     }
 
+    /// Replay a recording with an extra transform into the current scope.
+    ///
+    /// As in [`record::replay_transformed`], the transform prefixes the recording's
+    /// draw, clip, mask and filter transforms. Brush transforms stay local.
+    /// Enclosing scopes and subsequent draws are unaffected.
+    pub fn replay_transformed(&mut self, scene: &record::Scene, transform: Affine) {
+        record::replay_transformed(scene, self.sink, transform);
+    }
+
     /// Start configuring a fill draw. Default field values can be changed in the returned `FillBuilder`.
     ///
     /// Defaults:
@@ -650,6 +659,41 @@ mod tests {
         painter.replay(&source);
 
         assert_eq!(source, sink);
+    }
+
+    #[test]
+    fn replay_transformed_inside_opacity_group_keeps_outer_coordinates() {
+        let rect = Rect::new(0.0, 0.0, 4.0, 6.0);
+        let mut source = record::Scene::new();
+        let local = Affine::translate((2.0, 3.0));
+        Painter::new(&mut source)
+            .fill(rect, peniko::Color::WHITE)
+            .transform(local)
+            .draw();
+
+        let mut actual = record::Scene::new();
+        let mut painter = Painter::new(&mut actual);
+        painter.as_dyn().with_fill_clip(rect, |p| {
+            p.with_group(GroupRef::opacity(0.5), |p| {
+                p.replay_transformed(&source, Affine::scale(2.0));
+            });
+            p.fill_rect(rect, peniko::Color::BLACK);
+        });
+
+        let mut expected = record::Scene::new();
+        let mut painter = Painter::new(&mut expected);
+        painter.push_fill_clip(rect);
+        painter.push_group(
+            GroupRef::new().with_composite(Composite::new(peniko::BlendMode::default(), 0.5)),
+        );
+        painter
+            .fill(rect, peniko::Color::WHITE)
+            .transform(Affine::scale(2.0) * local)
+            .draw();
+        painter.pop_group();
+        painter.fill_rect(rect, peniko::Color::BLACK);
+        painter.pop_clip();
+        assert_eq!(actual, expected);
     }
 
     #[test]
