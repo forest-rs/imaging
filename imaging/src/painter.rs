@@ -5,7 +5,7 @@
 
 use core::borrow::Borrow;
 
-use crate::{AntiAliasing, BrushRef, GlyphPixelSnap, ImageBrushRef};
+use crate::{AntiAliasing, BrushRef, GlyphPixelSnap, ImageBrushRef, ImagePlacement};
 use kurbo::{Affine, BezPath, CubicBez, Line, QuadBez, Rect, RoundedRect, Stroke, Vec2};
 
 use crate::{
@@ -239,19 +239,46 @@ where
 
     /// Draw an image at its natural size with the given transform.
     ///
+    /// To fit it into a rectangle, use [`Self::draw_image_in`].
+    ///
     /// This is shorthand for filling a `0,0,width,height` rectangle with an image brush using:
     /// - fill rule: [`peniko::Fill::NonZero`]
     /// - brush transform: `None`
     /// - compositing: [`Composite::default()`]
     pub fn draw_image<'b>(&'b mut self, image: impl Into<ImageBrushRef<'b>>, transform: Affine) {
         let image = image.into();
-        let rect = Rect::new(
-            0.0,
-            0.0,
-            image.image.width() as f64,
-            image.image.height() as f64,
-        );
-        self.fill(rect, image).transform(transform).draw();
+        self.fill(image.image.bounds(), image)
+            .transform(transform)
+            .draw();
+    }
+
+    /// Fit an image into a local rectangle, cropping overflow and preserving its sampler.
+    ///
+    /// A plain [`Rect`] centers the image and preserves its aspect ratio. Pass
+    /// [`ImagePlacement`] to choose a different fit, alignment or source rectangle.
+    /// Empty images and invalid placements emit no draw (see [`ImagePlacement::resolve`]).
+    ///
+    /// ```
+    /// use imaging::{ImageFit, ImagePlacement, Painter, kurbo::Rect, peniko::ImageData};
+    ///
+    /// # fn thumbnails(painter: &mut Painter<'_>, image: &ImageData) {
+    /// let tile = Rect::new(8., 8., 72., 72.);
+    /// painter.draw_image_in(image, tile);
+    /// let next = Rect::new(80., 8., 144., 72.);
+    /// painter.draw_image_in(image, ImagePlacement::new(next, ImageFit::Cover).align(0.5, 0.));
+    /// # }
+    /// ```
+    pub fn draw_image_in<'b>(
+        &'b mut self,
+        image: impl Into<ImageBrushRef<'b>>,
+        placement: impl Into<ImagePlacement>,
+    ) {
+        let image = image.into();
+        if let Some((visible, transform)) = placement.into().resolve(image.image) {
+            self.fill(visible, image)
+                .brush_transform(Some(transform))
+                .draw();
+        }
     }
 
     /// Push a context annotation onto the context stack.
