@@ -8,14 +8,14 @@ mod filter;
 use hashbrown::HashMap;
 
 use imaging::{
-    Filter, MaskColorSpace, MaskMode,
+    Brush, Filter, MaskColorSpace, MaskMode, Pattern,
     filter::{
         FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive, FilterPrimitiveKind,
     },
 };
 use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape as _, Stroke};
 use peniko::{
-    BlendMode, Blob, Brush, ColorStop, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
+    BlendMode, Blob, ColorStop, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
     ImageData, ImageFormat, ImageQuality, InterpolationAlphaSpace, Mix, color::ColorSpaceTag,
 };
 use usvg::{Node, PaintOrder};
@@ -37,6 +37,7 @@ fn lower_root(root: &usvg::Group, transform: Affine) -> crate::plan::RenderPlan 
     let mut cx = LowerCx {
         masks: Vec::new(),
         lowered_masks: HashMap::new(),
+        patterns: HashMap::new(),
         report: RenderReport::default(),
     };
     let nodes = cx.lower_group(root, transform);
@@ -50,6 +51,7 @@ fn lower_root(root: &usvg::Group, transform: Affine) -> crate::plan::RenderPlan 
 struct LowerCx {
     masks: Vec<PlanMask>,
     lowered_masks: HashMap<usize, PlanMaskId>,
+    patterns: HashMap<*const usvg::Pattern, Pattern>,
     report: RenderReport,
 }
 
@@ -176,6 +178,11 @@ impl LowerCx {
                 usvg::FillRule::NonZero => Fill::NonZero,
                 usvg::FillRule::EvenOdd => Fill::EvenOdd,
             },
+            alpha: if matches!(brush, Brush::Pattern(_)) {
+                fill.opacity().get()
+            } else {
+                1.
+            },
             brush,
             brush_transform,
             anti_aliasing,
@@ -197,6 +204,11 @@ impl LowerCx {
             path: geometry.clone(),
             transform,
             stroke: convert_stroke(stroke),
+            alpha: if matches!(brush, Brush::Pattern(_)) {
+                stroke.opacity().get()
+            } else {
+                1.
+            },
             brush,
             brush_transform,
             anti_aliasing,
@@ -219,9 +231,28 @@ impl LowerCx {
                 Brush::Gradient(convert_radial_gradient(gradient).multiply_alpha(opacity)),
                 affine_if_non_identity(gradient.transform()),
             )),
-            usvg::Paint::Pattern(_) => {
-                self.unsupported(UnsupportedFeatureKind::PatternPaint, node_id);
-                None
+            usvg::Paint::Pattern(source) => {
+                let rect = convert_rect(source.rect());
+                let key = std::sync::Arc::as_ptr(source);
+                let pattern = if let Some(tile) = self.patterns.get(&key) {
+                    tile.clone()
+                } else {
+                    let before = self.report.unsupported_features.len();
+                    let nodes = self.lower_group(source.root(), Affine::IDENTITY);
+                    if self.report.unsupported_features.len() != before {
+                        self.unsupported(UnsupportedFeatureKind::PatternPaint, node_id);
+                        return None;
+                    }
+                    // usvg resolves content units and the view box relative to the tile origin.
+                    let scene = crate::emit::record_tile(&self.masks, &nodes);
+                    let tile =
+                        Pattern::new(scene, Rect::from_origin_size(Point::ZERO, rect.size()));
+                    self.patterns.insert(key, tile.clone());
+                    tile
+                };
+                let placement = convert_transform(source.transform())
+                    * Affine::translate(rect.origin().to_vec2());
+                Some((Brush::Pattern(pattern), Some(placement)))
             }
         }
     }
@@ -426,6 +457,7 @@ impl LowerCx {
                     transform,
                     fill_rule: node_fill_rule,
                     brush: Brush::Solid(peniko::Color::WHITE),
+                    alpha: 1.,
                     brush_transform: None,
                     anti_aliasing: imaging::AntiAliasing::Enabled,
                 })])

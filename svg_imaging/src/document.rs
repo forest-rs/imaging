@@ -477,11 +477,17 @@ mod tests {
 
     #[test]
     fn falls_back_to_unfiltered_content_when_a_filter_image_cannot_be_lowered() {
-        let (scene, report) = render_filter_test(
+        // Keep a readable PNG header, but omit the pixel data so lowering fails.
+        let mut png = png_1x1_red();
+        png.truncate(33);
+        let options = parse_options_with_string_image(
+            "memory:broken.png",
+            usvg::ImageKind::PNG(Arc::new(png)),
+        );
+        let document = SvgDocument::from_str(
             "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'>
                 <defs>
-                    <pattern id='p' width='.5' height='.5'><rect width='4' height='4'/></pattern>
-                    <rect id='image' width='20' height='20' fill='url(#p)'/>
+                    <image id='image' width='20' height='20' href='memory:broken.png'/>
                     <filter id='first'><feOffset dx='1'/></filter>
                     <filter id='unsupported'><feImage href='#image'/></filter>
                 </defs>
@@ -489,7 +495,14 @@ mod tests {
                     <rect width='20' height='20' fill='red'/>
                 </g>
             </svg>",
-        );
+            &options,
+        )
+        .unwrap();
+        let mut scene = record::Scene::new();
+        let report = document
+            .render(&mut Painter::new(&mut scene), &RenderOptions::default())
+            .unwrap();
+        scene.validate().unwrap();
         assert_eq!(
             report.unsupported_features,
             [crate::UnsupportedFeature {
@@ -508,6 +521,39 @@ mod tests {
         let group = scene.group(*group);
         assert!(group.filters.as_ref().is_empty());
         assert_eq!(group.composite.alpha, 0.5);
+    }
+
+    #[test]
+    fn lowers_repeating_scene_paints() {
+        let (scene, report) = render_filter_test(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'>
+                <defs><pattern id='p' patternUnits='userSpaceOnUse' width='6' height='4'>
+                    <rect width='3' height='4' fill='red'/>
+                </pattern></defs>
+                <rect width='24' height='12' fill='url(#p)'/>
+                <path d='M0 18H24' fill='none' stroke='url(#p)' stroke-width='4'/>
+            </svg>",
+        );
+        assert!(report.is_fully_supported(), "{report:?}");
+        let [record::Command::Draw(fill), record::Command::Draw(stroke)] = scene.commands() else {
+            panic!("expected one fill and one stroke");
+        };
+        let record::Draw::Fill {
+            brush: Brush::Pattern(a),
+            ..
+        } = scene.draw_op(*fill)
+        else {
+            panic!("expected a pattern fill");
+        };
+        let record::Draw::Stroke {
+            brush: Brush::Pattern(b),
+            ..
+        } = scene.draw_op(*stroke)
+        else {
+            panic!("expected a pattern stroke");
+        };
+        assert!(std::ptr::eq(a.scene(), b.scene()));
+        assert_eq!(a.tile(), kurbo::Rect::new(0., 0., 6., 4.));
     }
 
     fn render_filter_test(svg: &str) -> (record::Scene, crate::RenderReport) {

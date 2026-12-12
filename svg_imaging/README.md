@@ -35,8 +35,8 @@ Current support includes path fills and strokes, gradients, paint order, isolate
 compositing, clip paths including unions of independently filled children and referenced
 clip-path chains, nested and referenced masks lowered through reusable `imaging` mask
 definitions, text lowered through `usvg`'s flattened vector output, nested SVG
-`<image>` nodes, and raster PNG/JPEG/GIF/WebP `<image>` nodes. Pattern paints are reported
-as unsupported. SVG `crispEdges` and `optimizeSpeed` request binary path coverage.
+`<image>` nodes, and raster PNG/JPEG/GIF/WebP `<image>` nodes. Repeating patterns retain their
+scene, tile placement and paint opacity for fills and strokes. SVG `crispEdges` and `optimizeSpeed` request binary path coverage.
 Linear-light gradients and luminance masks depend on the Imaging backend.
 
 Filter lowering preserves the normalized SVG primitives, resolved inputs, color spaces, and
