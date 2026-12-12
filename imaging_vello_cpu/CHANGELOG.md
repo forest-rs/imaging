@@ -25,6 +25,7 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
   a specific Vello CPU error. Use `render_scene` in place of `render_scene_with_context`.
 - Updated Vello CPU and Vello Common to 0.5 and Glifo to 0.6.
 - Resizing reuses the render context and glyph resources while clearing cached masks.
+- Repeated image and pattern draws can share the last converted pixmap within a frame.
 
 ### Fixed
 
