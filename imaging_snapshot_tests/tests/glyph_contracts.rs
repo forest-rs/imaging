@@ -519,6 +519,20 @@ backend_tests!(vello_hybrid, gpu::vello_hybrid());
 
 #[cfg(feature = "tiny_skia")]
 #[test]
+fn tiny_skia_subpixel_mask_is_independent_of_cache_history() {
+    use imaging_tiny_skia::TinySkiaRenderer;
+    let mut renderer = TinySkiaRenderer::new();
+    let _ = descender(&mut renderer, GlyphPixelSnap::None, -0.5);
+    let warm = descender(&mut renderer, GlyphPixelSnap::None, 0.5);
+    let cold = descender(&mut TinySkiaRenderer::new(), GlyphPixelSnap::None, 0.5);
+    assert!(
+        warm == cold,
+        "a glyph cached above the origin changed the next frame"
+    );
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
 fn tiny_skia_reuses_only_the_requested_font_instance() {
     use imaging_tiny_skia::TinySkiaRenderer;
 

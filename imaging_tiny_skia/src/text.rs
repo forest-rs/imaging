@@ -59,9 +59,19 @@ pub(super) struct GlyphKeyInput {
     pub(super) skew: Option<f32>,
 }
 
+const GLYPH_SUBPIXEL_BINS: f32 = 8.0;
+
 impl GlyphCacheKey {
+    // Integer placement belongs to the draw. Signed fract() on an absolute
+    // position would give different masks for -0.5 and 0.5 under the same key.
+    fn raster_offset(&self) -> swash::zeno::Vector {
+        swash::zeno::Vector::new(
+            f32::from(self.x_bin) / GLYPH_SUBPIXEL_BINS,
+            f32::from(self.y_bin) / GLYPH_SUBPIXEL_BINS,
+        )
+    }
+
     pub(super) fn new(input: GlyphKeyInput) -> (Self, f32, f32) {
-        const GLYPH_SUBPIXEL_BINS: f32 = 8.0;
         let font_size_bits = input.font_size.to_bits();
         let x_floor = input.x.floor();
         let y_floor = if input.hint {
@@ -120,8 +130,6 @@ struct GlyphRasterRequest<'a> {
     hint: bool,
     embolden: Vec2,
     skew: Option<f32>,
-    offset_x: f32,
-    offset_y: f32,
 }
 
 fn cache_glyph(caches: &mut RendererCaches, request: GlyphRasterRequest<'_>) -> Option<Arc<Glyph>> {
@@ -203,7 +211,7 @@ fn raster_emboldened_outline(
             swash::zeno::Angle::ZERO,
         )
     });
-    let offset = swash::zeno::Vector::new(request.offset_x.fract(), request.offset_y.fract());
+    let offset = request.cache_key.raster_offset();
     let mut data = Vec::new();
     let placement = swash::zeno::Mask::new(&commands)
         .format(Format::Alpha)
@@ -260,10 +268,7 @@ fn cache_glyph_miss(
     let mut render = Render::new(sources);
     render
         .format(Format::Alpha)
-        .offset(swash::zeno::Vector::new(
-            request.offset_x.fract(),
-            request.offset_y.fract(),
-        ));
+        .offset(request.cache_key.raster_offset());
     if let Some(angle) = request.skew {
         render.transform(Some(swash::zeno::Transform::skew(
             swash::zeno::Angle::from_degrees(angle),
@@ -516,8 +521,6 @@ fn draw_solid_color_glyphs_into_layer<'a>(
                 hint: run.pixel_snap.hints(),
                 embolden,
                 skew,
-                offset_x: new_x + f32::from(cache_key.x_bin) / 8.0,
-                offset_y: new_y + f32::from(cache_key.y_bin) / 8.0,
                 cache_key,
             },
         );
