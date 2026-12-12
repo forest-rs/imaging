@@ -18,7 +18,8 @@ impl SnapshotCase for GmGlyphRuns {
     }
 
     fn vello_max_diff_pixels(&self) -> u64 {
-        4
+        // On macOS the skewed stroke can differ by one blue level at five edge pixels.
+        5
     }
 
     fn run(&self, sink: &mut dyn PaintSink, width: f64, height: f64) {
