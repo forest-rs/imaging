@@ -17,6 +17,7 @@ use kurbo::{Affine, Circle, Line, Stroke};
 use peniko::{Blob, Color, FontData};
 
 fn check(renderer: &mut dyn ImageRenderer) {
+    check_stroke_bounds(renderer);
     let font = FontData::new(
         Blob::from(include_bytes!("../../test_assets/fonts/NotoSans-RobotoFlex-test.ttc").to_vec()),
         1,
@@ -62,6 +63,62 @@ fn check(renderer: &mut dyn ImageRenderer) {
     assert_eq!(full, [[true; 3]; 2], "missing interior coverage");
     assert_eq!(partial, [[false; 3], [true; 3]], "fill, stroke, glyph");
 }
+
+fn check_stroke_bounds(renderer: &mut dyn ImageRenderer) {
+    use kurbo::{BezPath, Cap, Join};
+
+    let mut scene = Scene::new();
+    Painter::new(&mut scene)
+        .stroke(
+            Line::new((0., 0.), (20., 20.)),
+            &Stroke::new(12.)
+                .with_caps(Cap::Square)
+                .with_join(Join::Round),
+            Color::WHITE,
+        )
+        .transform(Affine::translate((32.25, 18.5)) * Affine::scale_non_uniform(3., 1.5))
+        .draw();
+    check_stroke_pixels(renderer, &scene);
+
+    // The miter reaches almost four half-widths above the join at y=48.
+    let mut path = BezPath::new();
+    path.move_to((48., 108.));
+    path.line_to((64., 48.));
+    path.line_to((80., 108.));
+    let mut scene = Scene::new();
+    Painter::new(&mut scene)
+        .stroke(
+            &path,
+            &Stroke::new(12.).with_join(Join::Miter).with_miter_limit(4.),
+            Color::WHITE,
+        )
+        .draw();
+    let top = check_stroke_pixels(renderer, &scene);
+    assert!(top < 30, "expected a visible miter tip, got top row {top}");
+}
+
+fn check_stroke_pixels(renderer: &mut dyn ImageRenderer, mut scene: &Scene) -> usize {
+    use imaging::record::PaintBounds;
+    use kurbo::Point;
+
+    let PaintBounds::Bounded(bounds) = scene.paint_bounds().unwrap() else {
+        panic!("expected finite stroke bounds");
+    };
+    let pixels = renderer.render_source(&mut scene, 128, 128).unwrap();
+    let mut top = None;
+    for (i, pixel) in pixels.data.as_chunks::<4>().0.iter().enumerate() {
+        if pixel[3] != 0 {
+            let center = Point::new((i % 128) as f64 + 0.5, (i / 128) as f64 + 0.5);
+            assert!(
+                bounds.inflate(0.5, 0.5).contains(center),
+                "{center:?} outside {bounds:?}"
+            );
+            top.get_or_insert(i / 128);
+        }
+    }
+    top.expect("the stroke must produce visible pixels")
+}
+
 #[cfg(feature = "tiny_skia")]
 #[test]
 fn tiny_skia() {
