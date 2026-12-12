@@ -18,7 +18,7 @@ fn archive_commands_are_discoverable_from_cli_help() {
         .unwrap();
     assert!(help.status.success());
     let help = String::from_utf8(help.stdout).unwrap();
-    for command in ["inspect", "validate", "replay"] {
+    for command in ["inspect", "validate", "replay", "render-svg"] {
         assert!(help.contains(command), "{help}");
     }
 

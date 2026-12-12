@@ -9,15 +9,18 @@ use std::iter::Peekable;
 use std::process::ExitCode;
 
 mod archive;
+mod render;
 mod replay;
+mod svg;
 
 const HELP: &str = "\
 Usage: imaging <command>
 
 Commands:
-  inspect   List what a scene archive contains
-  validate  Check archive integrity and drawing semantics
-  replay    Render a scene archive to PNG
+  inspect     List what a scene archive contains
+  validate    Check archive integrity and drawing semantics
+  replay      Render a scene archive to PNG
+  render-svg  Render an SVG to PNG and optionally capture it
 
 Use imaging <command> --help for command options.";
 
@@ -30,6 +33,7 @@ fn main() -> ExitCode {
         Some("inspect") => return dispatch(args, archive::INSPECT_HELP, archive::inspect),
         Some("validate") => return dispatch(args, archive::VALIDATE_HELP, archive::validate),
         Some("replay") => return dispatch(args, replay::HELP, replay::run),
+        Some("render-svg") => return dispatch(args, svg::HELP, svg::run),
         _ => {
             eprintln!("unknown command {command:?}\n\n{HELP}");
             return ExitCode::from(2);

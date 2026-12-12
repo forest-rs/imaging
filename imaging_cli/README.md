@@ -1,6 +1,7 @@
 # imaging_cli
 
-The `imaging` command-line tool works with Imaging scene captures. Start with `imaging --help`.
+The `imaging` command-line tool works with Imaging scene captures and SVG documents. Start with
+`imaging --help`.
 
 ## Inspect and validate
 
@@ -28,11 +29,33 @@ The command also accepts `.zip` captures. The preview command
 cargo run -p imaging_cli -- replay test_assets/archives/overstory-dashboard.imgscene out.png
 ```
 
-Replay uses Skia CPU. Use `--backend vello-cpu` to reproduce Vello CPU behavior. The
-command prints validation errors, advisory diagnostics, and backend errors to stderr.
+Replay defaults to Skia CPU. Use `--backend tiny-skia` or `--backend vello-cpu` to reproduce
+behavior on another CPU backend. Validation errors, advisory diagnostics and backend errors
+go to stderr.
 
 To override the recorded dimensions or open a drawing-only archive, supply the size before the output path.
 
 ```sh
 cargo run -p imaging_cli -- replay test_assets/archives/showcase.imgscene 512 512 out.png
 ```
+
+## Render and capture an SVG
+
+Render a trusted SVG or SVGZ at its intrinsic size with Skia CPU. The importer can
+read local images referenced by the document. Relative paths resolve beside the SVG.
+
+```sh
+imaging render-svg illustration.svg preview.png
+imaging render-svg --backend tiny-skia --capture illustration.imgscene illustration.svg tiny.png
+imaging replay --backend vello-cpu illustration.imgscene vello.png
+```
+
+Use `--capture` to save the drawing before rendering. If the chosen backend rejects
+an effect, you can still inspect the capture or try another renderer. The capture
+contains the drawing produced by the SVG adapter, including resolved images and
+text outlines. SVG features the adapter approximated or skipped are reported on
+stderr. Those warnings are separate from the captured drawing.
+
+Text uses installed fonts by default. For reproducible outlines, use
+`--font path/to/font.ttf` to restrict font lookup to one font file. Text without a
+matching font or glyph may be missing. Replay needs neither the SVG nor its fonts.
