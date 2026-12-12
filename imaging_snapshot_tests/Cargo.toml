@@ -15,7 +15,7 @@ imaging_skia = { optional = true, workspace = true }
 imaging_tiny_skia = { optional = true, workspace = true }
 imaging_vello = { optional = true, workspace = true }
 imaging_vello_cpu = { optional = true, workspace = true }
-imaging_vello_hybrid = { optional = true, workspace = true }
+imaging_vello_gpu = { optional = true, workspace = true }
 imaging_wgpu = { optional = true, workspace = true }
 kurbo = { default-features = true, workspace = true }
 peniko = { default-features = true, workspace = true }
@@ -38,5 +38,5 @@ vello_cpu = ["dep:imaging_vello_cpu"]
 skia = ["dep:imaging_skia"]
 skia_gpu = ["skia", "imaging_skia/gpu", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]
 tiny_skia = ["dep:imaging_tiny_skia"]
-vello_hybrid = ["dep:imaging_vello_hybrid", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]
+vello_gpu = ["dep:imaging_vello_gpu", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]
 vello = ["dep:imaging_vello", "dep:imaging_wgpu", "dep:pollster", "dep:wgpu"]

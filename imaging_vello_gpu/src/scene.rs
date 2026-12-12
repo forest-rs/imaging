@@ -7,12 +7,12 @@ use vello_common::TextureId;
 
 use crate::image_registry::ImageTexture;
 
-/// An encoded hybrid scene that keeps its uploaded images alive.
+/// An encoded Vello GPU scene that keeps its uploaded images alive.
 ///
 /// Scenes recorded with a renderer must be rendered by that same renderer. Cache eviction
 /// and clearing do not release images while a scene still references them.
 #[derive(Debug)]
-pub struct VelloHybridScene {
+pub struct VelloGpuScene {
     pub(crate) native: vello_gpu::Scene,
     pub(crate) level: vello_gpu::Level,
     pub(crate) masks: Vec<crate::luminance::LuminanceMask>,
@@ -20,7 +20,7 @@ pub struct VelloHybridScene {
     pub(crate) renderer: Option<Arc<()>>,
 }
 
-impl VelloHybridScene {
+impl VelloGpuScene {
     /// Create an empty scene with the given viewport dimensions.
     #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
@@ -72,7 +72,7 @@ impl VelloHybridScene {
 
     /// Borrow the underlying native scene without releasing its image references.
     ///
-    /// Use [`crate::VelloHybridRenderer`] to render the scene with its retained image bindings.
+    /// Use [`crate::VelloGpuRenderer`] to render the scene with its retained image bindings.
     #[must_use]
     pub fn native(&self) -> &vello_gpu::Scene {
         &self.native

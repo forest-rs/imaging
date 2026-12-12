@@ -2,7 +2,7 @@
 
 # Imaging Vello
 
-**Vello GPU backend for the imaging command stream.**
+**Vello Research backend for the imaging command stream.**
 
 [![Latest published version.](https://img.shields.io/crates/v/imaging_vello.svg)](https://crates.io/crates/imaging_vello)
 [![Documentation build status.](https://img.shields.io/docsrs/imaging_vello.svg)](https://docs.rs/imaging_vello)
@@ -21,7 +21,7 @@ Full documentation at https://github.com/orium/cargo-rdme -->
 
 <!-- cargo-rdme start -->
 
-Vello backend for `imaging`.
+Vello Research backend for `imaging`.
 
 This crate provides a headless CPU/GPU renderer that consumes encoded [`VelloScene`] values
 and renders them to GPU targets or RGBA8 image data using `vello` + `wgpu`.

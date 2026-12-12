@@ -77,13 +77,13 @@ pub trait SnapshotCase: Sync {
         0
     }
 
-    /// Maximum number of pixels allowed to differ for Vello GPU snapshots.
+    /// Maximum number of pixels allowed to differ for Vello Research snapshots.
     fn vello_max_diff_pixels(&self) -> u64 {
         0
     }
 
-    /// Maximum number of pixels allowed to differ for Vello hybrid snapshots.
-    fn vello_hybrid_max_diff_pixels(&self) -> u64 {
+    /// Maximum number of pixels allowed to differ for Vello GPU snapshots.
+    fn vello_gpu_max_diff_pixels(&self) -> u64 {
         0
     }
 

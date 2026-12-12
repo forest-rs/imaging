@@ -1325,7 +1325,7 @@ dependencies = [
  "imaging_skia",
  "imaging_tiny_skia",
  "imaging_vello_cpu",
- "imaging_vello_hybrid",
+ "imaging_vello_gpu",
  "imaging_wgpu",
  "pollster",
  "serde_json",
@@ -1393,7 +1393,7 @@ dependencies = [
  "imaging_tiny_skia",
  "imaging_vello",
  "imaging_vello_cpu",
- "imaging_vello_hybrid",
+ "imaging_vello_gpu",
  "imaging_wgpu",
  "kompari",
  "kurbo",
@@ -1448,7 +1448,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "imaging_vello_hybrid"
+name = "imaging_vello_gpu"
 version = "0.0.3"
 dependencies = [
  "glifo",
@@ -1480,7 +1480,7 @@ dependencies = [
  "imaging_scene_io",
  "imaging_tiny_skia",
  "imaging_vello_cpu",
- "imaging_vello_hybrid",
+ "imaging_vello_gpu",
  "imaging_wgpu",
  "pollster",
  "wgpu",

@@ -1,11 +1,11 @@
 <div align="center">
 
-# Imaging Vello Hybrid
+# Imaging Vello GPU
 
-**Vello hybrid CPU/GPU backend for the imaging command stream.**
+**Vello GPU backend for the imaging command stream.**
 
-[![Latest published version.](https://img.shields.io/crates/v/imaging_vello_hybrid.svg)](https://crates.io/crates/imaging_vello_hybrid)
-[![Documentation build status.](https://img.shields.io/docsrs/imaging_vello_hybrid.svg)](https://docs.rs/imaging_vello_hybrid)
+[![Latest published version.](https://img.shields.io/crates/v/imaging_vello_gpu.svg)](https://crates.io/crates/imaging_vello_gpu)
+[![Documentation build status.](https://img.shields.io/docsrs/imaging_vello_gpu.svg)](https://docs.rs/imaging_vello_gpu)
 [![Apache 2.0 or MIT license.](https://img.shields.io/badge/license-Apache--2.0_OR_MIT-blue.svg)](#license)
 \
 [![GitHub Actions CI status.](https://img.shields.io/github/actions/workflow/status/forest-rs/imaging/ci.yml?logo=github&label=CI)](https://github.com/forest-rs/imaging/actions)
@@ -14,29 +14,29 @@
 
 <!-- We use cargo-rdme to update the README with the contents of lib.rs.
 To edit the following section, update it in lib.rs, then run:
-cargo rdme --workspace-project=imaging_vello_hybrid --heading-base-level=0
+cargo rdme --workspace-project=imaging_vello_gpu --heading-base-level=0
 Full documentation at https://github.com/orium/cargo-rdme -->
 
 <!-- Intra-doc links used in lib.rs may be evaluated here. -->
 
 <!-- cargo-rdme start -->
 
-Vello hybrid backend for `imaging`.
+Vello GPU backend for `imaging`.
 
 This crate provides a headless CPU/GPU renderer that consumes native
-[`VelloHybridScene`] values and renders them to GPU targets or RGBA8 image data using
+[`VelloGpuScene`] values and renders them to GPU targets or RGBA8 image data using
 `vello_gpu` + `wgpu`.
 
-Semantic [`imaging::record::Scene`] values can be lowered to native hybrid scenes through
-[`VelloHybridRenderer::encode_scene`].
+Semantic [`imaging::record::Scene`] values can be lowered to native Vello GPU scenes through
+[`VelloGpuRenderer::encode_scene`].
 
 In UI integrations, the host application should usually own the `wgpu` device, queue, and
-presentation targets, then pass those handles into [`VelloHybridRenderer`].
+presentation targets, then pass those handles into [`VelloGpuRenderer`].
 
 Recorded scenes with inline image brushes are uploaded through a renderer-scoped image registry
 and bound as sampled textures. Encoded scenes retain these uploads
-until reset or dropped. Use [`VelloHybridSceneSink::with_renderer`]
-when recording directly into a native [`VelloHybridScene`] and you want the same image
+until reset or dropped. Use [`VelloGpuSceneSink::with_renderer`]
+when recording directly into a native [`VelloGpuScene`] and you want the same image
 support.
 
 Alpha masks render the mask scene into an isolated `DestIn` layer, preserving its paint,
@@ -53,14 +53,14 @@ Blurred rounded rectangles use the renderer's native analytic draw.
 Synthetic emboldening expands the outline by the requested amount in font-size
 pixels before the glyph and run transforms are applied.
 
-# Migrating to Vello GPU 0.4
+# Render targets
 
 When rendering into a caller-provided texture view, pass the full texture width and
 height and use a view of mip level zero. A size mismatch returns
-[`Error::InvalidTargetDimensions`]. [`VelloHybridRenderer`] supplies the texture bindings
-for encoded images when rendering a [`VelloHybridScene`].
+[`Error::InvalidTargetDimensions`]. [`VelloGpuRenderer`] supplies the texture bindings
+for encoded images when rendering a [`VelloGpuScene`].
 
-# Select a `wgpu` Backend
+# Select a `wgpu` backend
 
 Applications choose which graphics backends to compile through their own `wgpu` dependency.
 This `Cargo.toml` entry selects Metal on macOS.
@@ -70,17 +70,16 @@ This `Cargo.toml` entry selects Metal on macOS.
 wgpu = { version = "30.0.2", default-features = false, features = ["metal"] }
 ```
 
-If you previously relied on `imaging_vello_hybrid` to enable the `wgpu` defaults, add
-`wgpu = "30.0.2"` to keep using the default backends.
+To use the default backends, add `wgpu = "30.0.2"` instead.
 
-# Render A Recorded Scene
+# Render a recorded scene
 
 Record commands into [`imaging::record::Scene`], then render them with
-[`VelloHybridRenderer`].
+[`VelloGpuRenderer`].
 
 ```rust
 use imaging::{Painter, record};
-use imaging_vello_hybrid::VelloHybridRenderer;
+use imaging_vello_gpu::VelloGpuRenderer;
 use kurbo::Rect;
 use peniko::{Brush, Color};
 
@@ -93,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &paint);
     }
 
-    let mut renderer = VelloHybridRenderer::new(device, queue);
+    let mut renderer = VelloGpuRenderer::new(device, queue);
     let native = renderer.encode_scene(&scene, 128, 128)?;
     let image = renderer.render(&native, 128, 128)?;
     assert_eq!(image.width, 128);
@@ -101,24 +100,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-# Record A Hybrid Scene
+# Record a Vello GPU scene
 
 If you want a backend-native retained scene without owning a full renderer, wrap an existing
-[`VelloHybridScene`] with [`VelloHybridSceneSink`].
+[`VelloGpuScene`] with [`VelloGpuSceneSink`].
 
 ```rust
 use imaging::Painter;
-use imaging_vello_hybrid::{VelloHybridScene, VelloHybridSceneSink};
+use imaging_vello_gpu::{VelloGpuScene, VelloGpuSceneSink};
 use kurbo::Rect;
 use peniko::{Brush, Color};
 
-fn main() -> Result<(), imaging_vello_hybrid::Error> {
+fn main() -> Result<(), imaging_vello_gpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0x1d, 0x4e, 0x89));
-    let mut scene = VelloHybridScene::new(128, 128);
+    let mut scene = VelloGpuScene::new(128, 128);
     scene.reset();
 
     {
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         let mut painter = Painter::new(&mut sink);
         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &paint);
         sink.finish()?;
@@ -128,23 +127,23 @@ fn main() -> Result<(), imaging_vello_hybrid::Error> {
 }
 ```
 
-Use [`VelloHybridSceneSink::with_renderer`] instead when the scene uses image brushes.
+Use [`VelloGpuSceneSink::with_renderer`] instead when the scene uses image brushes.
 
-# Record Image Brushes
+# Record image brushes
 
-Use [`VelloHybridSceneSink::with_renderer`] when recording image brushes directly into a
-native [`VelloHybridScene`]. The sink uploads images through the renderer and reuses them
+Use [`VelloGpuSceneSink::with_renderer`] when recording image brushes directly into a
+native [`VelloGpuScene`]. The sink uploads images through the renderer and reuses them
 across later recordings and renders.
 
 ```rust
 use std::sync::Arc;
 
 use imaging::Painter;
-use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, VelloHybridSceneSink};
+use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, VelloGpuSceneSink};
 use kurbo::Rect;
 use peniko::{Blob, Brush, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
-fn main() -> Result<(), imaging_vello_hybrid::Error> {
+fn main() -> Result<(), imaging_vello_gpu::Error> {
     let image = ImageData {
         data: Blob::new(Arc::new([
             0xff, 0x20, 0x20, 0xff, 0x20, 0xff, 0x20, 0xff, 0x20, 0x20, 0xff, 0xff, 0xff,
@@ -157,12 +156,12 @@ fn main() -> Result<(), imaging_vello_hybrid::Error> {
     };
     let brush = Brush::Image(ImageBrush::new(image));
 
-    let mut renderer = VelloHybridRenderer::new(device, queue);
-    let mut scene = VelloHybridScene::new(128, 128);
+    let mut renderer = VelloGpuRenderer::new(device, queue);
+    let mut scene = VelloGpuScene::new(128, 128);
     scene.reset();
 
     {
-        let mut sink = VelloHybridSceneSink::with_renderer(&mut scene, &mut renderer);
+        let mut sink = VelloGpuSceneSink::with_renderer(&mut scene, &mut renderer);
         let mut painter = Painter::new(&mut sink);
         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &brush);
         sink.finish()?;
@@ -174,35 +173,35 @@ fn main() -> Result<(), imaging_vello_hybrid::Error> {
 }
 ```
 
-# Render An Encoded Hybrid Scene
+# Render an encoded Vello GPU scene
 
-If you already have a native hybrid scene, hand it directly to [`VelloHybridRenderer`].
+If you already have a [`VelloGpuScene`], pass it directly to [`VelloGpuRenderer`].
 
 ```rust
 use imaging::Painter;
-use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, VelloHybridSceneSink};
+use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, VelloGpuSceneSink};
 use kurbo::Rect;
 use peniko::{Brush, Color};
 
-fn main() -> Result<(), imaging_vello_hybrid::Error> {
+fn main() -> Result<(), imaging_vello_gpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
-    let mut scene = VelloHybridScene::new(128, 128);
+    let mut scene = VelloGpuScene::new(128, 128);
     scene.reset();
 
     {
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         let mut painter = Painter::new(&mut sink);
         painter.fill_rect(Rect::new(16.0, 16.0, 112.0, 112.0), &paint);
         sink.finish()?;
     }
 
-    let mut renderer = VelloHybridRenderer::new(device, queue);
+    let mut renderer = VelloGpuRenderer::new(device, queue);
     let image = renderer.render(&scene, 128, 128)?;
     assert_eq!(image.width, 128);
     Ok(())
 }
 ```
-# External Images
+# External images
 
 Bind a caller-owned texture to an [`imaging::ExternalImage`], then use it through the
 normal image brush or drawing API. Encoded scenes retain their bindings after unbinding.
@@ -226,11 +225,14 @@ let output = renderer.render(&encoded, 2, 2)?;
 <!-- cargo-rdme end -->
 
 [`imaging::record::Scene`]: https://docs.rs/imaging/latest/imaging/record/struct.Scene.html
-[`VelloHybridRenderer`]: https://docs.rs/imaging_vello_hybrid/latest/imaging_vello_hybrid/struct.VelloHybridRenderer.html
-[`VelloHybridRenderer::encode_scene`]: https://docs.rs/imaging_vello_hybrid/latest/imaging_vello_hybrid/struct.VelloHybridRenderer.html#method.encode_scene
-[`VelloHybridSceneSink`]: https://docs.rs/imaging_vello_hybrid/latest/imaging_vello_hybrid/struct.VelloHybridSceneSink.html
-[`VelloHybridSceneSink::with_renderer`]: https://docs.rs/imaging_vello_hybrid/latest/imaging_vello_hybrid/struct.VelloHybridSceneSink.html#method.with_renderer
-[`vello_gpu::Scene`]: https://docs.rs/vello_gpu/latest/vello_gpu/struct.Scene.html
+[`VelloGpuRenderer`]: https://docs.rs/imaging_vello_gpu/latest/imaging_vello_gpu/struct.VelloGpuRenderer.html
+[`VelloGpuRenderer::encode_scene`]: https://docs.rs/imaging_vello_gpu/latest/imaging_vello_gpu/struct.VelloGpuRenderer.html#method.encode_scene
+[`VelloGpuSceneSink`]: https://docs.rs/imaging_vello_gpu/latest/imaging_vello_gpu/struct.VelloGpuSceneSink.html
+[`VelloGpuSceneSink::with_renderer`]: https://docs.rs/imaging_vello_gpu/latest/imaging_vello_gpu/struct.VelloGpuSceneSink.html#method.with_renderer
+[`VelloGpuScene`]: https://docs.rs/imaging_vello_gpu/latest/imaging_vello_gpu/struct.VelloGpuScene.html
+[`imaging::ExternalImage`]: https://docs.rs/imaging/latest/imaging/struct.ExternalImage.html
+[`Error::InvalidTargetDimensions`]: https://docs.rs/imaging_vello_gpu/latest/imaging_vello_gpu/enum.Error.html#variant.InvalidTargetDimensions
+[`Error::UnsupportedFilter`]: https://docs.rs/imaging_vello_gpu/latest/imaging_vello_gpu/enum.Error.html#variant.UnsupportedFilter
 
 ## Minimum supported Rust Version (MSRV)
 
@@ -263,7 +265,7 @@ as defined in the Apache-2.0 license, shall be dual licensed as above, without a
 
 ## Caller-owned encoding
 
-`VelloHybridRenderer::encode_to_texture_view` appends rendering to a caller-owned
+`VelloGpuRenderer::encode_to_texture_view` appends rendering to a caller-owned
 command encoder. Existing `render_to_texture_view` callers need no migration;
 they still submit immediately. Use the encoding method for timestamp queries or
 to combine rendering and presentation work in one submission. Submit on the same

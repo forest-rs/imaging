@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Vello backend for `imaging`.
+//! Vello Research backend for `imaging`.
 //!
 //! This crate provides a headless CPU/GPU renderer that consumes encoded [`VelloScene`] values
 //! and renders them to GPU targets or RGBA8 image data using `vello` + `wgpu`.

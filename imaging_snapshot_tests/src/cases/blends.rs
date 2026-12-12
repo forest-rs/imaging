@@ -41,7 +41,7 @@ impl SnapshotCase for GmBlendGrid {
         32
     }
 
-    fn vello_hybrid_max_diff_pixels(&self) -> u64 {
+    fn vello_gpu_max_diff_pixels(&self) -> u64 {
         // Color dodge is discontinuous at backdrop 0/source 1. Metal implementations
         // differ at two pixels where the gradients meet that boundary.
         2

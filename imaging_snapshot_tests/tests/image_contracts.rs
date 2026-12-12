@@ -8,7 +8,7 @@
     feature = "vello_cpu",
     feature = "skia",
     feature = "vello",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 
 use imaging::{Painter, RgbaImage, record::Scene};
@@ -134,7 +134,7 @@ fn skia_raster_images() {
     check_external_rejection(&mut renderer);
 }
 
-#[cfg(any(feature = "skia_gpu", feature = "vello", feature = "vello_hybrid"))]
+#[cfg(any(feature = "skia_gpu", feature = "vello", feature = "vello_gpu"))]
 fn check_gpu_raster_images<R: imaging_wgpu::TextureRenderer>() {
     let Some(mut renderer) = imaging_snapshot_tests::gpu::renderer::<R>() else {
         return;
@@ -155,7 +155,7 @@ fn vello_raster_images() {
 }
 
 #[test]
-#[cfg(feature = "vello_hybrid")]
-fn hybrid_raster_images() {
-    check_gpu_raster_images::<imaging_vello_hybrid::VelloHybridRenderer>();
+#[cfg(feature = "vello_gpu")]
+fn vello_gpu_raster_images() {
+    check_gpu_raster_images::<imaging_vello_gpu::VelloGpuRenderer>();
 }

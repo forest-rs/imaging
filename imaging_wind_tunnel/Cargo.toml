@@ -16,7 +16,7 @@ name = "reuse"
 harness = false
 
 [[bench]]
-name = "hybrid"
+name = "vello_gpu"
 harness = false
 
 [dev-dependencies]
@@ -25,7 +25,7 @@ imaging = { features = ["std"], workspace = true }
 imaging_scene_io.workspace = true
 imaging_tiny_skia.workspace = true
 imaging_vello_cpu.workspace = true
-imaging_vello_hybrid.workspace = true
+imaging_vello_gpu.workspace = true
 imaging_wgpu.workspace = true
 pollster.workspace = true
 wgpu = { features = ["dx12", "metal", "vulkan"], workspace = true }

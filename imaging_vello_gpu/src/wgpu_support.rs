@@ -114,14 +114,14 @@ pub(crate) fn read_texture_into_target(
     validate_target_layout(width, height, data.len(), bytes_per_row_out)?;
     let bytes_per_row = width_bytes.div_ceil(256) * 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("imaging_vello_hybrid readback"),
+        label: Some("imaging_vello_gpu readback"),
         size: u64::from(bytes_per_row) * u64::from(height),
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
 
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("imaging_vello_hybrid readback"),
+        label: Some("imaging_vello_gpu readback"),
     });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
@@ -232,7 +232,7 @@ fn validate_target_layout(
 
 pub(crate) fn create_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("imaging_vello_hybrid target"),
+        label: Some("imaging_vello_gpu target"),
         size: wgpu::Extent3d {
             width,
             height,

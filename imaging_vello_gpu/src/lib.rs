@@ -1,22 +1,22 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Vello hybrid backend for `imaging`.
+//! Vello GPU backend for `imaging`.
 //!
 //! This crate provides a headless CPU/GPU renderer that consumes native
-//! [`VelloHybridScene`] values and renders them to GPU targets or RGBA8 image data using
+//! [`VelloGpuScene`] values and renders them to GPU targets or RGBA8 image data using
 //! `vello_gpu` + `wgpu`.
 //!
-//! Semantic [`imaging::record::Scene`] values can be lowered to native hybrid scenes through
-//! [`VelloHybridRenderer::encode_scene`].
+//! Semantic [`imaging::record::Scene`] values can be lowered to native Vello GPU scenes through
+//! [`VelloGpuRenderer::encode_scene`].
 //!
 //! In UI integrations, the host application should usually own the `wgpu` device, queue, and
-//! presentation targets, then pass those handles into [`VelloHybridRenderer`].
+//! presentation targets, then pass those handles into [`VelloGpuRenderer`].
 //!
 //! Recorded scenes with inline image brushes are uploaded through a renderer-scoped image registry
 //! and bound as sampled textures. Encoded scenes retain these uploads
-//! until reset or dropped. Use [`VelloHybridSceneSink::with_renderer`]
-//! when recording directly into a native [`VelloHybridScene`] and you want the same image
+//! until reset or dropped. Use [`VelloGpuSceneSink::with_renderer`]
+//! when recording directly into a native [`VelloGpuScene`] and you want the same image
 //! support.
 //!
 //! Alpha masks render the mask scene into an isolated `DestIn` layer, preserving its paint,
@@ -33,14 +33,14 @@
 //! Synthetic emboldening expands the outline by the requested amount in font-size
 //! pixels before the glyph and run transforms are applied.
 //!
-//! # Migrating to Vello GPU 0.4
+//! # Render targets
 //!
 //! When rendering into a caller-provided texture view, pass the full texture width and
 //! height and use a view of mip level zero. A size mismatch returns
-//! [`Error::InvalidTargetDimensions`]. [`VelloHybridRenderer`] supplies the texture bindings
-//! for encoded images when rendering a [`VelloHybridScene`].
+//! [`Error::InvalidTargetDimensions`]. [`VelloGpuRenderer`] supplies the texture bindings
+//! for encoded images when rendering a [`VelloGpuScene`].
 //!
-//! # Select a `wgpu` Backend
+//! # Select a `wgpu` backend
 //!
 //! Applications choose which graphics backends to compile through their own `wgpu` dependency.
 //! This `Cargo.toml` entry selects Metal on macOS.
@@ -50,17 +50,16 @@
 //! wgpu = { version = "30.0.2", default-features = false, features = ["metal"] }
 //! ```
 //!
-//! If you previously relied on `imaging_vello_hybrid` to enable the `wgpu` defaults, add
-//! `wgpu = "30.0.2"` to keep using the default backends.
+//! To use the default backends, add `wgpu = "30.0.2"` instead.
 //!
-//! # Render A Recorded Scene
+//! # Render a recorded scene
 //!
 //! Record commands into [`imaging::record::Scene`], then render them with
-//! [`VelloHybridRenderer`].
+//! [`VelloGpuRenderer`].
 //!
 //! ```no_run
 //! use imaging::{Painter, record};
-//! use imaging_vello_hybrid::VelloHybridRenderer;
+//! use imaging_vello_gpu::VelloGpuRenderer;
 //! use kurbo::Rect;
 //! use peniko::{Brush, Color};
 //!
@@ -73,9 +72,9 @@
 //!         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &paint);
 //!     }
 //!
-//!     # let device: imaging_vello_hybrid::wgpu::Device = todo!();
-//!     # let queue: imaging_vello_hybrid::wgpu::Queue = todo!();
-//!     let mut renderer = VelloHybridRenderer::new(device, queue);
+//!     # let device: imaging_vello_gpu::wgpu::Device = todo!();
+//!     # let queue: imaging_vello_gpu::wgpu::Queue = todo!();
+//!     let mut renderer = VelloGpuRenderer::new(device, queue);
 //!     let native = renderer.encode_scene(&scene, 128, 128)?;
 //!     let image = renderer.render(&native, 128, 128)?;
 //!     assert_eq!(image.width, 128);
@@ -83,24 +82,24 @@
 //! }
 //! ```
 //!
-//! # Record A Hybrid Scene
+//! # Record a Vello GPU scene
 //!
 //! If you want a backend-native retained scene without owning a full renderer, wrap an existing
-//! [`VelloHybridScene`] with [`VelloHybridSceneSink`].
+//! [`VelloGpuScene`] with [`VelloGpuSceneSink`].
 //!
 //! ```no_run
 //! use imaging::Painter;
-//! use imaging_vello_hybrid::{VelloHybridScene, VelloHybridSceneSink};
+//! use imaging_vello_gpu::{VelloGpuScene, VelloGpuSceneSink};
 //! use kurbo::Rect;
 //! use peniko::{Brush, Color};
 //!
-//! fn main() -> Result<(), imaging_vello_hybrid::Error> {
+//! fn main() -> Result<(), imaging_vello_gpu::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x1d, 0x4e, 0x89));
-//!     let mut scene = VelloHybridScene::new(128, 128);
+//!     let mut scene = VelloGpuScene::new(128, 128);
 //!     scene.reset();
 //!
 //!     {
-//!         let mut sink = VelloHybridSceneSink::new(&mut scene);
+//!         let mut sink = VelloGpuSceneSink::new(&mut scene);
 //!         let mut painter = Painter::new(&mut sink);
 //!         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &paint);
 //!         sink.finish()?;
@@ -110,23 +109,23 @@
 //! }
 //! ```
 //!
-//! Use [`VelloHybridSceneSink::with_renderer`] instead when the scene uses image brushes.
+//! Use [`VelloGpuSceneSink::with_renderer`] instead when the scene uses image brushes.
 //!
-//! # Record Image Brushes
+//! # Record image brushes
 //!
-//! Use [`VelloHybridSceneSink::with_renderer`] when recording image brushes directly into a
-//! native [`VelloHybridScene`]. The sink uploads images through the renderer and reuses them
+//! Use [`VelloGpuSceneSink::with_renderer`] when recording image brushes directly into a
+//! native [`VelloGpuScene`]. The sink uploads images through the renderer and reuses them
 //! across later recordings and renders.
 //!
 //! ```no_run
 //! use std::sync::Arc;
 //!
 //! use imaging::Painter;
-//! use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, VelloHybridSceneSink};
+//! use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, VelloGpuSceneSink};
 //! use kurbo::Rect;
 //! use peniko::{Blob, Brush, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 //!
-//! fn main() -> Result<(), imaging_vello_hybrid::Error> {
+//! fn main() -> Result<(), imaging_vello_gpu::Error> {
 //!     let image = ImageData {
 //!         data: Blob::new(Arc::new([
 //!             0xff, 0x20, 0x20, 0xff, 0x20, 0xff, 0x20, 0xff, 0x20, 0x20, 0xff, 0xff, 0xff,
@@ -139,14 +138,14 @@
 //!     };
 //!     let brush = Brush::Image(ImageBrush::new(image));
 //!
-//!     # let device: imaging_vello_hybrid::wgpu::Device = todo!();
-//!     # let queue: imaging_vello_hybrid::wgpu::Queue = todo!();
-//!     let mut renderer = VelloHybridRenderer::new(device, queue);
-//!     let mut scene = VelloHybridScene::new(128, 128);
+//!     # let device: imaging_vello_gpu::wgpu::Device = todo!();
+//!     # let queue: imaging_vello_gpu::wgpu::Queue = todo!();
+//!     let mut renderer = VelloGpuRenderer::new(device, queue);
+//!     let mut scene = VelloGpuScene::new(128, 128);
 //!     scene.reset();
 //!
 //!     {
-//!         let mut sink = VelloHybridSceneSink::with_renderer(&mut scene, &mut renderer);
+//!         let mut sink = VelloGpuSceneSink::with_renderer(&mut scene, &mut renderer);
 //!         let mut painter = Painter::new(&mut sink);
 //!         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &brush);
 //!         sink.finish()?;
@@ -158,38 +157,38 @@
 //! }
 //! ```
 //!
-//! # Render An Encoded Hybrid Scene
+//! # Render an encoded Vello GPU scene
 //!
-//! If you already have a native hybrid scene, hand it directly to [`VelloHybridRenderer`].
+//! If you already have a [`VelloGpuScene`], pass it directly to [`VelloGpuRenderer`].
 //!
 //! ```no_run
 //! use imaging::Painter;
-//! use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, VelloHybridSceneSink};
+//! use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, VelloGpuSceneSink};
 //! use kurbo::Rect;
 //! use peniko::{Brush, Color};
 //!
-//! fn main() -> Result<(), imaging_vello_hybrid::Error> {
+//! fn main() -> Result<(), imaging_vello_gpu::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
-//!     let mut scene = VelloHybridScene::new(128, 128);
+//!     let mut scene = VelloGpuScene::new(128, 128);
 //!     scene.reset();
 //!
 //!     {
-//!         let mut sink = VelloHybridSceneSink::new(&mut scene);
+//!         let mut sink = VelloGpuSceneSink::new(&mut scene);
 //!         let mut painter = Painter::new(&mut sink);
 //!         painter.fill_rect(Rect::new(16.0, 16.0, 112.0, 112.0), &paint);
 //!         sink.finish()?;
 //!     }
 //!
-//!     # let device: imaging_vello_hybrid::wgpu::Device = todo!();
-//!     # let queue: imaging_vello_hybrid::wgpu::Queue = todo!();
-//!     let mut renderer = VelloHybridRenderer::new(device, queue);
+//!     # let device: imaging_vello_gpu::wgpu::Device = todo!();
+//!     # let queue: imaging_vello_gpu::wgpu::Queue = todo!();
+//!     let mut renderer = VelloGpuRenderer::new(device, queue);
 //!     let image = renderer.render(&scene, 128, 128)?;
 //!     assert_eq!(image.width, 128);
 //!     Ok(())
 //! }
 //! ```
 
-//! # External Images
+//! # External images
 //!
 //! Bind a caller-owned texture to an [`imaging::ExternalImage`], then use it through the
 //! normal image brush or drawing API. Encoded scenes retain their bindings after unbinding.
@@ -202,8 +201,8 @@
 //! use peniko::ImageAlphaType;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! # let mut renderer: imaging_vello_hybrid::VelloHybridRenderer = todo!();
-//! # let texture: imaging_vello_hybrid::wgpu::Texture = todo!();
+//! # let mut renderer: imaging_vello_gpu::VelloGpuRenderer = todo!();
+//! # let texture: imaging_vello_gpu::wgpu::Texture = todo!();
 //! let image = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
 //! renderer.bind_image(&image, &texture)?;
 //! let mut scene = record::Scene::new();
@@ -224,7 +223,7 @@ mod scene;
 mod scene_sink;
 mod wgpu_support;
 
-use image_registry::{HybridImageRegistry, ImageTexture, ImageTextureBinding};
+use image_registry::{ImageRegistry, ImageTexture, ImageTextureBinding};
 use imaging::RgbaImage;
 use imaging::record::{ContextNote, Scene, ValidateError};
 use imaging::render::{
@@ -247,10 +246,10 @@ use crate::wgpu_support::{
     unpremultiply_rgba8_in_place, unpremultiply_rgba8_target,
 };
 
-pub use scene::VelloHybridScene;
-pub use scene_sink::VelloHybridSceneSink;
+pub use scene::VelloGpuScene;
+pub use scene_sink::VelloGpuSceneSink;
 
-/// Errors that can occur when rendering via Vello hybrid.
+/// Errors that can occur when rendering via Vello GPU.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -262,7 +261,7 @@ pub enum Error {
     InvalidSource(ValidateError),
     /// The requested dimensions differ from the render target texture's dimensions.
     InvalidTargetDimensions,
-    /// A color or depth attachment is incompatible with the Hybrid renderer.
+    /// A color or depth attachment is incompatible with the Vello GPU renderer.
     InvalidAttachment(&'static str),
     /// An inline image brush could not be uploaded or requires a renderer-backed sink.
     UnsupportedImageBrush,
@@ -278,7 +277,7 @@ pub enum Error {
     UnsupportedMask,
     /// Blurred rounded rectangle parameters cannot be represented by the native renderer.
     UnsupportedBlurredRoundedRect,
-    /// Vello hybrid returned a render error.
+    /// Vello GPU returned a render error.
     Render(RenderError),
     /// An internal invariant was violated.
     Internal(&'static str),
@@ -300,10 +299,10 @@ impl core::fmt::Display for Error {
             }
             Self::InvalidAttachment(reason) => f.write_str(reason),
             Self::UnsupportedImageBrush => f.write_str(
-                "Vello hybrid could not upload the image brush or requires a renderer-backed sink",
+                "Vello GPU could not upload the image brush or requires a renderer-backed sink",
             ),
             Self::UnsupportedGlyphBlend => {
-                f.write_str("Vello hybrid does not support destructive glyph blending")
+                f.write_str("Vello GPU does not support destructive glyph blending")
             }
             Self::Pattern(err) => write!(f, "cannot render pattern tile: {err}"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
@@ -313,11 +312,11 @@ impl core::fmt::Display for Error {
             Self::UnsupportedMask => {
                 f.write_str("mask dimensions exceed the supported texture size")
             }
-            Self::UnsupportedBlurredRoundedRect => f.write_str(
-                "Vello hybrid cannot represent these blurred rounded rectangle parameters",
-            ),
-            Self::Render(err) => write!(f, "Vello hybrid rendering failed: {err}"),
-            Self::Internal(message) => write!(f, "Vello hybrid renderer error: {message}"),
+            Self::UnsupportedBlurredRoundedRect => {
+                f.write_str("Vello GPU cannot represent these blurred rounded rectangle parameters")
+            }
+            Self::Render(err) => write!(f, "Vello GPU rendering failed: {err}"),
+            Self::Internal(message) => write!(f, "Vello GPU renderer error: {message}"),
         }
     }
 }
@@ -334,7 +333,7 @@ impl core::error::Error for Error {
 }
 
 #[derive(Debug)]
-pub(crate) struct VelloHybridRendererState {
+pub(crate) struct VelloGpuRendererState {
     identity: Arc<()>,
     renderer: vello_gpu::Renderer,
     level: Level,
@@ -342,7 +341,7 @@ pub(crate) struct VelloHybridRendererState {
     device: wgpu::Device,
     queue: wgpu::Queue,
     tolerance: f64,
-    image_registry: HybridImageRegistry,
+    image_registry: ImageRegistry,
     luminance: luminance::LuminancePass,
     external_images: std::collections::HashMap<imaging::ExternalImage, Arc<ImageTexture>>,
 }
@@ -352,12 +351,12 @@ pub(crate) struct VelloHybridRendererState {
 /// This type owns backend state and uploaded images, but it does not own an offscreen render
 /// target. Use it when the host application owns the destination texture view.
 #[derive(Debug)]
-pub struct VelloHybridRenderer {
-    state: VelloHybridRendererState,
+pub struct VelloGpuRenderer {
+    state: VelloGpuRendererState,
     target: Option<OffscreenTarget>,
 }
-/// [`VelloHybridRenderer`] implements [`TextureRenderer`] with [`TextureViewTarget`].
-impl VelloHybridRendererState {
+/// [`VelloGpuRenderer`] implements [`TextureRenderer`] with [`TextureViewTarget`].
+impl VelloGpuRendererState {
     fn checked_size(width: u32, height: u32) -> Result<(u16, u16), Error> {
         let width = u16::try_from(width).map_err(|_| Error::Internal("render width too large"))?;
         let height =
@@ -386,14 +385,14 @@ impl VelloHybridRendererState {
             device,
             queue,
             tolerance: 0.1,
-            image_registry: HybridImageRegistry::default(),
+            image_registry: ImageRegistry::default(),
             luminance: luminance::LuminancePass::default(),
             external_images: std::collections::HashMap::new(),
         }
     }
 }
 
-impl VelloHybridRenderer {
+impl VelloGpuRenderer {
     /// Create a renderer using [`Self::default_memory_settings`] and Vello's other defaults.
     #[must_use]
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
@@ -421,13 +420,13 @@ impl VelloHybridRenderer {
     /// [`Self::default_memory_settings`] to [`RenderSettings::with_memory_settings`].
     ///
     /// ```
-    /// use imaging_vello_hybrid::{VelloHybridRenderer, vello_gpu::RenderSettings, wgpu};
+    /// use imaging_vello_gpu::{VelloGpuRenderer, vello_gpu::RenderSettings, wgpu};
     ///
-    /// # fn renderer(device: wgpu::Device, queue: wgpu::Queue) -> VelloHybridRenderer {
-    /// let mut memory = VelloHybridRenderer::default_memory_settings();
+    /// # fn renderer(device: wgpu::Device, queue: wgpu::Queue) -> VelloGpuRenderer {
+    /// let mut memory = VelloGpuRenderer::default_memory_settings();
     /// memory.layers_config.max_textures = Some(8);
     /// let settings = RenderSettings::default().with_memory_settings(memory);
-    /// VelloHybridRenderer::new_with_settings(device, queue, settings)
+    /// VelloGpuRenderer::new_with_settings(device, queue, settings)
     /// # }
     /// ```
     #[must_use]
@@ -437,7 +436,7 @@ impl VelloHybridRenderer {
         settings: RenderSettings,
     ) -> Self {
         Self {
-            state: VelloHybridRendererState::new(device, queue, settings),
+            state: VelloGpuRendererState::new(device, queue, settings),
             target: None,
         }
     }
@@ -467,7 +466,7 @@ impl VelloHybridRenderer {
             .contains(wgpu::Features::EXTERNAL_TEXTURE)
         {
             return Err(TextureImageError::InvalidTexture(
-                "hybrid external video requires EXTERNAL_TEXTURE on the renderer device",
+                "Vello GPU external video requires EXTERNAL_TEXTURE on the renderer device",
             ));
         }
         let (width, height) = (image.width(), image.height());
@@ -511,7 +510,7 @@ impl VelloHybridRenderer {
         self.state.image_registry.clear();
     }
 
-    /// Lower a semantic [`imaging::record::Scene`] into a native [`VelloHybridScene`].
+    /// Lower a semantic [`imaging::record::Scene`] into a native [`VelloGpuScene`].
     ///
     /// Encoding failures include authored scopes. Deferred masks inherit the scopes where
     /// the group began. Validation carries its own context in [`Error::InvalidSource`].
@@ -521,7 +520,7 @@ impl VelloHybridRenderer {
         mut scene: &Scene,
         width: u16,
         height: u16,
-    ) -> Result<VelloHybridScene, SceneRenderError<Error>> {
+    ) -> Result<VelloGpuScene, SceneRenderError<Error>> {
         let mut contexts = Vec::new();
         self.encode_source(
             &mut scene,
@@ -538,14 +537,14 @@ impl VelloHybridRenderer {
         width: u32,
         height: u32,
         error_contexts: Option<&mut Vec<ContextNote>>,
-    ) -> Result<VelloHybridScene, Error> {
+    ) -> Result<VelloGpuScene, Error> {
         source.validate().map_err(Error::InvalidSource)?;
-        let (width, height) = VelloHybridRendererState::checked_size(width, height)?;
-        let mut native = VelloHybridScene::new_with_level(width, height, self.state.level);
+        let (width, height) = VelloGpuRendererState::checked_size(width, height)?;
+        let mut native = VelloGpuScene::new_with_level(width, height, self.state.level);
         native.reset();
         let tolerance = self.state.tolerance;
         {
-            let mut sink = VelloHybridSceneSink::with_renderer(&mut native, self);
+            let mut sink = VelloGpuSceneSink::with_renderer(&mut native, self);
             sink.set_tolerance(tolerance);
             if error_contexts.is_some() {
                 sink.enable_context_trace();
@@ -558,12 +557,12 @@ impl VelloHybridRenderer {
         Ok(native)
     }
 
-    /// Render a native [`VelloHybridScene`] into a caller-provided texture view.
+    /// Render a native [`VelloGpuScene`] into a caller-provided texture view.
     ///
     /// Use a view of mip level zero and pass the dimensions of the underlying texture.
     pub fn render_to_texture_view(
         &mut self,
-        scene: &VelloHybridScene,
+        scene: &VelloGpuScene,
         texture_view: &wgpu::TextureView,
         width: u32,
         height: u32,
@@ -572,7 +571,7 @@ impl VelloHybridRenderer {
             .state
             .device
             .create_command_encoder(&CommandEncoderDescriptor {
-                label: Some("imaging_vello_hybrid render"),
+                label: Some("imaging_vello_gpu render"),
             });
         self.encode_to_texture_view(scene, texture_view, width, height, &mut encoder)?;
         self.state.queue.submit([encoder.finish()]);
@@ -597,7 +596,7 @@ impl VelloHybridRenderer {
     /// On error, discard the encoder: it may contain partially encoded work.
     pub fn encode_to_texture_view(
         &mut self,
-        scene: &VelloHybridScene,
+        scene: &VelloGpuScene,
         texture_view: &wgpu::TextureView,
         width: u32,
         height: u32,
@@ -637,10 +636,10 @@ impl VelloHybridRenderer {
     /// For strict isolation, render to a scene-sized texture before compositing.
     ///
     /// ```no_run
-    /// use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, vello_gpu, wgpu};
-    /// # fn overlay(renderer: &mut VelloHybridRenderer, scene: &VelloHybridScene,
+    /// use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, vello_gpu, wgpu};
+    /// # fn overlay(renderer: &mut VelloGpuRenderer, scene: &VelloGpuScene,
     /// #     view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder)
-    /// #     -> Result<(), imaging_vello_hybrid::Error> {
+    /// #     -> Result<(), imaging_vello_gpu::Error> {
     /// let target = vello_gpu::RenderTarget { view, depth_view: None };
     /// let mut options = vello_gpu::RenderOptions::default();
     /// options.target_init = vello_gpu::TargetInit::SrcOver;
@@ -651,7 +650,7 @@ impl VelloHybridRenderer {
     /// ```
     pub fn encode_to_target(
         &mut self,
-        scene: &VelloHybridScene,
+        scene: &VelloGpuScene,
         target: RenderTarget<'_>,
         options: RenderOptions<'_>,
         encoder: &mut wgpu::CommandEncoder,
@@ -662,7 +661,7 @@ impl VelloHybridRenderer {
             return Err(Error::WrongRenderer);
         }
         let color = target.view.texture();
-        VelloHybridRendererState::checked_size(color.width(), color.height())?;
+        VelloGpuRendererState::checked_size(color.width(), color.height())?;
         // wgpu exposes the backing format, not the view's. An sRGB texture
         // can legitimately have an Rgba8Unorm view.
         if color.sample_count() != 1
@@ -672,7 +671,7 @@ impl VelloHybridRenderer {
             || color.format().remove_srgb_suffix() != TextureFormat::Rgba8Unorm
         {
             return Err(Error::InvalidAttachment(
-                "Hybrid requires a single-sample Rgba8Unorm color attachment",
+                "Vello GPU requires a single-sample Rgba8Unorm color attachment",
             ));
         }
         if let Some(depth) = target.depth_view {
@@ -686,7 +685,7 @@ impl VelloHybridRenderer {
                 || depth.height() != color.height()
             {
                 return Err(Error::InvalidAttachment(
-                    "Hybrid requires a single-sample Depth24Plus attachment matching the color target size",
+                    "Vello GPU requires a single-sample Depth24Plus attachment matching the color target size",
                 ));
             }
         }
@@ -734,7 +733,7 @@ fn supported_image_formats() -> Vec<ImageBufferFormat> {
     vec![ImageBufferFormat::Rgba8Unorm]
 }
 
-impl TextureRenderer for VelloHybridRenderer {
+impl TextureRenderer for VelloGpuRenderer {
     type TextureTarget = TextureViewTarget;
 
     fn create(
@@ -770,7 +769,7 @@ impl TextureRenderer for VelloHybridRenderer {
         let native = self
             .encode_source(source, width, height, None)
             .map_err(map_texture_renderer_error)?;
-        let (target_width, target_height) = VelloHybridRendererState::checked_size(width, height)
+        let (target_width, target_height) = VelloGpuRendererState::checked_size(width, height)
             .map_err(map_texture_renderer_error)?;
         let texture = create_texture(
             &self.state.device,
@@ -789,11 +788,11 @@ impl TextureRenderer for VelloHybridRenderer {
     }
 }
 
-impl VelloHybridRenderer {
-    /// Render a native [`VelloHybridScene`] into an RGBA8 image (unpremultiplied).
+impl VelloGpuRenderer {
+    /// Render a native [`VelloGpuScene`] into an RGBA8 image (unpremultiplied).
     pub fn render_into(
         &mut self,
-        scene: &VelloHybridScene,
+        scene: &VelloGpuScene,
         width: u16,
         height: u16,
         image: &mut RgbaImage,
@@ -814,10 +813,10 @@ impl VelloHybridRenderer {
         )
     }
 
-    /// Render a native [`VelloHybridScene`] and return an RGBA8 image (unpremultiplied).
+    /// Render a native [`VelloGpuScene`] and return an RGBA8 image (unpremultiplied).
     pub fn render(
         &mut self,
-        scene: &VelloHybridScene,
+        scene: &VelloGpuScene,
         width: u16,
         height: u16,
     ) -> Result<RgbaImage, Error> {
@@ -827,7 +826,7 @@ impl VelloHybridRenderer {
     }
 }
 
-impl ImageRenderer for VelloHybridRenderer {
+impl ImageRenderer for VelloGpuRenderer {
     fn supported_image_formats(&self) -> Vec<ImageBufferFormat> {
         supported_image_formats()
     }
@@ -996,8 +995,8 @@ fn map_readback_image_error(error: ReadbackError) -> ImageRendererError {
     }
 }
 
-/// Hybrid external images use premultiplied RGBA8 or BGRA8 textures with `TEXTURE_BINDING` usage.
-impl imaging_wgpu::TextureImageRenderer for VelloHybridRenderer {
+/// Vello GPU external images use premultiplied RGBA8 or BGRA8 textures with `TEXTURE_BINDING` usage.
+impl imaging_wgpu::TextureImageRenderer for VelloGpuRenderer {
     fn bind_image(
         &mut self,
         image: &imaging::ExternalImage,
@@ -1007,7 +1006,7 @@ impl imaging_wgpu::TextureImageRenderer for VelloHybridRenderer {
         imaging_wgpu::validate_image_texture(image, texture)?;
         if image.width() > u32::from(u16::MAX) || image.height() > u32::from(u16::MAX) {
             return Err(TextureImageError::InvalidTexture(
-                "external image exceeds hybrid's dimension limit",
+                "external image exceeds the Vello GPU dimension limit",
             ));
         }
         if image.alpha_type() != peniko::ImageAlphaType::AlphaPremultiplied {
@@ -1024,7 +1023,7 @@ impl imaging_wgpu::TextureImageRenderer for VelloHybridRenderer {
             .contains(wgpu::TextureUsages::TEXTURE_BINDING)
         {
             return Err(TextureImageError::InvalidTexture(
-                "hybrid external images require TEXTURE_BINDING usage",
+                "Vello GPU external images require TEXTURE_BINDING usage",
             ));
         }
         if self.state.external_images.contains_key(image) {
@@ -1083,7 +1082,7 @@ mod tests {
         block_on(imaging_wgpu::request_headless_device()).map(|gpu| (gpu.device, gpu.queue))
     }
 
-    fn test_renderer() -> Option<VelloHybridRenderer> {
+    fn test_renderer() -> Option<VelloGpuRenderer> {
         if std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() == Ok("no") {
             return None;
         }
@@ -1094,13 +1093,10 @@ mod tests {
             );
             return None;
         };
-        Some(VelloHybridRenderer::new(device, queue))
+        Some(VelloGpuRenderer::new(device, queue))
     }
 
-    fn retained_image_scene(
-        renderer: &mut VelloHybridRenderer,
-        color: [u8; 4],
-    ) -> VelloHybridScene {
+    fn retained_image_scene(renderer: &mut VelloGpuRenderer, color: [u8; 4]) -> VelloGpuScene {
         let brush = Brush::Image(ImageBrush::new(ImageData {
             data: Blob::new(Arc::new(color)),
             format: ImageFormat::Rgba8,
@@ -1191,7 +1187,7 @@ mod tests {
             )
         };
 
-        let mut renderer = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let mut renderer = VelloGpuRenderer::new(device.clone(), queue.clone());
         let image = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
         let mut scene = Scene::new();
         Painter::new(&mut scene).draw_image(&image, kurbo::Affine::IDENTITY);
@@ -1284,7 +1280,7 @@ mod tests {
         let Ok((device, queue)) = gpu else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let mut renderer = VelloGpuRenderer::new(device.clone(), queue.clone());
         let descriptor = wgpu::TextureDescriptor {
             label: Some("external image test"),
             size: Extent3d {
@@ -1425,7 +1421,7 @@ mod tests {
         let replacement_allocation =
             Arc::downgrade(renderer.state.external_images.get(&handle).unwrap());
         {
-            let mut sink = VelloHybridSceneSink::with_renderer(&mut appended, &mut renderer);
+            let mut sink = VelloGpuSceneSink::with_renderer(&mut appended, &mut renderer);
             Painter::new(&mut sink).draw_image(&brush, kurbo::Affine::IDENTITY);
             sink.finish().unwrap();
         }
@@ -1453,7 +1449,7 @@ mod tests {
             [255, 255, 255, 9],
         );
         drop(luminance);
-        let mut other = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let mut other = VelloGpuRenderer::new(device.clone(), queue.clone());
         assert!(matches!(
             other.render(&encoded, 2, 2),
             Err(Error::WrongRenderer)
@@ -1556,7 +1552,7 @@ mod tests {
         let Some(mut renderer) = test_renderer() else {
             return;
         };
-        renderer.state.image_registry = HybridImageRegistry::new(0);
+        renderer.state.image_registry = ImageRegistry::new(0);
         let old = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
         assert_solid_rgba_image(&renderer.render(&old, 8, 8).unwrap(), [255, 0, 0, 255]);
         let _new = retained_image_scene(&mut renderer, [0, 0, 255, 255]);
@@ -1583,7 +1579,7 @@ mod tests {
         let Some(mut renderer) = test_renderer() else {
             return;
         };
-        renderer.state.image_registry = HybridImageRegistry::new(0);
+        renderer.state.image_registry = ImageRegistry::new(0);
         let scene = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
         let image = Arc::downgrade(scene.images.values().next().unwrap());
         drop(scene);
@@ -1598,7 +1594,7 @@ mod tests {
         };
         let scene = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
         let mut other =
-            VelloHybridRenderer::new(renderer.state.device.clone(), renderer.state.queue.clone());
+            VelloGpuRenderer::new(renderer.state.device.clone(), renderer.state.queue.clone());
         assert!(matches!(
             other.render(&scene, 8, 8),
             Err(Error::WrongRenderer)
@@ -1614,7 +1610,7 @@ mod tests {
         let scene = solid_scene(Color::from_rgb8(255, 0, 0), 8.0, 8.0);
         let mut native = renderer.encode_scene(&scene, 8, 8).unwrap();
         {
-            let mut sink = VelloHybridSceneSink::with_renderer(&mut native, &mut renderer);
+            let mut sink = VelloGpuSceneSink::with_renderer(&mut native, &mut renderer);
             let brush = ImageBrush::new(ImageData {
                 data: Blob::new(Arc::new([0, 0, 255, 255])),
                 format: ImageFormat::Rgba8,
@@ -1700,9 +1696,9 @@ mod tests {
         let image = renderer.render(&native, width, height).unwrap();
         assert_solid_rgba_image(&image, [255, 255, 255, 128]);
 
-        let mut memory = VelloHybridRenderer::default_memory_settings();
+        let mut memory = VelloGpuRenderer::default_memory_settings();
         memory.layers_config.max_texture_size = SizeU16::new(1024);
-        let mut limited = VelloHybridRenderer::new_with_settings(
+        let mut limited = VelloGpuRenderer::new_with_settings(
             renderer.state.device.clone(),
             renderer.state.queue.clone(),
             RenderSettings::default().with_memory_settings(memory),
@@ -1758,9 +1754,9 @@ mod tests {
             GlyphStyle::Fill,
             GlyphStyle::Stroke(kurbo::Stroke::new(1.5)),
         ] {
-            let mut scene = VelloHybridScene::new(64, 64);
+            let mut scene = VelloGpuScene::new(64, 64);
             {
-                let mut sink = VelloHybridSceneSink::new(&mut scene);
+                let mut sink = VelloGpuSceneSink::new(&mut scene);
                 Painter::new(&mut sink)
                     .glyphs(&font, Color::BLACK)
                     .font_size(40.0)
@@ -1862,7 +1858,7 @@ mod tests {
         let Ok((device, queue)) = try_init_device_and_queue() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let mut renderer = VelloGpuRenderer::new(device.clone(), queue.clone());
 
         let mut scene = Scene::new();
         {
@@ -1876,7 +1872,7 @@ mod tests {
         }
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("imaging_vello_hybrid target"),
+            label: Some("imaging_vello_gpu target"),
             size: Extent3d {
                 width: 24,
                 height: 24,
@@ -1909,7 +1905,7 @@ mod tests {
         let Ok((device, queue)) = try_init_device_and_queue() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let mut renderer = VelloGpuRenderer::new(device.clone(), queue.clone());
 
         let mut scene = Scene::new();
         {
@@ -1923,7 +1919,7 @@ mod tests {
         }
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("imaging_vello_hybrid target"),
+            label: Some("imaging_vello_gpu target"),
             size: Extent3d {
                 width: 24,
                 height: 24,
@@ -2061,7 +2057,7 @@ mod tests {
             return;
         };
         let device = renderer.state.device.clone();
-        let scene = VelloHybridScene::new(8, 8);
+        let scene = VelloGpuScene::new(8, 8);
         let view =
             create_texture(&device, 8, 8).create_view(&wgpu::TextureViewDescriptor::default());
         let depth = renderer
@@ -2098,7 +2094,7 @@ mod tests {
         let Ok((device, queue)) = try_init_device_and_queue() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let mut renderer = VelloGpuRenderer::new(device.clone(), queue.clone());
 
         let mut scene = Scene::new();
         {
@@ -2112,7 +2108,7 @@ mod tests {
         }
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("imaging_vello_hybrid target"),
+            label: Some("imaging_vello_gpu target"),
             size: Extent3d {
                 width: 24,
                 height: 24,
@@ -2144,7 +2140,7 @@ mod tests {
         let Ok((device, queue)) = try_init_device_and_queue() else {
             return;
         };
-        let mut renderer = VelloHybridRenderer::new(device.clone(), queue.clone());
+        let mut renderer = VelloGpuRenderer::new(device.clone(), queue.clone());
 
         let first_scene = solid_scene(Color::from_rgb8(0xff, 0x00, 0x00), 8.0, 8.0);
         let second_scene = solid_scene(Color::from_rgb8(0x00, 0xff, 0x00), 8.0, 8.0);
