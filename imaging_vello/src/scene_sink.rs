@@ -27,6 +27,7 @@ pub struct VelloSceneSink<'a> {
     finished: bool,
     surface_clip: Rect,
     error: Option<Error>,
+    brushes: imaging::render::RasterBrushCache,
     context_trace: Option<ContextTrace>,
     layer_stack: Vec<LayerFrame>,
 }
@@ -86,6 +87,7 @@ impl<'a> VelloSceneSink<'a> {
             finished: false,
             surface_clip,
             error: None,
+            brushes: imaging::render::RasterBrushCache::default(),
             context_trace: None,
             layer_stack: Vec::new(),
         }
@@ -170,6 +172,8 @@ impl<'a> VelloSceneSink<'a> {
     fn brush_to_brush(
         &mut self,
         brush: imaging::BrushRef<'_>,
+        transform: Affine,
+        brush_transform: &mut Option<Affine>,
         composite: Composite,
     ) -> Option<Brush> {
         if let imaging::BrushRef::Image(imaging::ImageBrushRef {
@@ -191,10 +195,17 @@ impl<'a> VelloSceneSink<'a> {
                 sampler,
             }));
         }
-        let brush = brush
-            .as_raster()
-            .expect("external images were resolved above");
-        let brush = brush.to_owned().multiply_alpha(composite.alpha);
+        let brush = self
+            .brushes
+            .resolve(
+                brush,
+                transform,
+                brush_transform,
+                imaging_vello_cpu::VelloCpuRenderer::new,
+            )
+            .map_err(|error| self.set_error_once(Error::Pattern(error)))
+            .ok()?
+            .multiply_alpha(composite.alpha);
         match brush {
             Brush::Solid(_) | Brush::Gradient(_) | Brush::Image(_) => Some(brush),
         }
@@ -232,7 +243,7 @@ impl<'a> VelloSceneSink<'a> {
 
     fn draw_glyph_run(
         &mut self,
-        glyph_run: GlyphRunRef<'_>,
+        mut glyph_run: GlyphRunRef<'_>,
         glyphs: &mut dyn Iterator<Item = imaging::record::Glyph>,
     ) {
         if glyph_run.composite.blend != peniko::BlendMode::default() {
@@ -240,7 +251,12 @@ impl<'a> VelloSceneSink<'a> {
             return;
         }
         // The glyph builder applies composite alpha, including to color glyphs.
-        let Some(paint) = self.brush_to_brush(glyph_run.brush, Composite::default()) else {
+        let Some(paint) = self.brush_to_brush(
+            glyph_run.brush,
+            glyph_run.transform,
+            &mut glyph_run.brush_transform,
+            Composite::default(),
+        ) else {
             return;
         };
 
@@ -512,7 +528,7 @@ impl PaintSink for VelloSceneSink<'_> {
         self.scene.pop_layer();
     }
 
-    fn fill(&mut self, draw: FillRef<'_>) {
+    fn fill(&mut self, mut draw: FillRef<'_>) {
         if self.error.is_some() {
             return;
         }
@@ -521,7 +537,12 @@ impl PaintSink for VelloSceneSink<'_> {
             return;
         }
 
-        let Some(paint) = self.brush_to_brush(draw.brush, draw.composite) else {
+        let Some(paint) = self.brush_to_brush(
+            draw.brush,
+            draw.transform,
+            &mut draw.brush_transform,
+            draw.composite,
+        ) else {
             return;
         };
 
@@ -602,7 +623,7 @@ impl PaintSink for VelloSceneSink<'_> {
         }
     }
 
-    fn stroke(&mut self, draw: StrokeRef<'_>) {
+    fn stroke(&mut self, mut draw: StrokeRef<'_>) {
         if self.error.is_some() {
             return;
         }
@@ -611,7 +632,12 @@ impl PaintSink for VelloSceneSink<'_> {
             return;
         }
 
-        let Some(paint) = self.brush_to_brush(draw.brush, draw.composite) else {
+        let Some(paint) = self.brush_to_brush(
+            draw.brush,
+            draw.transform,
+            &mut draw.brush_transform,
+            draw.composite,
+        ) else {
             return;
         };
 

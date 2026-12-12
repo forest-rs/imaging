@@ -1,6 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::{Error, SkPictureRecorderSink};
 use skia_safe as sk;
 
 use super::caches::{ImageCache, skia_image_from_peniko};
@@ -70,13 +71,38 @@ pub(super) fn brush_to_paint(
     opacity: f32,
     paint_xf: Affine,
     image_cache: Option<&Rc<RefCell<ImageCache>>>,
-) -> Option<sk::Paint> {
-    let brush = brush.as_raster()?;
+) -> Result<sk::Paint, Error> {
     let mut paint = sk::Paint::default();
     paint.set_anti_alias(true);
     let alpha_scale = opacity.clamp(0.0, 1.0);
 
-    match brush {
+    if let imaging::BrushRef::Pattern(pattern) = brush {
+        // Keep the tile as a picture so playback chooses its device resolution.
+        // Picture shaders repeat from zero. Normalize the recording and restore
+        // its phase in the shader matrix, before applying the brush transform.
+        let tile = pattern.tile();
+        let origin = tile.origin().to_vec2();
+        let mut recorder = SkPictureRecorderSink::new(kurbo::Rect::from_origin_size(
+            kurbo::Point::ZERO,
+            tile.size(),
+        ));
+        imaging::record::replay_transformed(
+            pattern.scene(),
+            &mut recorder,
+            Affine::translate(-origin),
+        );
+        let picture = recorder.finish_picture()?;
+        let shader = picture.to_shader(
+            (sk::TileMode::Repeat, sk::TileMode::Repeat),
+            sk::FilterMode::Linear,
+            &affine_to_matrix(paint_xf * Affine::translate(origin)),
+            None,
+        );
+        paint.set_shader(shader);
+        paint.set_alpha_f(alpha_scale);
+        return Ok(paint);
+    }
+    match brush.as_raster().ok_or(Error::UnsupportedExternalImage)? {
         BrushRef::Solid(color) => {
             // Use float color to avoid quantizing alpha (important for Porter-Duff ops like XOR).
             let comps = color.components;
@@ -87,7 +113,7 @@ pub(super) fn brush_to_paint(
             let stops = grad.stops.as_ref();
             if stops.is_empty() {
                 paint.set_color(sk::Color::TRANSPARENT);
-                return Some(paint);
+                return Ok(paint);
             }
 
             let mut colors: Vec<sk::Color4f> = Vec::with_capacity(stops.len());
@@ -183,21 +209,24 @@ pub(super) fn brush_to_paint(
             }
         }
         BrushRef::Image(image_brush) => {
-            let image = skia_image_from_peniko(image_brush.image, image_cache)?;
-            let shader = image.to_shader(
-                Some((
-                    tile_mode_from_extend(image_brush.sampler.x_extend),
-                    tile_mode_from_extend(image_brush.sampler.y_extend),
-                )),
-                sampling_options_from_quality(image_brush.sampler.quality),
-                Some(&affine_to_matrix(paint_xf)),
-            )?;
+            let image = skia_image_from_peniko(image_brush.image, image_cache)
+                .ok_or(Error::Internal("invalid image brush"))?;
+            let shader = image
+                .to_shader(
+                    Some((
+                        tile_mode_from_extend(image_brush.sampler.x_extend),
+                        tile_mode_from_extend(image_brush.sampler.y_extend),
+                    )),
+                    sampling_options_from_quality(image_brush.sampler.quality),
+                    Some(&affine_to_matrix(paint_xf)),
+                )
+                .ok_or(Error::Internal("invalid image shader"))?;
             paint.set_shader(shader);
             paint.set_alpha_f((image_brush.sampler.alpha * alpha_scale).clamp(0.0, 1.0));
         }
     }
 
-    Some(paint)
+    Ok(paint)
 }
 
 fn sampling_options_from_quality(quality: ImageQuality) -> sk::SamplingOptions {

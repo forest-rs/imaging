@@ -283,12 +283,22 @@ impl Layer<'_> {
 }
 
 impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
-    fn brush_to_owned(&mut self, brush: imaging::BrushRef<'_>) -> Option<peniko::Brush> {
-        let Some(brush) = brush.as_raster() else {
+    fn brush_to_owned(
+        &mut self,
+        brush: imaging::BrushRef<'_>,
+        transform: Affine,
+        brush_transform: &mut Option<Affine>,
+    ) -> Option<peniko::Brush> {
+        if matches!(brush, imaging::BrushRef::Image(image) if image.as_raster().is_none()) {
             self.error = Some(Error::UnsupportedExternalImage);
             return None;
-        };
-        Some(brush.to_owned())
+        }
+        self.brushes
+            .resolve(brush, transform, brush_transform, |_, _| {
+                crate::TinySkiaRenderer::new()
+            })
+            .map_err(|error| self.error = Some(Error::Pattern(error)))
+            .ok()
     }
 
     fn try_fill_cached_image_rect(
@@ -754,7 +764,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         }
     }
 
-    fn fill(&mut self, draw: FillRef<'_>) {
+    fn fill(&mut self, mut draw: FillRef<'_>) {
         #[cfg(feature = "std")]
         if let Some(group) = &mut self.graph_group {
             group.content.fill(draw);
@@ -764,7 +774,9 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         if self.discarding_group() {
             return;
         }
-        let Some(brush) = self.brush_to_owned(draw.brush) else {
+        let Some(brush) =
+            self.brush_to_owned(draw.brush, draw.transform, &mut draw.brush_transform)
+        else {
             return;
         };
         if let peniko::Brush::Image(image) = &brush {
@@ -845,7 +857,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         });
     }
 
-    fn stroke(&mut self, draw: StrokeRef<'_>) {
+    fn stroke(&mut self, mut draw: StrokeRef<'_>) {
         #[cfg(feature = "std")]
         if let Some(group) = &mut self.graph_group {
             group.content.stroke(draw);
@@ -870,7 +882,9 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             self.fill(fill);
             return;
         }
-        let Some(brush) = self.brush_to_owned(draw.brush) else {
+        let Some(brush) =
+            self.brush_to_owned(draw.brush, draw.transform, &mut draw.brush_transform)
+        else {
             return;
         };
         if let peniko::Brush::Image(image) = &brush {
@@ -956,6 +970,17 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         }
         if self.discarding_group() {
             return;
+        }
+        let tile;
+        let mut draw = draw;
+        if let imaging::BrushRef::Pattern(_) = draw.brush {
+            let Some(brush) =
+                self.brush_to_owned(draw.brush, draw.transform, &mut draw.brush_transform)
+            else {
+                return;
+            };
+            tile = brush;
+            draw.brush = (&tile).into();
         }
         if draw.brush.as_raster().is_none() {
             self.error = Some(Error::UnsupportedExternalImage);

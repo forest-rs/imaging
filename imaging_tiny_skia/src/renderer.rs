@@ -130,6 +130,7 @@ pub struct TinySkiaRender<'renderer, 'target> {
     cache_color_out: &'renderer mut CacheColor,
     pub(super) transform: Affine,
     pub(super) error: Option<Error>,
+    pub(super) brushes: imaging::render::RasterBrushCache,
     pub(super) mask_cache: VecDeque<CachedMask>,
     pub(super) layers: Vec<Layer<'target>>,
     pub(super) group_frames: Vec<GroupFrame>,
@@ -162,6 +163,7 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
             cache_color_out: cache_color,
             transform: Affine::IDENTITY,
             error: None,
+            brushes: imaging::render::RasterBrushCache::default(),
             mask_cache: VecDeque::new(),
             layers: vec![root],
             group_frames: Vec::new(),
@@ -349,6 +351,7 @@ fn map_image_renderer_error(error: Error) -> ImageRendererError {
         Error::UnsupportedExternalImage => {
             ImageRendererError::Unsupported(RenderUnsupportedError::ExternalImage)
         }
+        Error::Pattern(error) => error,
         Error::UnsupportedBackdropFilter => {
             ImageRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
         }

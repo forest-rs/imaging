@@ -1326,6 +1326,7 @@ name = "imaging_vello"
 version = "0.0.3"
 dependencies = [
  "imaging",
+ "imaging_vello_cpu",
  "imaging_wgpu",
  "kurbo",
  "peniko",
@@ -1352,6 +1353,7 @@ version = "0.0.3"
 dependencies = [
  "glifo",
  "imaging",
+ "imaging_vello_cpu",
  "imaging_wgpu",
  "kurbo",
  "peniko",

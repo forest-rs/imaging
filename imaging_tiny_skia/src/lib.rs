@@ -56,6 +56,8 @@ pub enum Error {
     UnsupportedExternalImage,
     /// The filter graph or transformed filter kernel is unsupported.
     UnsupportedFilter,
+    /// The tile exceeded the raster budget or its contents could not be rendered.
+    Pattern(imaging::render::ImageRendererError),
     /// The requested backdrop filters cannot be rendered.
     UnsupportedBackdropFilter,
     /// An internal invariant was violated.
@@ -75,6 +77,7 @@ impl core::fmt::Display for Error {
             Self::UnsupportedExternalImage => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
             }
+            Self::Pattern(err) => write!(f, "cannot render pattern tile: {err}"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
             Self::UnsupportedBackdropFilter => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
@@ -88,6 +91,7 @@ impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::InvalidSource(error) => Some(error),
+            Self::Pattern(error) => Some(error),
             _ => None,
         }
     }

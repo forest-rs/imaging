@@ -29,6 +29,18 @@ Use [`crate::with_context!`] for a labeled scope with a source location, or
 Validation errors and diagnostics can report the active scopes. Context is also preserved
 when you [capture a recording](crate::guide::captures).
 
+## Repeat a scene as a brush
+
+Use [`crate::Pattern`] to repeat a tile across a fill, stroke or glyph run.
+The tile rectangle clips the recorded content and sets the repeat period. Change the
+brush transform to position the grid independently of the geometry. A capture keeps
+the original scene, so replay can choose the tile resolution at the new scale.
+
+Skia uses a repeating picture shader. TinySkia rasterizes one tile at the draw scale.
+The three Vello adapters use Vello CPU to prepare a repeating image. These raster
+paths limit each tile axis to 4096 device pixels. A Vello GPU texture cannot be
+sampled by Vello CPU inside a tile. Capture its pixels first to replay it as a raster.
+
 ## Choose bounds for the task
 
 Use [`crate::record::Scene::paint_bounds`] to find the geometric extent of a recording.
