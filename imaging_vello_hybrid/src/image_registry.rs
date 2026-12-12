@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::Error;
+use imaging::render::ImageDataKey;
 use peniko::ImageData;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -86,7 +87,7 @@ pub(crate) struct HybridImageUploadSession<'a> {
 
 impl HybridImageUploadSession<'_> {
     pub(crate) fn resolve_image(&mut self, data: &ImageData) -> Result<Arc<ImageTexture>, Error> {
-        let key = ImageKey::derive(data);
+        let key = ImageDataKey::from(data);
         if let Some((image, _, _)) = self.pending.iter().find(|(image, _, _)| image.key == key) {
             return Ok(Arc::clone(&image.texture));
         }
@@ -172,64 +173,7 @@ impl HybridImageUploadSession<'_> {
 
 #[derive(Debug)]
 struct RegisteredImage {
-    key: ImageKey,
+    key: ImageDataKey,
     texture: Arc<ImageTexture>,
     bytes: u64,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct ImageKey {
-    format: core::mem::Discriminant<peniko::ImageFormat>,
-    alpha_type: core::mem::Discriminant<peniko::ImageAlphaType>,
-    width: u32,
-    height: u32,
-    blob_id: u64,
-}
-
-impl ImageKey {
-    fn derive(image: &ImageData) -> Self {
-        Self {
-            format: core::mem::discriminant(&image.format),
-            alpha_type: core::mem::discriminant(&image.alpha_type),
-            width: image.width,
-            height: image.height,
-            blob_id: image.data.id(),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ImageKey;
-    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
-    use std::sync::Arc;
-
-    fn image(bytes: [u8; 16]) -> ImageData {
-        ImageData {
-            data: Blob::new(Arc::new(bytes)),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width: 2,
-            height: 2,
-        }
-    }
-
-    #[test]
-    fn image_key_reuses_cloned_assets() {
-        let a = image([1, 2, 3, 4, 9, 8, 7, 6, 5, 4, 3, 2, 10, 11, 12, 13]);
-        let b = image([1, 2, 3, 4, 9, 8, 7, 6, 5, 4, 3, 2, 10, 11, 12, 13]);
-        assert_eq!(ImageKey::derive(&a), ImageKey::derive(&a.clone()));
-        assert_ne!(ImageKey::derive(&a), ImageKey::derive(&b));
-    }
-
-    #[test]
-    fn image_key_distinguishes_metadata_changes() {
-        let mut a = image([1, 2, 3, 4, 9, 8, 7, 6, 5, 4, 3, 2, 10, 11, 12, 13]);
-        let mut b = a.clone();
-        b.alpha_type = ImageAlphaType::AlphaPremultiplied;
-        assert_ne!(ImageKey::derive(&a), ImageKey::derive(&b));
-
-        a.format = ImageFormat::Bgra8;
-        assert_ne!(ImageKey::derive(&a), ImageKey::derive(&b));
-    }
 }

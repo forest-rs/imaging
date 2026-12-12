@@ -1,6 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use imaging::render::ImageDataKey;
 use kurbo::Stroke as KurboStroke;
 
 // Portions of this file are derived from the Floem tiny-skia renderer,
@@ -34,31 +35,11 @@ use tiny_skia::{
     SpreadMode, Transform,
 };
 
-pub(super) type ImageCacheMap = FxHashMap<ImageCacheKey, (CacheColor, Arc<Pixmap>)>;
+pub(super) type ImageCacheMap = FxHashMap<ImageDataKey, (CacheColor, Arc<Pixmap>)>;
 pub(super) type ScaledImageCacheMap = FxHashMap<ScaledImageCacheKey, (CacheColor, Arc<Pixmap>)>;
 #[derive(Hash, PartialEq, Eq)]
-pub(super) struct ImageCacheKey {
-    blob: u64,
-    width: u32,
-    height: u32,
-    format: Discriminant<peniko::ImageFormat>,
-    alpha_type: Discriminant<peniko::ImageAlphaType>,
-}
-impl ImageCacheKey {
-    fn new(image: &ImageData) -> Self {
-        Self {
-            blob: image.data.id(),
-            width: image.width,
-            height: image.height,
-            format: discriminant(&image.format),
-            alpha_type: discriminant(&image.alpha_type),
-        }
-    }
-}
-
-#[derive(Hash, PartialEq, Eq)]
 pub(super) struct ScaledImageCacheKey {
-    image: ImageCacheKey,
+    image: ImageDataKey,
     width: u32,
     height: u32,
     quality: Discriminant<ImageQuality>,
@@ -682,7 +663,7 @@ where
     T: Borrow<ImageData>,
 {
     let image_data = image.image.borrow();
-    let image_id = ImageCacheKey::new(image_data);
+    let image_id = ImageDataKey::from(image_data);
     if let Some((entry_color, pixmap)) = caches.image_cache.get_mut(&image_id) {
         *entry_color = cache_color;
         return Some(pixmap.clone());
@@ -725,7 +706,7 @@ pub(super) fn cache_scaled_image_pixmap<T>(
 where
     T: Borrow<ImageData>,
 {
-    let image_id = ImageCacheKey::new(image.image.borrow());
+    let image_id = ImageDataKey::from(image.image.borrow());
     let key = ScaledImageCacheKey {
         image: image_id,
         width,
