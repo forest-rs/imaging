@@ -434,6 +434,39 @@ fn snapshots_each_live_resource_once_and_checks_pixel_layout() {
     ));
 }
 
+#[test]
+fn freezes_live_images_inside_shared_patterns() {
+    let handle = ExternalImage::new(1, 1, ImageAlphaType::Alpha);
+    let bounds = Rect::new(0., 0., 1., 1.);
+    let mut tile = record::Scene::new();
+    Painter::new(&mut tile).draw_image(&handle, Affine::IDENTITY);
+    let pattern = imaging::Pattern::new(tile, bounds);
+    let mut scene = record::Scene::new();
+    let mut p = Painter::new(&mut scene);
+    p.fill_rect(bounds, &pattern);
+    p.fill_rect(bounds, &pattern);
+    assert!(scene.has_external_images());
+    assert!(matches!(
+        SceneArchive::capture(&scene, 1, 1),
+        Err(SceneArchiveError::ExternalImage(_))
+    ));
+    let mut calls = 0;
+    let archive = SceneArchive::capture_with_images(&scene, 1, 1, |_| {
+        calls += 1;
+        Some(ImageData {
+            data: Blob::from(vec![255, 0, 0, 255]),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width: 1,
+            height: 1,
+        })
+    })
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(archive.summary().subscenes, 1);
+    assert!(!archive.to_scene().unwrap().has_external_images());
+}
+
 fn nested_masks(depth: usize) -> record::Scene {
     let mut scene = record::Scene::new();
     let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
@@ -487,6 +520,14 @@ fn deeply_nested_masks_roundtrip_through_zip() {
 
 #[test]
 fn capture_rejects_subscenes_beyond_the_depth_limit() {
+    let rect = Rect::new(0., 0., 8., 8.);
+    let mut scene = record::Scene::new();
+    let tile = imaging::Pattern::new(nested_masks(32), rect);
+    Painter::new(&mut scene).fill_rect(rect, &tile);
+    assert!(matches!(
+        SceneArchive::capture(&scene, 8, 8),
+        Err(SceneArchiveError::SubsceneDepthExceeded)
+    ));
     let scene = nested_masks(33);
     assert!(matches!(
         SceneArchive::capture(&scene, 8, 8),

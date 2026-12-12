@@ -417,7 +417,7 @@ pub struct GlyphRun {
     pub glyph_transform: Option<Affine>,
     /// Optional brush-space transform applied after the global run transform.
     ///
-    /// This affects transformed brushes such as gradients and images; solid colors ignore it.
+    /// This affects gradients, images and patterns. Solid colors ignore it.
     pub brush_transform: Option<Affine>,
     /// Edge coverage for this draw.
     pub anti_aliasing: AntiAliasing,
@@ -478,7 +478,7 @@ pub enum Draw {
         fill_rule: Fill,
         /// Brush used by this draw.
         brush: Brush,
-        /// Optional brush-space transform (for gradients/images).
+        /// Optional brush-space transform for gradients, images and patterns.
         brush_transform: Option<Affine>,
         /// Edge coverage for this draw.
         anti_aliasing: AntiAliasing,
@@ -495,7 +495,7 @@ pub enum Draw {
         stroke: Stroke,
         /// Brush used by this draw.
         brush: Brush,
-        /// Optional brush-space transform (for gradients/images).
+        /// Optional brush-space transform for gradients, images and patterns.
         brush_transform: Option<Affine>,
         /// Edge coverage for this draw.
         anti_aliasing: AntiAliasing,
@@ -508,6 +508,18 @@ pub enum Draw {
     GlyphRun(GlyphRun),
     /// Draw a solid-color rounded rectangle blurred with a gaussian filter.
     BlurredRoundedRect(BlurredRoundedRect),
+}
+
+impl Draw {
+    /// The brush used by this operation. A blurred rounded rectangle carries its own color.
+    #[must_use]
+    pub fn brush(&self) -> Option<&Brush> {
+        match self {
+            Self::Fill { brush, .. } | Self::Stroke { brush, .. } => Some(brush),
+            Self::GlyphRun(run) => Some(&run.brush),
+            Self::BlurredRoundedRect(_) => None,
+        }
+    }
 }
 
 /// A single command in a [`Scene`].
@@ -547,28 +559,19 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Whether this recording, a retained mask, or a filter image scene references an external
-    /// image.
+    /// Whether this recording or any pattern, mask or filter image it uses
+    /// references an external image.
     ///
     /// External pixels can change without changing scene equality. Renderers must not reuse
     /// cached rasterizations of such scenes solely because their commands compare equal.
     #[must_use]
     pub fn has_external_images(&self) -> bool {
         self.commands.iter().any(|command| match *command {
-            Command::Draw(id) => {
-                let brush = match self.draw_op(id) {
-                    Draw::Fill { brush, .. } | Draw::Stroke { brush, .. } => brush,
-                    Draw::GlyphRun(run) => &run.brush,
-                    Draw::BlurredRoundedRect(_) => return false,
-                };
-                matches!(
-                    brush,
-                    Brush::Image(crate::ImageBrush {
-                        image: crate::Image::External(_),
-                        ..
-                    })
-                )
-            }
+            Command::Draw(id) => match self.draw_op(id).brush() {
+                Some(Brush::Pattern(pattern)) => pattern.has_external_images(),
+                Some(Brush::Image(image)) => matches!(image.image, crate::Image::External(_)),
+                _ => false,
+            },
             Command::PushGroup(id) => {
                 let group = self.group(id);
                 let mask_has_external_images = group.mask.as_ref().is_some_and(|mask| {

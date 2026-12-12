@@ -8,7 +8,7 @@ use imaging::{
     MaskColorSpace, MaskMode, SourceLocationRef,
 };
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke, Vec2};
-use peniko::{BlendMode, Brush, Color, Fill, Gradient, ImageAlphaType, ImageBrush, ImageFormat};
+use peniko::{BlendMode, Color, Fill, Gradient, ImageAlphaType, ImageBrush, ImageFormat};
 use serde::{Deserialize, Serialize};
 
 mod filter_graph;
@@ -25,7 +25,13 @@ pub(crate) struct FontResourceId {
     pub(crate) index: u32,
 }
 
-pub(crate) type SerializableBrush = Brush<ImageBrush<ResourceId>, Gradient>;
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum SerializableBrush {
+    Solid(Color),
+    Gradient(Gradient),
+    Image(ImageBrush<ResourceId>),
+    Pattern { scene: SubsceneId, tile: Rect },
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SceneDocument {

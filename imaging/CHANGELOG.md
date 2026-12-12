@@ -14,6 +14,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Pass `&Pattern::new(scene, tile)` as a repeating scene brush. Handle the new
+  `Brush::Pattern` and `BrushRef::Pattern` variants in brush matches. Like an external
+  image, a pattern returns `None` from `as_raster()` until the renderer resolves it.
+  Validation reports `InvalidPatternTile` or `InvalidPattern` for invalid inputs.
+
 - `record::Scene::paint_bounds` reports conservative geometric output bounds on demand.
   Filter chains account for offsets, sharp shadows and alpha-preserving color transforms.
   Handle `record::PaintBounds::Unknown` by retaining the scene for further analysis.

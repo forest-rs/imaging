@@ -467,7 +467,7 @@ pub struct FillRef<'a> {
     pub fill_rule: Fill,
     /// Brush used by this draw.
     pub brush: BrushRef<'a>,
-    /// Optional brush-space transform (for gradients/images).
+    /// Optional brush-space transform for gradients, images and patterns.
     pub brush_transform: Option<Affine>,
     /// Edge coverage for this draw.
     pub anti_aliasing: AntiAliasing,
@@ -565,7 +565,7 @@ pub struct StrokeRef<'a> {
     pub stroke: &'a Stroke,
     /// Brush used by this draw.
     pub brush: BrushRef<'a>,
-    /// Optional brush-space transform (for gradients/images).
+    /// Optional brush-space transform for gradients, images and patterns.
     pub brush_transform: Option<Affine>,
     /// Edge coverage for this draw.
     pub anti_aliasing: AntiAliasing,
@@ -692,7 +692,7 @@ pub struct GlyphRunRef<'a> {
     pub glyph_transform: Option<Affine>,
     /// Optional brush-space transform applied after the global run transform.
     ///
-    /// This affects transformed brushes such as gradients and images; solid colors ignore it.
+    /// This affects gradients, images and patterns. Solid colors ignore it.
     pub brush_transform: Option<Affine>,
     /// Edge coverage for this draw.
     pub anti_aliasing: AntiAliasing,

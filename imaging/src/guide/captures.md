@@ -63,6 +63,6 @@ An [`crate::ExternalImage`] in a recorded scene identifies a live image supplied
 application. To capture a video frame or a texture-backed viewport, use
 `SceneArchive::capture_with_images` and return the pixels for each handle as
 [`crate::peniko::ImageData`]. The snapshot must match the handle's dimensions and alpha encoding.
-Capture calls the callback once per referenced handle, including handles used inside masks and
-filter graphs. On replay the snapshot is an ordinary raster image, so the application does not
+Capture calls the callback once per referenced handle, including handles used inside patterns,
+masks and filter graphs. On replay the snapshot is an ordinary raster image, so the application does not
 need to recreate the live texture binding.

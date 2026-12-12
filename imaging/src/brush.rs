@@ -1,7 +1,9 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::{Image, ImageRef};
+use crate::{Image, ImageRef, record::Scene};
+use alloc::{boxed::Box, sync::Arc};
+use kurbo::Rect;
 use peniko::color::{AlphaColor, ColorSpace, DynamicColor, OpaqueColor, Srgb};
 use peniko::{Gradient, ImageSampler};
 
@@ -106,6 +108,85 @@ impl<'a> From<peniko::ImageBrushRef<'a>> for ImageBrushRef<'a> {
     }
 }
 
+/// A scene repeated in both axes as a brush for fills, strokes and glyphs.
+///
+/// Each tile starts transparent, is isolated from its neighbors and is clipped to
+/// the tile rectangle in scene coordinates. The tile repeats at integer multiples
+/// of its width and height. The draw's brush transform maps this grid into the
+/// shape's local coordinates. Clones share the immutable recording.
+///
+/// ```
+/// use imaging::{Painter, Pattern, kurbo::Rect, peniko::Color, record::Scene};
+///
+/// let mut stripes = Scene::new();
+/// Painter::new(&mut stripes).fill_rect(Rect::new(0., 0., 2., 4.), Color::BLACK);
+/// let pattern = Pattern::new(stripes, Rect::new(0., 0., 4., 4.));
+/// let mut scene = Scene::new();
+/// Painter::new(&mut scene).fill_rect(Rect::new(0., 0., 100., 60.), &pattern);
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pattern(Arc<PatternData>);
+
+#[derive(Debug, PartialEq)]
+struct PatternData {
+    scene: Scene,
+    tile: Rect,
+    validation_error: Option<Box<crate::validation::ValidationError>>,
+    has_external_images: bool,
+}
+
+impl Pattern {
+    /// Repeat the part of `scene` inside `tile`. Both dimensions must be positive and finite.
+    ///
+    /// The immutable recording is checked once here. A validation failure is
+    /// reported with the enclosing draw's context when validating that draw.
+    #[must_use]
+    pub fn new(scene: Scene, tile: Rect) -> Self {
+        // The recording is immutable. Walking it at every reference would multiply
+        // validation work at each level of a nested, shared pattern.
+        let validation_error = scene.validate().err().map(Box::new);
+        let has_external_images = validation_error.is_none() && scene.has_external_images();
+        Self(Arc::new(PatternData {
+            scene,
+            tile,
+            validation_error,
+            has_external_images,
+        }))
+    }
+
+    /// The shared recording in tile coordinates.
+    #[must_use]
+    pub fn scene(&self) -> &Scene {
+        &self.0.scene
+    }
+
+    pub(crate) fn validation_error(&self) -> Option<&crate::validation::ValidationError> {
+        self.0.validation_error.as_deref()
+    }
+
+    pub(crate) fn has_external_images(&self) -> bool {
+        self.0.has_external_images
+    }
+
+    /// The clip and repeat period in tile coordinates.
+    #[must_use]
+    pub fn tile(&self) -> Rect {
+        self.0.tile
+    }
+}
+
+impl From<Pattern> for Brush {
+    fn from(pattern: Pattern) -> Self {
+        Self::Pattern(pattern)
+    }
+}
+
+impl<'a> From<&'a Pattern> for BrushRef<'a> {
+    fn from(pattern: &'a Pattern) -> Self {
+        Self::Pattern(pattern)
+    }
+}
+
 /// Owned paint used by retained scenes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Brush {
@@ -139,6 +220,8 @@ pub enum Brush {
     Gradient(Gradient),
     /// Raster or external image.
     Image(ImageBrush),
+    /// A repeating scene tile.
+    Pattern(Pattern),
 }
 
 /// Borrowed paint accepted by streaming drawing commands.
@@ -150,6 +233,8 @@ pub enum BrushRef<'a> {
     Gradient(&'a Gradient),
     /// Raster or external image.
     Image(ImageBrushRef<'a>),
+    /// A repeating scene tile.
+    Pattern(&'a Pattern),
 }
 
 impl Default for Brush {
@@ -165,6 +250,7 @@ impl Brush {
             Self::Solid(color) => BrushRef::Solid(*color),
             Self::Gradient(gradient) => BrushRef::Gradient(gradient),
             Self::Image(image) => BrushRef::Image(image.as_ref()),
+            Self::Pattern(pattern) => BrushRef::Pattern(pattern),
         }
     }
 }
@@ -176,17 +262,19 @@ impl<'a> BrushRef<'a> {
             Self::Solid(color) => Brush::Solid(color),
             Self::Gradient(gradient) => Brush::Gradient(gradient.clone()),
             Self::Image(image) => Brush::Image(image.to_owned()),
+            Self::Pattern(pattern) => Brush::Pattern(pattern.clone()),
         }
     }
     /// Borrow Peniko paint when it contains raster pixels or no image.
     ///
-    /// External images require a renderer resource binding and return `None`.
+    /// Scene patterns and external images require renderer preparation and return `None`.
     #[must_use]
     pub fn as_raster(self) -> Option<peniko::BrushRef<'a>> {
         Some(match self {
             Self::Solid(color) => peniko::BrushRef::Solid(color),
             Self::Gradient(gradient) => peniko::BrushRef::Gradient(gradient),
             Self::Image(image) => peniko::BrushRef::Image(image.as_raster()?),
+            Self::Pattern(_) => return None,
         })
     }
 }
@@ -304,6 +392,39 @@ mod tests {
     };
     use kurbo::Affine;
     use peniko::ImageAlphaType;
+
+    #[test]
+    fn patterns_validate_the_tile_and_report_nested_contexts() {
+        use crate::validation::ValidationErrorKind;
+        let rect = Rect::new(0., 0., 4., 4.);
+        for invalid in [
+            Rect::ZERO,
+            Rect::new(3., 0., 1., 1.),
+            Rect::new(-f64::MAX, 0., f64::MAX, 1.),
+        ] {
+            let mut scene = Scene::new();
+            Painter::new(&mut scene).fill_rect(rect, &Pattern::new(Scene::new(), invalid));
+            assert_eq!(
+                scene.validate().unwrap_err().kind,
+                ValidationErrorKind::InvalidPatternTile
+            );
+        }
+        let mut tile = Scene::new();
+        Painter::new(&mut tile).with_context("stripe", None, |p| {
+            p.fill_rect(Rect::new(0., 0., f64::NAN, 1.), peniko::Color::BLACK);
+        });
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).with_context("wall", None, |p| {
+            p.fill_rect(rect, &Pattern::new(tile, rect));
+        });
+        let err = scene.validate().unwrap_err();
+        assert_eq!(err.contexts.len(), 1);
+        let ValidationErrorKind::InvalidPattern(inner) = err.kind else {
+            panic!("expected tile error");
+        };
+        assert_eq!(inner.contexts.len(), 1);
+        assert!(matches!(inner.kind, ValidationErrorKind::NonFinite { .. }));
+    }
 
     #[test]
     fn external_image_identity_and_sampling_survive_recording_and_replay() {
