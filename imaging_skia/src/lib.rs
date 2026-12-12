@@ -156,6 +156,36 @@
 //! # Ok::<(), imaging_skia::Error>(())
 //! ```
 
+//!
+//! ## External Images on Metal
+//!
+//! Bind a caller-owned texture through [`imaging_wgpu::TextureImageRenderer`] and draw it as
+//! an [`imaging::ExternalImage`] through the ordinary image brush or painting API. Skia
+//! copies the referenced textures on the GPU as part of each render. The textures must come
+//! from the renderer's device and use `Rgba8Unorm` or `Bgra8Unorm`, premultiplied alpha,
+//! and `COPY_SRC` usage.
+//!
+//! ```no_run
+//! # #[cfg(feature = "gpu")]
+//! # {
+//! use imaging::{ExternalImage, Painter, record::Scene};
+//! use imaging_wgpu::TextureImageRenderer;
+//! use peniko::ImageAlphaType;
+//!
+//! # let mut renderer: imaging_skia::SkiaRenderer = todo!();
+//! # let input: imaging_skia::wgpu::Texture = todo!();
+//! # let target: imaging_skia::wgpu::Texture = todo!();
+//! let image = ExternalImage::new(input.width(), input.height(), ImageAlphaType::AlphaPremultiplied);
+//! renderer.bind_image(&image, &input)?;
+//! let mut scene = Scene::new();
+//! Painter::new(&mut scene).draw_image(&image, kurbo::Affine::IDENTITY);
+//! let encoded = renderer.encode_scene_with_external_images(&scene)?;
+//! renderer.unbind_image(&image);
+//! renderer.render_encoded_scene_to_texture(&encoded, &target)?;
+//! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
 #![cfg_attr(not(feature = "gpu"), deny(unsafe_code))]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
@@ -165,6 +195,8 @@ mod caches;
 mod context_tests;
 #[cfg(all(feature = "gpu", windows))]
 mod d3d;
+#[cfg(feature = "gpu")]
+mod external_images;
 mod filter_graph;
 mod filters;
 #[cfg(feature = "gpu")]
@@ -196,7 +228,7 @@ use skia_safe as sk;
 
 pub use caches::{SkiaCacheConfig, SkiaCaches, SkiaConfig};
 #[cfg(feature = "gpu")]
-pub use gpu_renderer::SkiaRenderer;
+pub use gpu_renderer::{SkiaEncodedScene, SkiaRenderer};
 pub use renderer::SkiaCpuRenderer;
 
 /// A Skia scene failure with authored context when a command could be attributed.
@@ -234,6 +266,14 @@ pub enum Error {
     UnsupportedImageTargetFormat,
     /// This renderer cannot sample externally bound images.
     UnsupportedExternalImage,
+    /// The scene references an external image with no binding.
+    UnboundImage(imaging::ExternalImage),
+    /// The encoded scene belongs to a different Skia GPU renderer.
+    #[cfg(feature = "gpu")]
+    WrongRenderer,
+    /// A bound texture could not be copied by the renderer's device.
+    #[cfg(feature = "gpu")]
+    CopyExternalImage(wgpu::Error),
     /// A filter configuration could not be translated.
     UnsupportedFilter,
     /// A glyph run used a per-glyph transform unsupported by this backend.
@@ -280,6 +320,13 @@ impl core::fmt::Display for Error {
             Self::UnsupportedExternalImage => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
             }
+            Self::UnboundImage(image) => {
+                core::fmt::Display::fmt(&RenderContentError::UnboundImage(image.clone()), f)
+            }
+            #[cfg(feature = "gpu")]
+            Self::WrongRenderer => f.write_str("encoded scene belongs to another Skia renderer"),
+            #[cfg(feature = "gpu")]
+            Self::CopyExternalImage(err) => write!(f, "could not copy Skia external image: {err}"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
             Self::UnsupportedGlyphTransform => {
                 f.write_str("Skia does not support this per-glyph transform")
@@ -298,6 +345,8 @@ impl core::error::Error for Error {
         match self {
             #[cfg(feature = "gpu")]
             Self::FlushGpuSurface(err) => Some(err),
+            #[cfg(feature = "gpu")]
+            Self::CopyExternalImage(err) => Some(err),
             Self::InvalidSource(err) => Some(err),
             _ => None,
         }

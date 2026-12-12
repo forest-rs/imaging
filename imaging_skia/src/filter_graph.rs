@@ -55,6 +55,26 @@ impl Inputs<'_> {
     }
 }
 
+pub(super) fn needed_primitives(graph: &FilterGraph) -> Result<Vec<bool>, Error> {
+    let mut needed = vec![false; graph.primitives.len()];
+    if let FilterInput::Result(FilterId(index)) = graph.output {
+        *needed.get_mut(index).ok_or(Error::UnsupportedFilter)? = true;
+    }
+    for (index, primitive) in graph.primitives.iter().enumerate().rev() {
+        if needed[index] {
+            for input in primitive.kind.inputs() {
+                if let FilterInput::Result(FilterId(dependency)) = input {
+                    if dependency >= index {
+                        return Err(Error::UnsupportedFilter);
+                    }
+                    needed[dependency] = true;
+                }
+            }
+        }
+    }
+    Ok(needed)
+}
+
 pub(super) fn build(
     graph: &FilterGraph,
     record_picture: &mut PictureRecorder<'_>,
@@ -73,26 +93,14 @@ pub(super) fn build(
         ..source.clone()
     };
 
-    let mut needed = vec![false; graph.primitives.len()];
-    if let FilterInput::Result(FilterId(index)) = graph.output {
-        *needed.get_mut(index).ok_or(Error::UnsupportedFilter)? = true;
-    }
-    for (index, primitive) in graph.primitives.iter().enumerate().rev() {
-        if needed[index] {
-            for input in primitive.kind.inputs() {
-                if let FilterInput::Result(FilterId(dependency)) = input {
-                    if dependency >= index {
-                        return Err(Error::UnsupportedFilter);
-                    }
-                    needed[dependency] = true;
-                }
-            }
-        }
-    }
-
     let mut results = vec![None; graph.primitives.len()];
-    for (index, primitive) in graph.primitives.iter().enumerate() {
-        if !needed[index] {
+    for (index, (primitive, needed)) in graph
+        .primitives
+        .iter()
+        .zip(needed_primitives(graph)?)
+        .enumerate()
+    {
+        if !needed {
             continue;
         }
         let inputs = Inputs {
@@ -459,7 +467,7 @@ fn channel(channel: ColorChannel) -> sk::ColorChannel {
     }
 }
 
-fn sk_rect(rect: Rect) -> Result<sk::Rect, Error> {
+pub(super) fn sk_rect(rect: Rect) -> Result<sk::Rect, Error> {
     let [x0, y0, x1, y1] = [rect.x0, rect.y0, rect.x1, rect.y1];
     Ok(sk::Rect::new(
         scalar(x0)?,

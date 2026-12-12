@@ -24,6 +24,8 @@ pub use wgpu;
 pub enum TextureImageError {
     /// Texture dimensions, usage, or layout do not match the image.
     InvalidTexture(&'static str),
+    /// The active GPU backend does not support external images.
+    UnsupportedBackend,
     /// The renderer cannot sample this texture format.
     UnsupportedFormat,
     /// The renderer cannot sample this alpha encoding without conversion.
@@ -36,6 +38,7 @@ impl core::fmt::Display for TextureImageError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InvalidTexture(message) => f.write_str(message),
+            Self::UnsupportedBackend => f.write_str("GPU backend does not support external images"),
             Self::UnsupportedFormat => f.write_str("unsupported external image texture format"),
             Self::UnsupportedAlphaType => f.write_str("unsupported external image alpha encoding"),
             Self::AlreadyBound => f.write_str("external image is already bound"),

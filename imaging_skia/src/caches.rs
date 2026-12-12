@@ -4,9 +4,11 @@
 use skia_safe as sk;
 
 use super::text::SkiaFontCache;
+use crate::Error;
+use imaging::{ExternalImage, ImageRef};
 use peniko::{ImageAlphaType, ImageData, ImageFormat};
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -279,13 +281,28 @@ impl SkiaConfig {
     }
 }
 
-pub(super) fn skia_image_from_peniko(
-    image: &ImageData,
-    image_cache: Option<&Rc<RefCell<ImageCache>>>,
-) -> Option<sk::Image> {
-    match image_cache {
-        Some(image_cache) => image_cache.borrow_mut().get_or_create(image),
-        None => make_skia_image_from_peniko(image),
+#[derive(Clone, Default)]
+pub(super) struct ImageSources {
+    pub(super) raster: Option<Rc<RefCell<ImageCache>>>,
+    pub(super) external: Option<Rc<HashMap<ExternalImage, sk::Image>>>,
+}
+
+impl ImageSources {
+    pub(super) fn resolve(&self, image: ImageRef<'_>) -> Result<sk::Image, Error> {
+        match image {
+            ImageRef::Raster(image) => match &self.raster {
+                Some(cache) => cache.borrow_mut().get_or_create(image),
+                None => make_skia_image_from_peniko(image),
+            }
+            .ok_or(Error::Internal("invalid image brush")),
+            ImageRef::External(image) => self
+                .external
+                .as_ref()
+                .ok_or(Error::UnsupportedExternalImage)?
+                .get(image)
+                .cloned()
+                .ok_or_else(|| Error::UnboundImage(image.clone())),
+        }
     }
 }
 
