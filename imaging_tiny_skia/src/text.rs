@@ -463,7 +463,7 @@ fn draw_solid_color_glyphs_into_layer<'a>(
             Ok(value) => value,
             Err(_) => continue,
         };
-        if let GlyphStyle::Stroke(stroke) = run.style
+        if (!run.anti_aliasing.is_enabled() || matches!(run.style, GlyphStyle::Stroke(_)))
             && let Some(outline) = caches
                 .scale_context
                 .builder(font_ref)
@@ -480,11 +480,17 @@ fn draw_solid_color_glyphs_into_layer<'a>(
                 * run.glyph_transform.unwrap_or(Affine::IDENTITY)
                 * Affine::FLIP_Y
                 * outline_path(&outline, run.font_embolden);
-            let coverage = kurbo::stroke(path.iter(), stroke, &kurbo::StrokeOpts::default(), 0.1);
-            let previous = layer.transform;
+            let coverage = match run.style {
+                GlyphStyle::Fill => path,
+                GlyphStyle::Stroke(stroke) => {
+                    kurbo::stroke(path.iter(), stroke, &kurbo::StrokeOpts::default(), 0.1)
+                }
+            };
+            let previous = (layer.transform, layer.anti_alias);
             layer.transform = text_transform;
+            layer.anti_alias = run.anti_aliasing.is_enabled();
             layer.fill(&coverage, brush_color);
-            layer.transform = previous;
+            (layer.transform, layer.anti_alias) = previous;
             continue;
         }
         let (cache_key, new_x, new_y) = GlyphCacheKey::new(GlyphKeyInput {

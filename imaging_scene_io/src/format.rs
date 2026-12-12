@@ -197,6 +197,8 @@ pub(crate) enum DrawDto {
         fill_rule: Fill,
         brush: SerializableBrush,
         brush_transform: Option<Affine>,
+        #[serde(default)]
+        aliased: bool,
         shape: GeometryDto,
         composite: CompositeDto,
     },
@@ -205,6 +207,8 @@ pub(crate) enum DrawDto {
         stroke: Stroke,
         brush: SerializableBrush,
         brush_transform: Option<Affine>,
+        #[serde(default)]
+        aliased: bool,
         shape: GeometryDto,
         composite: CompositeDto,
     },
@@ -218,6 +222,8 @@ pub(crate) struct GlyphRunDto {
     pub(crate) transform: Affine,
     pub(crate) glyph_transform: Option<Affine>,
     pub(crate) brush_transform: Option<Affine>,
+    #[serde(default)]
+    pub(crate) aliased: bool,
     pub(crate) font_embolden: Vec2,
     pub(crate) font_size: f32,
     pub(crate) hint: bool,

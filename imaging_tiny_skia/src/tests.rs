@@ -318,6 +318,7 @@ fn make_layer(width: u32, height: u32) -> Layer<'static> {
         draw_bounds: None,
         mask: Mask::new(width, height).expect("failed to create mask"),
         mask_valid: false,
+        anti_alias: true,
         transform: Affine::IDENTITY,
         blend_mode: Mix::Normal.into(),
         alpha: 1.0,

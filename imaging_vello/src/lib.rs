@@ -187,6 +187,8 @@ pub enum Error {
     UnsupportedMask,
     /// Glyph draws with non-default blend modes are not supported by this backend yet.
     UnsupportedGlyphBlend,
+    /// Vello Research configures antialiasing for the entire target.
+    UnsupportedAntiAliasing,
     /// Blurred rounded rect draws with non-default blend modes are not supported by this backend yet.
     UnsupportedBlurredRoundedRectBlend,
     /// An unvalidated stream violated clip and group nesting.
@@ -210,6 +212,9 @@ impl core::fmt::Display for Error {
             Self::WrongRenderer => f.write_str("encoded scene belongs to a different renderer"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
             Self::UnsupportedMask => core::fmt::Display::fmt(&RenderUnsupportedError::Mask, f),
+            Self::UnsupportedAntiAliasing => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::AntiAliasing, f)
+            }
             Self::UnsupportedGlyphBlend => {
                 f.write_str("Vello glyphs require the default blend mode")
             }
@@ -591,6 +596,9 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
             TextureRendererError::Unsupported(RenderUnsupportedError::Filter)
         }
         Error::UnsupportedMask => TextureRendererError::Unsupported(RenderUnsupportedError::Mask),
+        Error::UnsupportedAntiAliasing => {
+            TextureRendererError::Unsupported(RenderUnsupportedError::AntiAliasing)
+        }
         Error::UnsupportedGlyphBlend => {
             TextureRendererError::Unsupported(RenderUnsupportedError::Glyph)
         }

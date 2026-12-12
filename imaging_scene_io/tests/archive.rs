@@ -209,6 +209,39 @@ fn zip_roundtrip(scene: &record::Scene) -> SceneArchive {
 }
 
 #[test]
+fn roundtrips_edge_coverage() {
+    let mut scene = record::Scene::new();
+    let mut p = Painter::new(&mut scene);
+    let rect = Rect::new(0., 0., 20., 20.);
+    let aa = imaging::AntiAliasing::Disabled;
+    p.fill(rect, Color::BLACK).anti_aliasing(aa).draw();
+    p.stroke(rect, &Stroke::new(1.), Color::WHITE)
+        .anti_aliasing(aa)
+        .draw();
+    p.glyphs(&valid_font(), Color::BLACK)
+        .anti_aliasing(aa)
+        .fill_glyphs([record::Glyph {
+            id: 1,
+            x: 1.,
+            y: 2.,
+        }]);
+    let restored = zip_roundtrip(&scene).to_scene().unwrap();
+    for cmd in restored.commands() {
+        let record::Command::Draw(id) = *cmd else {
+            panic!("expected a draw")
+        };
+        let actual = match restored.draw_op(id) {
+            record::Draw::Fill { anti_aliasing, .. }
+            | record::Draw::Stroke { anti_aliasing, .. } => *anti_aliasing,
+            record::Draw::GlyphRun(run) => run.anti_aliasing,
+            _ => panic!("unexpected draw"),
+        };
+        assert_eq!(actual, aa);
+    }
+    assert_eq!(restored.commands().len(), 3);
+}
+
+#[test]
 fn reads_v1_archives() {
     let showcase = include_bytes!("../../test_assets/archives/showcase.imgscene");
     let showcase = SceneArchive::read_from(Cursor::new(showcase)).unwrap();

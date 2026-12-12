@@ -14,6 +14,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Use `.anti_aliasing(AntiAliasing::Disabled)` on a fill, stroke or glyph builder for binary
+  edge coverage. When constructing draw payloads directly, add
+  `anti_aliasing: AntiAliasing::Enabled` to retain the default. Handle the new
+  `RenderUnsupportedError::AntiAliasing` in exhaustive matches.
+
 - `render::SceneRenderError` wraps a backend's typed error and authored drawing scopes.
 
 ### Changed

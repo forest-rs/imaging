@@ -49,8 +49,12 @@ impl Layer<'_> {
             return false;
         }
 
-        let Some(device_rect) = rect_to_int_rect(self.device_transform().transform_rect_bbox(rect))
-        else {
+        let device = self.device_transform().transform_rect_bbox(rect);
+        // Fractional edges need the rasterizer's coverage rule.
+        if device != device.round() {
+            return false;
+        }
+        let Some(device_rect) = rect_to_int_rect(device) else {
             return false;
         };
 
@@ -194,7 +198,8 @@ impl Layer<'_> {
         let stroke = kurbo_stroke_to_tiny_stroke(stroke);
         self.materialize_simple_clip_mask();
         let clip_mask = self.clip.is_some().then_some(&self.mask);
-        let paint = try_ret!(brush_to_paint(brush, brush_transform, opacity, blend_mode));
+        let mut paint = try_ret!(brush_to_paint(brush, brush_transform, opacity, blend_mode));
+        paint.anti_alias = self.anti_alias;
         self.pixmap
             .stroke_path(&path, &paint, &stroke, self.skia_transform(), clip_mask);
     }
@@ -253,9 +258,13 @@ impl Layer<'_> {
             return;
         }
 
-        let paint = try_ret!(brush_to_paint(brush, brush_transform, opacity, blend_mode));
+        let mut paint = try_ret!(brush_to_paint(brush, brush_transform, opacity, blend_mode));
+        paint.anti_alias = self.anti_alias;
         self.mark_drawn_rect_inflated(shape.bounding_box(), self.transform, 2.0);
-        if let Some(rect) = shape.as_rect() {
+        // The native aliased rectangle shortcut truncates fractional edges.
+        if self.anti_alias
+            && let Some(rect) = shape.as_rect()
+        {
             if !self.try_fill_rect_with_paint_fast(rect, &paint) {
                 let rect = try_ret!(to_skia_rect(rect));
                 self.materialize_simple_clip_mask();
@@ -759,6 +768,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
                 return;
             };
             if let imaging::GeometryRef::Rect(rect) = draw.shape
+                && draw.anti_aliasing.is_enabled()
                 && self.try_fill_cached_image_rect(image, rect, &draw)
             {
                 return;
@@ -768,6 +778,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
                 determine_blend_strategy(&draw.composite.blend)
             {
                 let layer = self.current_layer_mut();
+                layer.anti_alias = draw.anti_aliasing.is_enabled();
                 layer.transform = draw.transform;
                 Self::fill_image_geometry_with_mode(
                     layer,
@@ -786,6 +797,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             else {
                 return;
             };
+            child.anti_alias = draw.anti_aliasing.is_enabled();
             Self::fill_image_geometry_with_mode(
                 &mut child,
                 &draw.shape,
@@ -805,6 +817,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             determine_blend_strategy(&draw.composite.blend)
         {
             let layer = self.current_layer_mut();
+            layer.anti_alias = draw.anti_aliasing.is_enabled();
             layer.transform = draw.transform;
             Self::fill_geometry_with_mode(
                 layer,
@@ -821,6 +834,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         let transform = draw.transform;
         let brush_transform = draw.brush_transform;
         self.draw_with_composite(draw.composite, |layer| {
+            layer.anti_alias = draw.anti_aliasing.is_enabled();
             layer.transform = transform;
             Self::fill_geometry(layer, &draw.shape, fill_rule, &brush, brush_transform);
         });
@@ -844,6 +858,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
                 0.1,
             );
             let fill = FillRef::new(outline, draw.brush)
+                .anti_aliasing(draw.anti_aliasing)
                 .transform(draw.transform)
                 .brush_transform(draw.brush_transform)
                 .composite(draw.composite);
@@ -862,6 +877,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
                 determine_blend_strategy(&draw.composite.blend)
             {
                 let layer = self.current_layer_mut();
+                layer.anti_alias = draw.anti_aliasing.is_enabled();
                 layer.transform = draw.transform;
                 Self::stroke_image_geometry_with_mode(
                     layer,
@@ -880,6 +896,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             else {
                 return;
             };
+            child.anti_alias = draw.anti_aliasing.is_enabled();
             Self::stroke_image_geometry_with_mode(
                 &mut child,
                 &draw.shape,
@@ -899,6 +916,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             determine_blend_strategy(&draw.composite.blend)
         {
             let layer = self.current_layer_mut();
+            layer.anti_alias = draw.anti_aliasing.is_enabled();
             layer.transform = draw.transform;
             Self::stroke_geometry_with_mode(
                 layer,
@@ -915,6 +933,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         let transform = draw.transform;
         let brush_transform = draw.brush_transform;
         self.draw_with_composite(draw.composite, |layer| {
+            layer.anti_alias = draw.anti_aliasing.is_enabled();
             layer.transform = transform;
             Self::stroke_geometry(layer, &draw.shape, &brush, draw.stroke, brush_transform);
         });

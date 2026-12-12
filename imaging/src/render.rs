@@ -175,6 +175,8 @@ impl core::error::Error for RenderContentError {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum RenderUnsupportedError {
+    /// The renderer cannot disable edge antialiasing for an individual draw.
+    AntiAliasing,
     /// An image brush was encountered on a backend that cannot render it.
     ImageBrush,
     /// The backend cannot sample renderer-bound external images.
@@ -195,6 +197,7 @@ impl core::fmt::Display for RenderUnsupportedError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ExternalImage => f.write_str("backend does not support external images"),
+            Self::AntiAliasing => f.write_str("backend cannot disable antialiasing per draw"),
             Self::ImageBrush => f.write_str("backend does not support image brushes"),
             Self::Filter => f.write_str("backend does not support this filter"),
             Self::Mask => f.write_str("backend does not support this mask"),

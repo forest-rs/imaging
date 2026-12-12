@@ -55,6 +55,7 @@ fn paint_sink_fill(
         state.set_error_once(Error::Internal("invalid image brush"));
         return;
     };
+    sk_paint.set_anti_alias(draw.anti_aliasing.is_enabled());
     sk_paint.set_blend_mode(map_blend_mode(&draw.composite.blend));
     sk_paint.set_style(sk::PaintStyle::Fill);
 
@@ -110,6 +111,7 @@ fn paint_sink_stroke(
             state.tolerance,
         );
         let fill = FillRef::new(outline, draw.brush)
+            .anti_aliasing(draw.anti_aliasing)
             .transform(draw.transform)
             .brush_transform(draw.brush_transform)
             .composite(draw.composite);
@@ -130,6 +132,7 @@ fn paint_sink_stroke(
         state.set_error_once(Error::Internal("invalid image brush"));
         return;
     };
+    sk_paint.set_anti_alias(draw.anti_aliasing.is_enabled());
     sk_paint.set_blend_mode(map_blend_mode(&draw.composite.blend));
     apply_stroke_style(&mut sk_paint, draw.stroke);
 

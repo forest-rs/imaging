@@ -723,6 +723,8 @@ impl PaintSink for VelloHybridSceneSink<'_> {
         let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
             return;
         };
+        self.scene
+            .set_aliasing_threshold((!draw.anti_aliasing.is_enabled()).then_some(127));
         self.scene.set_transform(draw.transform);
         self.scene.set_fill_rule(draw.fill_rule);
         self.scene
@@ -747,6 +749,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
                 paint,
                 draw.transform * draw.brush_transform.unwrap_or(Affine::IDENTITY),
             );
+            self.scene.set_aliasing_threshold(None);
             return;
         }
         self.scene.set_blend_mode(blend);
@@ -761,6 +764,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
             GeometryRef::Path(p) => self.scene.fill_path(p),
             GeometryRef::OwnedPath(p) => self.scene.fill_path(&p),
         }
+        self.scene.set_aliasing_threshold(None);
     }
 
     fn stroke(&mut self, draw: StrokeRef<'_>) {
@@ -771,6 +775,8 @@ impl PaintSink for VelloHybridSceneSink<'_> {
         let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
             return;
         };
+        self.scene
+            .set_aliasing_threshold((!draw.anti_aliasing.is_enabled()).then_some(127));
         self.scene.set_transform(draw.transform);
         self.scene.set_stroke(draw.stroke.clone());
         self.scene
@@ -795,6 +801,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
                 paint,
                 draw.transform * draw.brush_transform.unwrap_or(Affine::IDENTITY),
             );
+            self.scene.set_aliasing_threshold(None);
             return;
         }
         self.scene.set_blend_mode(blend);
@@ -809,6 +816,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
             GeometryRef::Path(p) => self.scene.stroke_path(p),
             GeometryRef::OwnedPath(p) => self.scene.stroke_path(&p),
         }
+        self.scene.set_aliasing_threshold(None);
     }
 
     fn glyph_run(
@@ -819,7 +827,10 @@ impl PaintSink for VelloHybridSceneSink<'_> {
         if self.error.is_some() {
             return;
         }
+        self.scene
+            .set_aliasing_threshold((!draw.anti_aliasing.is_enabled()).then_some(127));
         self.draw_glyph_run(draw, glyphs);
+        self.scene.set_aliasing_threshold(None);
     }
 
     fn blurred_rounded_rect(&mut self, draw: BlurredRoundedRect) {
