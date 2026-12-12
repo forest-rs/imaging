@@ -821,7 +821,7 @@ impl Scene {
     /// Checks commands with [`crate::validation::ValidatingSink`]. Masks and filter image
     /// scenes report errors in the context where they are used. Unused mask definitions are also checked.
     ///
-    /// Context, clip, and group stacks are independent: interleaving them is valid.
+    /// Close clips and groups in reverse order of opening. Contexts nest independently.
     pub fn validate(&self) -> Result<(), ValidationError> {
         crate::validation::validate_scene(self)
     }

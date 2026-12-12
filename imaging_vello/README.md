@@ -130,8 +130,8 @@ fn main() -> Result<(), imaging_vello::Error> {
 }
 ```
 
-Note: Vello uses a single layer stack for clipping and blending. Scenes that interleave clips
-and groups in ways Vello cannot represent may return [`Error::UnbalancedLayerStack`].
+Close clips and groups in reverse order of opening. An unvalidated stream that violates
+this rule may return [`Error::UnbalancedLayerStack`].
 # External Images
 
 Bind a caller-owned texture to an [`imaging::ExternalImage`], then use it through the
