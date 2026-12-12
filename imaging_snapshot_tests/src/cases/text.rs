@@ -90,7 +90,7 @@ impl SnapshotCase for GmGlyphRunsGradientBrushTransform {
     fn supports_backend(&self, backend: &str) -> bool {
         matches!(
             backend,
-            "skia" | "tiny_skia" | "vello" | "vello_cpu" | "vello_hybrid"
+            "skia" | "tiny_skia" | "vello" | "vello_cpu" | "vello_gpu"
         )
     }
 
@@ -208,7 +208,7 @@ impl SnapshotCase for GmGlyphRunsImageFill {
     fn supports_backend(&self, backend: &str) -> bool {
         matches!(
             backend,
-            "skia" | "tiny_skia" | "vello" | "vello_cpu" | "vello_hybrid"
+            "skia" | "tiny_skia" | "vello" | "vello_cpu" | "vello_gpu"
         )
     }
 
@@ -241,7 +241,7 @@ impl SnapshotCase for GmGlyphRunsImageStroke {
     fn supports_backend(&self, backend: &str) -> bool {
         matches!(
             backend,
-            "skia" | "tiny_skia" | "vello" | "vello_cpu" | "vello_hybrid"
+            "skia" | "tiny_skia" | "vello" | "vello_cpu" | "vello_gpu"
         )
     }
 

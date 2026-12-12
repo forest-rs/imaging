@@ -3,8 +3,8 @@
 
 use super::Error;
 use crate::{
-    VelloHybridRenderer, VelloHybridScene,
-    image_registry::{HybridImageUploadSession, ImageTexture},
+    VelloGpuRenderer, VelloGpuScene,
+    image_registry::{ImageTexture, ImageUploadSession},
     luminance::LuminanceMask,
 };
 use glifo::Glyph as VelloGlyph;
@@ -22,8 +22,8 @@ use vello_common::TextureId;
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource, PaintType, TextureRegion};
 
-/// Borrowed adapter that streams `imaging` commands into an existing [`VelloHybridScene`].
-pub struct VelloHybridSceneSink<'a> {
+/// Borrowed adapter that streams `imaging` commands into an existing [`VelloGpuScene`].
+pub struct VelloGpuSceneSink<'a> {
     scene: &'a mut vello_gpu::Scene,
     level: vello_gpu::Level,
     masks: &'a mut Vec<LuminanceMask>,
@@ -33,7 +33,7 @@ pub struct VelloHybridSceneSink<'a> {
     scene_renderer: &'a mut Option<Arc<()>>,
     finished: bool,
     resources: SceneSinkResources<'a>,
-    image_upload: Option<HybridImageUploadSession<'a>>,
+    image_upload: Option<ImageUploadSession<'a>>,
     tolerance: f64,
     error: Option<Error>,
     brushes: imaging::render::RasterBrushCache,
@@ -132,7 +132,7 @@ impl<'a> glifo::GlyphRunBackend<'a> for UncachedGlyphBackend<'a> {
     }
 }
 
-impl Drop for VelloHybridSceneSink<'_> {
+impl Drop for VelloGpuSceneSink<'_> {
     fn drop(&mut self) {
         if !self.finished {
             self.scene.reset();
@@ -143,9 +143,9 @@ impl Drop for VelloHybridSceneSink<'_> {
     }
 }
 
-impl core::fmt::Debug for VelloHybridSceneSink<'_> {
+impl core::fmt::Debug for VelloGpuSceneSink<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("VelloHybridSceneSink")
+        f.debug_struct("VelloGpuSceneSink")
             .field("tolerance", &self.tolerance)
             .field("error", &self.error)
             .field("layer_stack_depth", &self.layer_stack.len())
@@ -153,9 +153,9 @@ impl core::fmt::Debug for VelloHybridSceneSink<'_> {
     }
 }
 
-impl<'a> VelloHybridSceneSink<'a> {
-    /// Wrap an existing [`VelloHybridScene`].
-    pub fn new(scene: &'a mut VelloHybridScene) -> Self {
+impl<'a> VelloGpuSceneSink<'a> {
+    /// Wrap an existing [`VelloGpuScene`].
+    pub fn new(scene: &'a mut VelloGpuScene) -> Self {
         Self {
             scene: &mut scene.native,
             level: scene.level,
@@ -175,15 +175,12 @@ impl<'a> VelloHybridSceneSink<'a> {
         }
     }
 
-    /// Wrap an existing [`VelloHybridScene`] and use `renderer` to upload image brushes on
+    /// Wrap an existing [`VelloGpuScene`] and use `renderer` to upload image brushes on
     /// demand.
     ///
     /// This is the native-scene path for image brushes. Uploaded images are cached on the
     /// renderer and reused across subsequent recordings and renders.
-    pub fn with_renderer(
-        scene: &'a mut VelloHybridScene,
-        renderer: &'a mut VelloHybridRenderer,
-    ) -> Self {
+    pub fn with_renderer(scene: &'a mut VelloGpuScene, renderer: &'a mut VelloGpuRenderer) -> Self {
         if let Some(identity) = &scene.renderer
             && !Arc::ptr_eq(identity, &renderer.state.identity)
         {
@@ -586,7 +583,7 @@ fn filter_to_vello(filter: imaging::Filter) -> Result<VelloFilter, Error> {
     Ok(VelloFilter::from_primitive(primitive))
 }
 
-impl PaintSink for VelloHybridSceneSink<'_> {
+impl PaintSink for VelloGpuSceneSink<'_> {
     fn push_context(&mut self, context: ContextRef<'_>) {
         if let Some(trace) = &mut self.context_trace {
             trace.active.push(ContextNote::from(context));
@@ -949,8 +946,8 @@ mod tests {
         drawing.pop_group();
         drawing.pop_context();
 
-        let mut native = VelloHybridScene::new(8, 8);
-        let mut sink = VelloHybridSceneSink::new(&mut native);
+        let mut native = VelloGpuScene::new(8, 8);
+        let mut sink = VelloGpuSceneSink::new(&mut native);
         sink.enable_context_trace();
         replay(&drawing, &mut sink);
         let mut contexts = Vec::new();
@@ -965,10 +962,10 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_reports_clip_underflow() {
-        let mut scene = VelloHybridScene::new(32, 32);
+    fn scene_sink_reports_clip_underflow() {
+        let mut scene = VelloGpuScene::new(32, 32);
         scene.reset();
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.pop_clip();
         assert!(matches!(
             sink.finish(),
@@ -977,9 +974,9 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_rejects_crossed_clip_and_group_stacks() {
-        let mut scene = VelloHybridScene::new(32, 32);
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+    fn scene_sink_rejects_crossed_clip_and_group_stacks() {
+        let mut scene = VelloGpuScene::new(32, 32);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.push_group(GroupRef::new());
         sink.push_clip(ClipRef::fill(kurbo::Rect::new(0.0, 0.0, 16.0, 16.0)));
         sink.pop_group();
@@ -990,7 +987,7 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_rejects_unsupported_filters() {
+    fn scene_sink_rejects_unsupported_filters() {
         for (filter, transform) in [
             (Filter::blur(1.0), Affine::skew(0.5, 0.0)),
             (Filter::blur_xy(1.0, f64::from(f32::MAX)), Affine::IDENTITY),
@@ -1006,8 +1003,8 @@ mod tests {
             ),
             (Filter::offset(f64::from(f32::MAX), 0.0), Affine::scale(2.0)),
         ] {
-            let mut scene = VelloHybridScene::new(32, 32);
-            let mut sink = VelloHybridSceneSink::new(&mut scene);
+            let mut scene = VelloGpuScene::new(32, 32);
+            let mut sink = VelloGpuSceneSink::new(&mut scene);
             sink.push_group(
                 GroupRef::new()
                     .with_filters(&[filter])
@@ -1019,9 +1016,9 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_rejects_unrepresentable_blur_parameters() {
-        let mut scene = VelloHybridScene::new(32, 32);
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+    fn scene_sink_rejects_unrepresentable_blur_parameters() {
+        let mut scene = VelloGpuScene::new(32, 32);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.blurred_rounded_rect(BlurredRoundedRect {
             transform: Affine::IDENTITY,
             rect: kurbo::Rect::new(4.0, 4.0, 28.0, 28.0),
@@ -1037,10 +1034,10 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_rejects_image_brushes_without_resolver() {
-        let mut scene = VelloHybridScene::new(32, 32);
+    fn scene_sink_rejects_image_brushes_without_resolver() {
+        let mut scene = VelloGpuScene::new(32, 32);
         scene.reset();
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         let image = Brush::Image(ImageBrush::new(ImageData {
             data: Blob::new(Arc::new([255_u8; 16])),
             format: ImageFormat::Rgba8,
@@ -1053,15 +1050,15 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_reports_unrenderable_glyphs() {
+    fn scene_sink_reports_unrenderable_glyphs() {
         let font = peniko::FontData::new(
             Blob::new(Arc::new(include_bytes!(
                 "../../test_assets/fonts/NotoSans-Regular.ttf"
             ))),
             0,
         );
-        let mut scene = VelloHybridScene::new(32, 32);
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+        let mut scene = VelloGpuScene::new(32, 32);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         imaging::Painter::new(&mut sink)
             .glyphs(&font, peniko::Color::BLACK)
             .fill_glyphs([record::Glyph {
@@ -1076,10 +1073,10 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_rejects_destructive_glyph_blends() {
+    fn scene_sink_rejects_destructive_glyph_blends() {
         let font = peniko::FontData::new(Blob::new(Arc::new([0_u8; 4])), 0);
-        let mut scene = VelloHybridScene::new(32, 32);
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+        let mut scene = VelloGpuScene::new(32, 32);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         imaging::Painter::new(&mut sink)
             .glyphs(&font, peniko::Color::BLACK)
             .composite(Composite::new(peniko::Compose::Copy.into(), 1.0))
@@ -1094,9 +1091,9 @@ mod tests {
             kurbo::Rect::new(0.0, 0.0, 8.0, 8.0),
             peniko::Color::WHITE,
         ));
-        let mut scene = VelloHybridScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32);
         scene.reset();
-        let mut sink = VelloHybridSceneSink::new(&mut scene);
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.push_group(GroupRef::new().with_mask(MaskRef::new(
             MaskMode::Luminance {
                 color_space: MaskColorSpace::Srgb,

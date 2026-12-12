@@ -18,7 +18,7 @@ env:
     -p velato_imaging
     -p imaging_vello
     -p imaging_vello_cpu
-    -p imaging_vello_hybrid
+    -p imaging_vello_gpu
     -p imaging_wgpu
     -p svg_imaging
   # List of packages that don't support `no_std`.
@@ -29,7 +29,7 @@ env:
     --exclude imaging_skia
     --exclude imaging_snapshot_tests
     --exclude imaging_vello
-    --exclude imaging_vello_hybrid
+    --exclude imaging_vello_gpu
     --exclude imaging_wgpu
     --exclude imaging_wind_tunnel
     --exclude svg_imaging
@@ -42,7 +42,7 @@ env:
     --exclude imaging_skia
     --exclude imaging_snapshot_tests
     --exclude imaging_vello
-    --exclude imaging_vello_hybrid
+    --exclude imaging_vello_gpu
     --exclude imaging_wind_tunnel
     --exclude xtask
   # List of packages that don't support wasm32
@@ -52,7 +52,7 @@ env:
     --exclude imaging_skia
     --exclude imaging_snapshot_tests
     --exclude imaging_vello
-    --exclude imaging_vello_hybrid
+    --exclude imaging_vello_gpu
     --exclude imaging_wind_tunnel
     --exclude xtask
   # List of features that depend on the standard library and will be excluded from no_std checks.
@@ -196,7 +196,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          for package in imaging_vello imaging_vello_hybrid; do
+          for package in imaging_vello imaging_vello_gpu; do
             features=$(cargo tree --locked --package "$package" --edges normal,build --invert wgpu --depth 0 --format '{f}')
             if [[ ",$features," =~ ,(angle|custom|default|drm|dx12|gles|metal|noop|vulkan|vulkan-portability|webgl|webgpu), ]]; then
               echo "Unexpected wgpu features for $package ($features)"

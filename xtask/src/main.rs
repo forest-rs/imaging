@@ -18,8 +18,8 @@ enum Backend {
     Vello,
     #[value(name = "vello_cpu", alias = "vello-cpu")]
     VelloCpu,
-    #[value(name = "vello_hybrid", alias = "vello-hybrid")]
-    VelloHybrid,
+    #[value(name = "vello_gpu", alias = "vello-gpu")]
+    VelloGpu,
 }
 
 impl Backend {
@@ -28,7 +28,7 @@ impl Backend {
             Self::Skia => "skia",
             Self::Vello => "vello",
             Self::VelloCpu => "vello_cpu",
-            Self::VelloHybrid => "vello_hybrid",
+            Self::VelloGpu => "vello_gpu",
         }
     }
 
@@ -37,7 +37,7 @@ impl Backend {
             Self::Skia => "skia_snapshots",
             Self::Vello => "vello_snapshots",
             Self::VelloCpu => "vello_cpu_snapshots",
-            Self::VelloHybrid => "vello_hybrid_snapshots",
+            Self::VelloGpu => "vello_gpu_snapshots",
         }
     }
 
@@ -293,6 +293,6 @@ mod tests {
         assert_eq!(Backend::Skia.feature(), "skia");
         assert_eq!(Backend::Vello.test_name(), "vello_snapshots");
         assert_eq!(Backend::VelloCpu.snapshot_dir_name(), "vello_cpu");
-        assert_eq!(Backend::VelloHybrid.snapshot_dir_name(), "vello_hybrid");
+        assert_eq!(Backend::VelloGpu.snapshot_dir_name(), "vello_gpu");
     }
 }

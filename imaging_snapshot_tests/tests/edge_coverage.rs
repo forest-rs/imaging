@@ -5,7 +5,7 @@
 #![cfg(any(
     feature = "tiny_skia",
     feature = "vello_cpu",
-    feature = "vello_hybrid",
+    feature = "vello_gpu",
     feature = "skia"
 ))]
 
@@ -134,10 +134,10 @@ fn skia() {
 fn vello_cpu() {
     check(&mut imaging_vello_cpu::VelloCpuRenderer::new(128, 128));
 }
-#[cfg(feature = "vello_hybrid")]
+#[cfg(feature = "vello_gpu")]
 #[test]
-fn hybrid() {
-    if let Some(mut r) = imaging_snapshot_tests::gpu::vello_hybrid() {
+fn vello_gpu() {
+    if let Some(mut r) = imaging_snapshot_tests::gpu::vello_gpu() {
         check(&mut r);
     }
 }

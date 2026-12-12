@@ -8,7 +8,7 @@
     feature = "vello_cpu",
     feature = "skia",
     feature = "vello",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 
 use imaging::{ImageRenderer, Painter, RgbaImage, record::Scene};
@@ -119,7 +119,7 @@ fn linear_light_gradient_keeps_authored_stop_on_short_segment() {
     feature = "tiny_skia",
     feature = "skia",
     feature = "vello_cpu",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 fn linear_luminance_mask(renderer: &mut dyn ImageRenderer) {
     let image = render(
@@ -159,10 +159,10 @@ fn vello_cpu_linear_luminance_mask() {
     linear_luminance_mask(&mut imaging_vello_cpu::VelloCpuRenderer::new(32, 16));
 }
 
-#[cfg(feature = "vello_hybrid")]
+#[cfg(feature = "vello_gpu")]
 #[test]
-fn hybrid_linear_luminance_mask() {
-    if let Some(mut renderer) = gpu::vello_hybrid() {
+fn vello_gpu_linear_luminance_mask() {
+    if let Some(mut renderer) = gpu::vello_gpu() {
         linear_luminance_mask(&mut renderer);
     }
 }
@@ -710,10 +710,10 @@ backend_tests!(
 #[cfg(feature = "skia")]
 backend_tests!(skia, Some(imaging_skia::SkiaCpuRenderer::new()));
 
-#[cfg(any(feature = "vello", feature = "vello_hybrid"))]
+#[cfg(any(feature = "vello", feature = "vello_gpu"))]
 use imaging_snapshot_tests::gpu;
 
 #[cfg(feature = "vello")]
 backend_tests!(vello, gpu::vello());
-#[cfg(feature = "vello_hybrid")]
-backend_tests!(vello_hybrid, gpu::vello_hybrid());
+#[cfg(feature = "vello_gpu")]
+backend_tests!(vello_gpu, gpu::vello_gpu());

@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Measure CPU-side recording into a reusable Hybrid scene with warm resources.
+//! Measure CPU-side recording into a reusable Vello GPU scene with warm resources.
 
 use std::hint::black_box;
 use std::io::Cursor;
@@ -14,7 +14,7 @@ use imaging::{
     record::{self, Glyph, Scene},
 };
 use imaging_scene_io::{SceneArchive, replay_dimensions};
-use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, VelloHybridSceneSink};
+use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, VelloGpuSceneSink};
 
 fn grid(images: &[ImageData], count: usize) -> Scene {
     let mut scene = Scene::new();
@@ -49,22 +49,22 @@ fn text() -> Scene {
     scene
 }
 
-fn encode(renderer: &mut VelloHybridRenderer, native: &mut VelloHybridScene, scene: &Scene) {
+fn encode(renderer: &mut VelloGpuRenderer, native: &mut VelloGpuScene, scene: &Scene) {
     native.reset();
-    let mut sink = VelloHybridSceneSink::with_renderer(native, renderer);
+    let mut sink = VelloGpuSceneSink::with_renderer(native, renderer);
     record::replay(black_box(scene), &mut sink);
     sink.finish().unwrap();
     black_box(native);
 }
 
-fn hybrid(c: &mut Criterion) {
+fn vello_gpu(c: &mut Criterion) {
     let gpu = pollster::block_on(imaging_wgpu::request_headless_device())
-        .expect("the Hybrid benchmark requires a GPU adapter");
-    let mut group = c.benchmark_group("hybrid/encode");
+        .expect("the Vello GPU benchmark requires a GPU adapter");
+    let mut group = c.benchmark_group("vello_gpu/encode");
     let mut benchmark = |name: &str, width, height, first: &Scene, second: &Scene| {
         group.bench_function(name, |b| {
-            let mut renderer = VelloHybridRenderer::new(gpu.device.clone(), gpu.queue.clone());
-            let mut native = VelloHybridScene::new(width, height);
+            let mut renderer = VelloGpuRenderer::new(gpu.device.clone(), gpu.queue.clone());
+            let mut native = VelloGpuScene::new(width, height);
             encode(&mut renderer, &mut native, first);
             encode(&mut renderer, &mut native, second);
             let mut alternate = false;
@@ -116,5 +116,5 @@ fn hybrid(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, hybrid);
+criterion_group!(benches, vello_gpu);
 criterion_main!(benches);

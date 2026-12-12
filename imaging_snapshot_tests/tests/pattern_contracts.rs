@@ -8,7 +8,7 @@
     feature = "tiny_skia",
     feature = "vello_cpu",
     feature = "vello",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 
 use imaging::{
@@ -209,9 +209,9 @@ fn vello() {
 }
 
 #[test]
-#[cfg(feature = "vello_hybrid")]
-fn vello_hybrid() {
-    if let Some(mut renderer) = imaging_snapshot_tests::gpu::vello_hybrid() {
+#[cfg(feature = "vello_gpu")]
+fn vello_gpu() {
+    if let Some(mut renderer) = imaging_snapshot_tests::gpu::vello_gpu() {
         check_patterns(&mut renderer);
     }
 }

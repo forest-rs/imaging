@@ -30,11 +30,11 @@ The Vello CPU cases fill 1,024 rectangles with either a repeating 64 × 64 raste
 image or a scene pattern of the same size. Each iteration renders a complete
 512 × 512 frame into a reused buffer.
 
-## Vello Hybrid encoding
+## Vello GPU encoding
 
-Run `cargo bench -p imaging_wind_tunnel --bench hybrid` on a machine with a GPU
+Run `cargo bench -p imaging_wind_tunnel --bench vello_gpu` on a machine with a GPU
 adapter. Each case warms its own renderer and reuses one native scene. Timings
-cover resetting the scene, replaying a recording into the Hybrid sink and
+cover resetting the scene, replaying a recording into the Vello GPU sink and
 finishing the sink. Initial texture uploads, GPU drawing and readback are
 outside the measurement.
 

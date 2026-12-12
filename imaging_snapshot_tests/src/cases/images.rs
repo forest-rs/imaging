@@ -17,7 +17,7 @@ impl SnapshotCase for GmImageBrushes {
     fn supports_backend(&self, backend: &str) -> bool {
         matches!(
             backend,
-            "skia" | "tiny_skia" | "vello_cpu" | "vello" | "vello_hybrid"
+            "skia" | "tiny_skia" | "vello_cpu" | "vello" | "vello_gpu"
         )
     }
 

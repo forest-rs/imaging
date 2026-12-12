@@ -39,7 +39,7 @@ Supported `xtask` backends are:
 - `tiny_skia`
 - `vello`
 - `vello_cpu`
-- `vello_hybrid`
+- `vello_gpu`
 
 The report compares:
 - blessed snapshots in `imaging_snapshot_tests/tests/snapshots/<backend>`

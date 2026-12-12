@@ -15,7 +15,7 @@ use imaging::{ImageRenderer, RgbaImage, record::Scene};
 use imaging_skia::SkiaCpuRenderer;
 use imaging_tiny_skia::TinySkiaRenderer;
 use imaging_vello_cpu::VelloCpuRenderer;
-use imaging_vello_hybrid::VelloHybridRenderer;
+use imaging_vello_gpu::VelloGpuRenderer;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Backend {
@@ -23,7 +23,7 @@ pub(super) enum Backend {
     Skia,
     TinySkia,
     VelloCpu,
-    VelloHybrid,
+    VelloGpu,
 }
 
 impl Backend {
@@ -32,9 +32,9 @@ impl Backend {
             Some("skia") => Ok(Self::Skia),
             Some("tiny-skia") => Ok(Self::TinySkia),
             Some("vello-cpu") => Ok(Self::VelloCpu),
-            Some("vello-hybrid") => Ok(Self::VelloHybrid),
+            Some("vello-gpu") => Ok(Self::VelloGpu),
             _ => Err(format!(
-                "unknown backend {name:?}, expected skia, tiny-skia, vello-cpu or vello-hybrid"
+                "unknown backend {name:?}, expected skia, tiny-skia, vello-cpu or vello-gpu"
             )),
         }
     }
@@ -69,18 +69,18 @@ impl Backend {
             Self::VelloCpu => VelloCpuRenderer::new(width, height)
                 .render_scene(scene, width, height)
                 .map_err(|error| format!("Vello CPU failed to render scene: {error}")),
-            Self::VelloHybrid => {
+            Self::VelloGpu => {
                 let gpu = pollster::block_on(imaging_wgpu::request_headless_device())
-                    .map_err(|err| format!("Vello Hybrid initialization failed: {err}"))?;
+                    .map_err(|err| format!("Vello GPU initialization failed: {err}"))?;
                 let limit = gpu.device.limits().max_texture_dimension_2d;
                 if u32::from(width.max(height)) > limit {
                     return Err(format!(
-                        "Vello Hybrid target {width}×{height} exceeds the device limit of {limit} pixels per side"
+                        "Vello GPU target {width}×{height} exceeds the device limit of {limit} pixels per side"
                     ));
                 }
-                VelloHybridRenderer::new(gpu.device, gpu.queue)
+                VelloGpuRenderer::new(gpu.device, gpu.queue)
                     .render_source(&mut scene, width.into(), height.into())
-                    .map_err(|err| format!("Vello Hybrid failed to render scene: {err}"))
+                    .map_err(|err| format!("Vello GPU failed to render scene: {err}"))
             }
         }?;
 

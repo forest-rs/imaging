@@ -40,8 +40,8 @@ a single renderer and provide shared foundations for new ones.
 | [`imaging_examples`](imaging_examples/examples/) | Runnable examples for the command stream |
 | [`imaging_vello_cpu`](imaging_vello_cpu/) | CPU rendering with Vello |
 | [`imaging_tiny_skia`](imaging_tiny_skia/) | CPU rendering with tiny-skia |
-| [`imaging_vello`](imaging_vello/) | GPU rendering with Vello and `wgpu` |
-| [`imaging_vello_hybrid`](imaging_vello_hybrid/) | Hybrid CPU/GPU rendering with Vello and `wgpu` |
+| [`imaging_vello`](imaging_vello/) | GPU rendering with Vello Research and `wgpu` |
+| [`imaging_vello_gpu`](imaging_vello_gpu/) | Vello GPU rendering through `wgpu` |
 | [`imaging_skia`](imaging_skia/) | Skia integration |
 | [`imaging_wgpu`](imaging_wgpu/) | Shared renderer traits for application-owned `wgpu` textures |
 | [`svg_imaging`](svg_imaging/) | SVG adapter |

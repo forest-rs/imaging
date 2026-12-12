@@ -8,7 +8,7 @@
     feature = "vello_cpu",
     feature = "skia",
     feature = "vello",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 
 use imaging::{
@@ -509,13 +509,13 @@ backend_tests!(
 #[cfg(feature = "skia")]
 backend_tests!(skia, Some(imaging_skia::SkiaCpuRenderer::new()));
 
-#[cfg(any(feature = "vello", feature = "vello_hybrid"))]
+#[cfg(any(feature = "vello", feature = "vello_gpu"))]
 use imaging_snapshot_tests::gpu;
 
 #[cfg(feature = "vello")]
 backend_tests!(vello, gpu::vello());
-#[cfg(feature = "vello_hybrid")]
-backend_tests!(vello_hybrid, gpu::vello_hybrid());
+#[cfg(feature = "vello_gpu")]
+backend_tests!(vello_gpu, gpu::vello_gpu());
 
 #[cfg(feature = "tiny_skia")]
 #[test]

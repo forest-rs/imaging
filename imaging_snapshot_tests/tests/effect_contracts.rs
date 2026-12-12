@@ -8,7 +8,7 @@
     feature = "vello_cpu",
     feature = "skia",
     feature = "vello",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 
 use imaging::{
@@ -494,7 +494,7 @@ fn check_alpha_mask_contract(renderer: &mut dyn ImageRenderer) {
     feature = "tiny_skia",
     feature = "vello_cpu",
     feature = "skia",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 fn check_filter_contract(renderer: &mut dyn ImageRenderer) {
     check_filter_coordinates(renderer);
@@ -611,7 +611,7 @@ fn check_filter_contract(renderer: &mut dyn ImageRenderer) {
     feature = "tiny_skia",
     feature = "vello_cpu",
     feature = "skia",
-    feature = "vello_hybrid"
+    feature = "vello_gpu"
 ))]
 fn check_filter_coordinates(renderer: &mut dyn ImageRenderer) {
     // Prefixing a recorded scene must transform the effect along with its source and mask.
@@ -943,7 +943,7 @@ fn skia_alpha_masks() {
     check_filter_contract(&mut renderer);
 }
 
-#[cfg(any(feature = "vello", feature = "vello_hybrid"))]
+#[cfg(any(feature = "vello", feature = "vello_gpu"))]
 use imaging_snapshot_tests::gpu;
 
 #[test]
@@ -957,9 +957,9 @@ fn vello_alpha_masks() {
 }
 
 #[test]
-#[cfg(feature = "vello_hybrid")]
-fn hybrid_alpha_masks() {
-    let Some(mut renderer) = gpu::vello_hybrid() else {
+#[cfg(feature = "vello_gpu")]
+fn vello_gpu_alpha_masks() {
+    let Some(mut renderer) = gpu::vello_gpu() else {
         return;
     };
     check_alpha_mask_contract(&mut renderer);

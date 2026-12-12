@@ -28,20 +28,20 @@ pub(crate) enum ImageTextureBinding {
 }
 
 #[derive(Debug)]
-pub(crate) struct HybridImageRegistry {
+pub(crate) struct ImageRegistry {
     next_id: u64,
     live: VecDeque<RegisteredImage>,
     bytes_used: u64,
     max_bytes: u64,
 }
 
-impl Default for HybridImageRegistry {
+impl Default for ImageRegistry {
     fn default() -> Self {
         Self::new(64 * 1024 * 1024)
     }
 }
 
-impl HybridImageRegistry {
+impl ImageRegistry {
     pub(crate) fn new(max_bytes: u64) -> Self {
         Self {
             next_id: 0,
@@ -64,10 +64,10 @@ impl HybridImageRegistry {
         &'a mut self,
         device: &'a wgpu::Device,
         queue: &'a wgpu::Queue,
-    ) -> HybridImageUploadSession<'a> {
+    ) -> ImageUploadSession<'a> {
         // Retained scenes pin their textures even when the cache exceeds its budget.
         self.evict_unused(self.max_bytes);
-        HybridImageUploadSession {
+        ImageUploadSession {
             registry: self,
             device,
             queue,
@@ -91,14 +91,14 @@ impl HybridImageRegistry {
     }
 }
 
-pub(crate) struct HybridImageUploadSession<'a> {
-    registry: &'a mut HybridImageRegistry,
+pub(crate) struct ImageUploadSession<'a> {
+    registry: &'a mut ImageRegistry,
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
     pending: Vec<(RegisteredImage, Arc<Pixmap>, wgpu::Texture)>,
 }
 
-impl HybridImageUploadSession<'_> {
+impl ImageUploadSession<'_> {
     pub(crate) fn resolve_image(&mut self, data: &ImageData) -> Result<Arc<ImageTexture>, Error> {
         let key = ImageDataKey::from(data);
         if let Some((image, _, _)) = self.pending.iter().find(|(image, _, _)| image.key == key) {
@@ -130,7 +130,7 @@ impl HybridImageUploadSession<'_> {
             unreachable!("peniko image conversion always produces a pixmap");
         };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("imaging_vello_hybrid inline image"),
+            label: Some("imaging_vello_gpu inline image"),
             size: wgpu::Extent3d {
                 width: data.width,
                 height: data.height,

@@ -5,8 +5,8 @@
 
 #[cfg(feature = "vello")]
 use imaging_vello::VelloRenderer;
-#[cfg(feature = "vello_hybrid")]
-use imaging_vello_hybrid::VelloHybridRenderer;
+#[cfg(feature = "vello_gpu")]
+use imaging_vello_gpu::VelloGpuRenderer;
 use imaging_wgpu::{TextureRenderer, request_headless_device};
 
 /// Create a texture renderer when GPU tests are enabled and a device is available.
@@ -33,8 +33,8 @@ pub fn vello() -> Option<VelloRenderer> {
     renderer()
 }
 
-/// Create a Vello Hybrid renderer when GPU tests are enabled and a device is available.
-#[cfg(feature = "vello_hybrid")]
-pub fn vello_hybrid() -> Option<VelloHybridRenderer> {
+/// Create a Vello GPU renderer when GPU tests are enabled and a device is available.
+#[cfg(feature = "vello_gpu")]
+pub fn vello_gpu() -> Option<VelloGpuRenderer> {
     renderer()
 }

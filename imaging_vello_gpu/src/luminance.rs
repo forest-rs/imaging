@@ -3,7 +3,7 @@
 
 //! Render the complete mask before mapping its composited color to coverage.
 
-use crate::{Error, VelloHybridRendererState, VelloHybridScene, wgpu_support::create_texture};
+use crate::{Error, VelloGpuRendererState, VelloGpuScene, wgpu_support::create_texture};
 use imaging::MaskColorSpace;
 use vello_common::TextureId;
 use vello_gpu::{RenderOptions, RenderTarget, TextureBindings};
@@ -28,10 +28,10 @@ pub(crate) struct LuminancePass {
     linear: Option<wgpu::RenderPipeline>,
 }
 
-impl VelloHybridRendererState {
+impl VelloGpuRendererState {
     pub(super) fn encode_masks(
         &mut self,
-        scene: &VelloHybridScene,
+        scene: &VelloGpuScene,
         encoder: &mut wgpu::CommandEncoder,
         bindings: &mut TextureBindings,
     ) -> Result<(), Error> {

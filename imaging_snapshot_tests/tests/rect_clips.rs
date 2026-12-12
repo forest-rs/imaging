@@ -3,7 +3,7 @@
 
 //! Compare rectangular clips with the equivalent path on the sparse Vello backends.
 
-#![cfg(any(feature = "vello_cpu", feature = "vello_hybrid"))]
+#![cfg(any(feature = "vello_cpu", feature = "vello_gpu"))]
 
 use imaging::{ClipRef, ImageRenderer, Painter, record::Scene};
 use kurbo::{Affine, Rect, Shape};
@@ -50,10 +50,10 @@ fn cpu_rect_clips_match_paths() {
     check_rect_clips(&mut imaging_vello_cpu::VelloCpuRenderer::new(16, 8));
 }
 
-#[cfg(feature = "vello_hybrid")]
+#[cfg(feature = "vello_gpu")]
 #[test]
-fn hybrid_rect_clips_match_paths() {
-    if let Some(mut renderer) = imaging_snapshot_tests::gpu::vello_hybrid() {
+fn vello_gpu_rect_clips_match_paths() {
+    if let Some(mut renderer) = imaging_snapshot_tests::gpu::vello_gpu() {
         check_rect_clips(&mut renderer);
     }
 }
