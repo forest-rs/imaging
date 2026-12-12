@@ -407,6 +407,27 @@ fn nested_masks(depth: usize) -> record::Scene {
 }
 
 #[test]
+fn shared_masks_are_stored_once_and_keep_each_transform() {
+    let mut scene = record::Scene::new();
+    let mask = scene.define_mask(record::Mask::new(MaskMode::Alpha, nested_masks(1)));
+    for offset in 0..100 {
+        scene.push_group(record::Group {
+            mask: Some(record::AppliedMask {
+                mask,
+                transform: Affine::translate((f64::from(offset), 0.)),
+            }),
+            ..record::Group::default()
+        });
+        Painter::new(&mut scene).fill_rect(Rect::new(0., 0., 128., 8.), Color::WHITE);
+        scene.pop_group();
+    }
+    let archive = zip_roundtrip(&scene);
+    // One shared mask and its own nested mask.
+    assert_eq!(archive.summary().subscenes, 2);
+    assert_eq!(archive.to_scene().unwrap(), scene);
+}
+
+#[test]
 fn deeply_nested_masks_roundtrip_through_zip() {
     let scene = nested_masks(32);
     assert_eq!(zip_roundtrip(&scene).to_scene().unwrap(), scene);

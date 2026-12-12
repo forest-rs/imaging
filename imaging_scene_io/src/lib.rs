@@ -69,7 +69,7 @@
 //! cargo run -p imaging_cli -- replay scene.imgscene out.png
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fmt;
 use std::io::{Read, Seek, Write};
 
@@ -412,7 +412,7 @@ pub enum SceneArchiveError {
     InvalidExternalSnapshot(ExternalImage),
     /// A mask or filter-image scene exceeds the supported nesting depth.
     SubsceneDepthExceeded,
-    /// A mask or filter image references a missing or already used subscene ID.
+    /// A subscene ID is missing, cyclic, or assigned to incompatible definitions.
     InvalidSubsceneId(u32),
     /// The frame dimensions are outside the supported replay range.
     InvalidFrameSize {
@@ -471,7 +471,7 @@ impl fmt::Display for SceneArchiveError {
             Self::SubsceneDepthExceeded => {
                 f.write_str("scene exceeds the archive's subscene depth limit")
             }
-            Self::InvalidSubsceneId(id) => write!(f, "missing or repeated subscene ID {id}"),
+            Self::InvalidSubsceneId(id) => write!(f, "missing or conflicting subscene ID {id}"),
             Self::InvalidFrameSize { width, height } => {
                 write!(f, "replay size {width}x{height} is out of range")
             }
@@ -659,10 +659,20 @@ impl<'a> ResourceCollector<'a> {
 struct EncodingSink<'a, 'resources> {
     collector: &'a mut ResourceCollector<'resources>,
     commands: Vec<CommandDto>,
+    // Replay borrows definitions from one immutable Scene. Their addresses
+    // identify them only during this replay and never enter the archive.
+    masks: HashMap<*const record::Scene, SubsceneId>,
     error: Option<SceneArchiveError>,
 }
 
 impl EncodingSink<'_, '_> {
+    fn mask_scene(&mut self, scene: &record::Scene) -> Result<SubsceneId, SceneArchiveError> {
+        match self.masks.entry(std::ptr::from_ref(scene)) {
+            Entry::Occupied(entry) => Ok(*entry.get()),
+            Entry::Vacant(entry) => Ok(*entry.insert(self.collector.add_subscene(scene)?)),
+        }
+    }
+
     fn brush(&mut self, brush: BrushRef<'_>) -> Option<SerializableBrush> {
         if self.error.is_some() {
             return None;
@@ -730,7 +740,7 @@ impl PaintSink for EncodingSink<'_, '_> {
             }
         };
         let mask = match group.mask {
-            Some(mask) => match self.collector.add_subscene(mask.mask.scene) {
+            Some(mask) => match self.mask_scene(mask.mask.scene) {
                 Ok(scene) => Some(AppliedMaskDto {
                     mode: mask.mask.mode.into(),
                     scene,
@@ -894,12 +904,15 @@ fn check_depth(depth: usize) -> Result<(), SceneArchiveError> {
 
 fn check_source_depth(scene: &record::Scene, depth: usize) -> Result<(), SceneArchiveError> {
     check_depth(depth)?;
+    let mut checked_masks = HashSet::new();
     for command in scene.commands() {
         let record::Command::PushGroup(id) = *command else {
             continue;
         };
         let group = scene.group(id);
-        if let Some(mask) = &group.mask {
+        if let Some(mask) = &group.mask
+            && checked_masks.insert(mask.mask)
+        {
             check_source_depth(&scene.mask(mask.mask).scene, depth + 1)?;
         }
         if let FilterEffects::Graph(graph) = &group.filters {
@@ -919,6 +932,7 @@ fn encode_scene(
 ) -> Result<SerializableScene, SceneArchiveError> {
     let mut sink = EncodingSink {
         collector,
+        masks: HashMap::new(),
         commands: Vec::new(),
         error: None,
     };
@@ -960,6 +974,9 @@ fn decode_scene(
     depth: usize,
 ) -> Result<record::Scene, SceneArchiveError> {
     let mut out = record::Scene::new();
+    // Mask IDs belong to this parent only. A different parent must claim
+    // its own subscene through SceneDecoder::subscene.
+    let mut masks = HashMap::new();
     for command in &scene.commands {
         match command {
             CommandDto::PushContext(context) => {
@@ -971,7 +988,7 @@ fn decode_scene(
             }
             CommandDto::PopClip => out.pop_clip(),
             CommandDto::PushGroup(group) => {
-                let group = decode_group(group, decoder, depth, &mut out)?;
+                let group = decode_group(group, decoder, depth, &mut out, &mut masks)?;
                 out.push_group(group);
             }
             CommandDto::PopGroup => out.pop_group(),
@@ -988,13 +1005,14 @@ fn decode_group(
     decoder: &mut SceneDecoder<'_>,
     depth: usize,
     scene: &mut record::Scene,
+    masks: &mut HashMap<SubsceneId, record::MaskId>,
 ) -> Result<record::Group, SceneArchiveError> {
     Ok(record::Group {
         clip: group.clip.clone().map(|clip| clip.into_record()),
         mask: group
             .mask
             .as_ref()
-            .map(|mask| decode_applied_mask(mask, decoder, depth, scene))
+            .map(|mask| decode_applied_mask(mask, decoder, depth, scene, masks))
             .transpose()?,
         filters: match &group.filters {
             FiltersDto::Chain(chain) => {
@@ -1014,16 +1032,25 @@ fn decode_applied_mask(
     decoder: &mut SceneDecoder<'_>,
     depth: usize,
     scene: &mut record::Scene,
+    masks: &mut HashMap<SubsceneId, record::MaskId>,
 ) -> Result<record::AppliedMask, SceneArchiveError> {
-    let transform = mask.transform;
-    let mask = record::Mask {
-        mode: mask.mode.into(),
-        scene: decoder.subscene(mask.scene, depth + 1)?,
+    let mode = mask.mode.into();
+    let mask_id = match masks.entry(mask.scene) {
+        Entry::Occupied(entry) => {
+            let id = *entry.get();
+            if scene.mask(id).mode != mode {
+                return Err(SceneArchiveError::InvalidSubsceneId(mask.scene.0));
+            }
+            id
+        }
+        Entry::Vacant(entry) => {
+            let definition = record::Mask::new(mode, decoder.subscene(mask.scene, depth + 1)?);
+            *entry.insert(scene.define_mask(definition))
+        }
     };
-    let mask_id = scene.define_mask(mask);
     Ok(record::AppliedMask {
         mask: mask_id,
-        transform,
+        transform: mask.transform,
     })
 }
 
@@ -1500,7 +1527,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_subscene_id_is_rejected() {
+    fn shared_mask_cannot_change_mode_or_parent() {
         let mut scene = Scene::new();
         let bounds = Rect::new(0.0, 0.0, 2.0, 2.0);
         Painter::new(&mut scene).with_masked_group(
@@ -1510,19 +1537,56 @@ mod tests {
         );
         let mut archive = SceneArchive::capture(&scene, 2, 2).unwrap();
 
-        let commands = &mut archive.scene.root.commands;
-        let first_group = commands
+        let first_group = archive
+            .scene
+            .root
+            .commands
             .iter()
             .find(|command| matches!(command, CommandDto::PushGroup(_)))
             .unwrap()
             .clone();
-        commands.push(first_group);
-        commands.push(CommandDto::PopGroup);
+        let rejected = |archive: &SceneArchive| {
+            assert!(matches!(
+                archive.to_scene(),
+                Err(SceneArchiveError::InvalidSubsceneId(0))
+            ));
+        };
 
-        assert!(matches!(
-            archive.to_scene(),
-            Err(SceneArchiveError::InvalidSubsceneId(0))
-        ));
+        let mut conflicting = first_group.clone();
+        let CommandDto::PushGroup(group) = &mut conflicting else {
+            unreachable!()
+        };
+        group.mask.as_mut().unwrap().mode = format::MaskModeDto::Luminance;
+        let mut changed_mode = archive.clone();
+        changed_mode
+            .scene
+            .root
+            .commands
+            .extend([conflicting, CommandDto::PopGroup]);
+        rejected(&changed_mode);
+
+        // The mask cannot claim its own definition while it is being decoded.
+        let mut cycle = archive.clone();
+        cycle.scene.subscenes[0]
+            .commands
+            .extend([first_group.clone(), CommandDto::PopGroup]);
+        rejected(&cycle);
+
+        // A second mask cannot claim a definition already used by the root.
+        let mut second_group = first_group.clone();
+        let CommandDto::PushGroup(group) = &mut second_group else {
+            unreachable!()
+        };
+        group.mask.as_mut().unwrap().scene = SubsceneId(1);
+        archive.scene.subscenes.push(SerializableScene {
+            commands: vec![first_group, CommandDto::PopGroup],
+        });
+        archive
+            .scene
+            .root
+            .commands
+            .extend([second_group, CommandDto::PopGroup]);
+        rejected(&archive);
     }
 
     #[test]

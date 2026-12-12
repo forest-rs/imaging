@@ -33,7 +33,7 @@ pub(crate) struct SceneDocument {
     pub(crate) subscenes: Vec<SerializableScene>,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct SubsceneId(pub(crate) u32);
 
