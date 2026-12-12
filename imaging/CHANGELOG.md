@@ -39,6 +39,8 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Changed
 
+- Recording a group reuses an equal mask definition without first copying the mask scene.
+
 - Glyph runs now use `GlyphPixelSnap`. Replace `.hint(true)` with
   `.pixel_snap(GlyphPixelSnap::Hinted)`, and `.hint(false)` with the default
   `GlyphPixelSnap::None`. Use `GlyphPixelSnap::Baseline` for pixel-aligned text
