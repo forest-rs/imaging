@@ -7,8 +7,8 @@
 //! [`crate::record::Scene::validate`] checks recorded commands with the same rules.
 //! Both report a [`ValidationError`] with the context stack active at the first failure.
 //!
-//! Clip, group, and context stacks are balanced independently. A renderer can impose additional
-//! constraints on the features it supports.
+//! Close clips and groups in reverse order of opening. Diagnostic contexts are independent
+//! and may span visual boundaries. Renderers may impose additional feature constraints.
 //!
 //! Paint colors must have finite components in their own color space. Extended-range
 //! components are supported. A CSS [missing component] in a gradient stop is represented
@@ -247,6 +247,10 @@ pub enum ValidationErrorKind {
     UnbalancedPopClip,
     /// A group pop occurred without a matching push.
     UnbalancedPopGroup,
+    /// A clip pop would cross a group opened inside the clip.
+    PopClipInsideGroup,
+    /// A group pop would cross a clip opened inside the group.
+    PopGroupInsideClip,
     /// The command stream ended with open contexts.
     UnclosedContexts {
         /// Remaining context depth.
@@ -316,6 +320,12 @@ impl core::fmt::Display for ValidationErrorKind {
             Self::InvalidMask(_) => f.write_str("group mask scene is invalid"),
             Self::UnbalancedPopContext => f.write_str("pop_context without matching push_context"),
             Self::UnbalancedPopClip => f.write_str("pop_clip without matching push_clip"),
+            Self::PopClipInsideGroup => {
+                f.write_str("pop_clip would cross a group, call pop_group first")
+            }
+            Self::PopGroupInsideClip => {
+                f.write_str("pop_group would cross a clip, call pop_clip first")
+            }
             Self::UnbalancedPopGroup => f.write_str("pop_group without matching push_group"),
             Self::UnclosedContexts { depth } => {
                 write!(f, "stream ended with {depth} unclosed context(s)")
@@ -502,6 +512,8 @@ pub struct ValidatingSink<S, H = fn(&ValidationError) -> ValidationDecision> {
     contexts: Vec<ContextNote>,
     clips: OpenScopes,
     groups: OpenScopes,
+    // Each group saves the surrounding clip depth. Clip-only streams need no stack.
+    group_clip_depths: Vec<u32>,
     glyphs: Vec<Glyph>,
 }
 
@@ -528,6 +540,7 @@ where
             contexts: Vec::new(),
             clips: OpenScopes::default(),
             groups: OpenScopes::default(),
+            group_clip_depths: Vec::new(),
             glyphs: Vec::new(),
         }
     }
@@ -907,6 +920,7 @@ where
             return;
         }
         self.groups.push(self.contexts.len());
+        self.group_clip_depths.push(self.clips.depth);
         self.inner.push_group(group);
     }
 }
@@ -954,6 +968,10 @@ where
             let _ = self.violate(ValidationErrorKind::UnbalancedPopClip);
             return;
         }
+        if self.group_clip_depths.last() == Some(&self.clips.depth) {
+            let _ = self.violate(ValidationErrorKind::PopClipInsideGroup);
+            return;
+        }
         self.clips.pop();
         self.inner.pop_clip();
     }
@@ -966,10 +984,15 @@ where
         if self.aborted {
             return;
         }
-        if self.groups.depth == 0 {
+        let Some(&surrounding) = self.group_clip_depths.last() else {
             let _ = self.violate(ValidationErrorKind::UnbalancedPopGroup);
             return;
+        };
+        if self.clips.depth != surrounding {
+            let _ = self.violate(ValidationErrorKind::PopGroupInsideClip);
+            return;
         }
+        self.group_clip_depths.pop();
         self.groups.pop();
         self.inner.pop_group();
     }
@@ -1179,8 +1202,13 @@ mod tests {
             let phase = ContextRef::named_str("phase", "paint", None);
             sink.push_context(opener);
             sink.push_context(phase);
-            sink.push_clip(ClipRef::fill(rect));
-            sink.push_group(GroupRef::new());
+            if leave_clip {
+                sink.push_clip(ClipRef::fill(rect));
+                sink.push_group(GroupRef::new());
+            } else {
+                sink.push_group(GroupRef::new());
+                sink.push_clip(ClipRef::fill(rect));
+            }
             sink.pop_context();
             sink.pop_context();
 
@@ -1275,14 +1303,30 @@ mod tests {
     }
 
     #[test]
-    fn interleaved_clip_and_group_stacks_are_valid() {
-        let mut sink = ValidatingSink::new(Scene::new());
-        sink.push_clip(ClipRef::fill(Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0))));
+    fn crossed_pops_are_diagnosed_without_corrupting_the_forwarded_stream() {
+        let mut errors = Vec::new();
+        let mut sink = ValidatingSink::with_hook(Scene::new(), |error| {
+            errors.push(error.clone());
+            ValidationDecision::Continue
+        });
+        let clip = ClipRef::fill(Rect::new(0.0, 0.0, 1.0, 1.0));
+        sink.push_clip(clip.clone());
         sink.push_group(GroupRef::new());
+        let context = ContextRef::label("selection", None);
+        sink.push_context(context);
+        sink.pop_clip(); // crosses the group
+        sink.push_clip(clip);
+        sink.pop_group(); // crosses the inner clip
         sink.pop_clip();
         sink.pop_group();
-        assert_eq!(sink.finish(), Ok(()));
-        assert_eq!(sink.inner().validate(), Ok(()));
+        sink.pop_context();
+        sink.pop_clip();
+        assert_eq!(sink.into_inner().0.validate(), Ok(()));
+        assert_eq!(errors.len(), 2);
+        assert_eq!(errors[0].kind, ValidationErrorKind::PopClipInsideGroup);
+        assert_eq!(errors[1].kind, ValidationErrorKind::PopGroupInsideClip);
+        assert_eq!(errors[0].contexts, [ContextNote::from(context)]);
+        assert_eq!(errors[1].contexts, errors[0].contexts);
     }
 
     #[test]

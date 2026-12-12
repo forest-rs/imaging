@@ -147,12 +147,25 @@ fn tiny_skia_rejects_clips_that_cross_filter_graph_groups() {
             p.fill_rect(SURFACE, Color::WHITE);
             p.pop_clip();
         }
-        scene.validate().unwrap();
+        let err = scene.validate().unwrap_err();
+        let expected = if clip_first {
+            imaging::validation::ValidationErrorKind::PopClipInsideGroup
+        } else {
+            imaging::validation::ValidationErrorKind::PopGroupInsideClip
+        };
+        assert_eq!(err.kind, expected);
         assert!(matches!(
             renderer.render_source(&mut &scene, 16, 8),
-            Err(imaging_tiny_skia::Error::UnsupportedFilter)
+            Err(imaging_tiny_skia::Error::InvalidSource(error)) if error == err
         ));
     }
+    let mut corrected = Scene::new();
+    Painter::new(&mut corrected).with_clip(clip, |p| {
+        p.with_group(group, |p| p.fill_rect(SURFACE, Color::WHITE));
+    });
+    let image = renderer.render_source(&mut &corrected, 16, 8).unwrap();
+    assert_eq!(image.data[3], 0);
+    assert_eq!(image.data[2 * 4 + 3], 255);
 }
 
 #[cfg(feature = "tiny_skia")]

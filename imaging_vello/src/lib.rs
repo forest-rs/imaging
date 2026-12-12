@@ -114,8 +114,8 @@
 //! }
 //! ```
 //!
-//! Note: Vello uses a single layer stack for clipping and blending. Scenes that interleave clips
-//! and groups in ways Vello cannot represent may return [`Error::UnbalancedLayerStack`].
+//! Close clips and groups in reverse order of opening. An unvalidated stream that violates
+//! this rule may return [`Error::UnbalancedLayerStack`].
 
 //! # External Images
 //!
@@ -189,11 +189,7 @@ pub enum Error {
     UnsupportedGlyphBlend,
     /// Blurred rounded rect draws with non-default blend modes are not supported by this backend yet.
     UnsupportedBlurredRoundedRectBlend,
-    /// The clip/group stack was not well-nested for this backend.
-    ///
-    /// Vello uses a single layer stack for both clipping and blending; `imaging` tracks these as
-    /// separate stacks, so scenes that interleave them (e.g. `push_clip`, `push_group`, `pop_clip`)
-    /// cannot be represented directly.
+    /// An unvalidated stream violated clip and group nesting.
     UnbalancedLayerStack,
     /// Vello returned a render error.
     Render(vello::Error),

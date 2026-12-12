@@ -18,6 +18,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Changed
 
+- Validation now rejects crossed clips and groups. Close them in reverse order of opening
+  or use `Painter::with_clip` and `Painter::with_group`. Handle the new
+  `ValidationErrorKind::PopClipInsideGroup` and `PopGroupInsideClip` variants in exhaustive
+  matches. Diagnostic contexts still nest independently.
+
 - Glyph runs now use `GlyphStyle`. Replace `peniko::Style::Fill(Fill::NonZero)` with
   `GlyphStyle::Fill` and `peniko::Style::Stroke(stroke)` with `GlyphStyle::Stroke(stroke)`.
   Use `GlyphRunBuilder::fill_glyphs(glyphs)` for filled text and
