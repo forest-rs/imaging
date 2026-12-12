@@ -35,6 +35,9 @@ imaging inspect --json --bounds frame.imgscene
   named kinds, `value_type`, `value` and optional `source` (file, line and column).
   Integer values (`u64`, `i64`, `usize`) use decimal strings to keep every digit.
   Strings (`str`) and booleans (`bool`) use the corresponding JSON types.
+- `masks` identifies each group's `subscene` and `command_index`, its source
+  `mask_subscene`, affine `transform` and `mode`. Modes are `alpha`, `luminance`
+  (sRGB) and `linear_luminance` (linear sRGB).
 - `bounds` appears with `--bounds`. Both `conservative` and `estimate` have a
   `kind` of `empty` or `unknown` when no rectangle is available. Otherwise the
   kinds are `bounded` and `estimated`, respectively, with a `rect` of
