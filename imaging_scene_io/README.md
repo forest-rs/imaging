@@ -1,8 +1,8 @@
 # imaging_scene_io
 
 Capture a drawing, its frame dimensions, and the resources needed to replay it. Archives
-preserve typed context annotations, masks, clip and brush transforms, and filter graphs,
-including the drawings embedded in image primitives.
+preserve typed context annotations, scene patterns, masks, clip and brush transforms,
+and filter graphs including the drawings embedded in image primitives.
 
 ```rust
 use imaging::{Painter, kurbo::Rect, peniko::Color, record::Scene};
@@ -32,12 +32,13 @@ IDs and may change how a renderer rasterizes those glyphs.
 
 For a live viewport, use `capture_with_images` and supply its pixels from the frame being
 captured. Capture resolves each referenced external image once, including references inside a
-mask or filter graph. Replay uses the frozen raster resources.
+pattern, mask or filter graph. Replay uses the frozen raster resources.
 
 A v1 `.imgscene` file is a ZIP archive containing JSON commands and shared resources.
 Groups store their backdrop filter chain alongside their foreground effects.
-Mask and filter-image drawings live in a flat subscene table and are referenced by integer IDs.
-Within one parent scene, applications of the same mask reuse one subscene ID and mode.
+Pattern, mask and filter-image drawings use integer IDs in a flat subscene table.
+Within one parent scene, uses of the same pattern or mask share a subscene ID and
+the same tile rectangle or mask mode.
 Each application keeps its own transform. Other parents and filter images require separate IDs.
 Files containing a `linear_luminance` mask require a reader that supports that mask mode.
 Capture and replay accept up to 32 levels of subscene references. Replayable frames have nonzero

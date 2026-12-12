@@ -241,6 +241,10 @@ pub enum ValidationErrorKind {
     /// The nested error carries the context stack inside the mask scene; the outer error carries
     /// the context stack where the masked group was pushed.
     InvalidMask(Box<ValidationError>),
+    /// The pattern tile has a non-positive or non-finite extent.
+    InvalidPatternTile,
+    /// A pattern's recording failed validation in its own context.
+    InvalidPattern(Box<ValidationError>),
     /// A context pop occurred without a matching push.
     UnbalancedPopContext,
     /// A clip pop occurred without a matching push.
@@ -317,6 +321,10 @@ impl core::fmt::Display for ValidationErrorKind {
                 write!(f, "invalid blurred rounded rect: {what}")
             }
             Self::UndefinedMask(id) => write!(f, "undefined group mask {id:?}"),
+            Self::InvalidPatternTile => {
+                f.write_str("pattern tile requires positive finite dimensions")
+            }
+            Self::InvalidPattern(_) => f.write_str("pattern scene is invalid"),
             Self::InvalidMask(_) => f.write_str("group mask scene is invalid"),
             Self::UnbalancedPopContext => f.write_str("pop_context without matching push_context"),
             Self::UnbalancedPopClip => f.write_str("pop_clip without matching push_clip"),
@@ -363,7 +371,8 @@ impl core::fmt::Display for ValidationError {
 impl core::error::Error for ValidationError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match &self.kind {
-            ValidationErrorKind::InvalidMask(error) => Some(error.as_ref()),
+            ValidationErrorKind::InvalidMask(error)
+            | ValidationErrorKind::InvalidPattern(error) => Some(error.as_ref()),
             ValidationErrorKind::InvalidFilterGraph(error) => Some(error),
             _ => None,
         }
@@ -719,6 +728,22 @@ where
                 self.check(color_is_finite(&color), || ValidationErrorKind::NonFinite {
                     what: "Brush::Solid::color",
                 })
+            }
+            BrushRef::Pattern(pattern) => {
+                let tile = pattern.tile();
+                if !tile.is_finite()
+                    || !tile.size().is_finite()
+                    || tile.width() <= 0.
+                    || tile.height() <= 0.
+                {
+                    return !self.violate(ValidationErrorKind::InvalidPatternTile);
+                }
+                match pattern.validation_error() {
+                    None => true,
+                    Some(error) => {
+                        !self.violate(ValidationErrorKind::InvalidPattern(Box::new(error.clone())))
+                    }
+                }
             }
             BrushRef::Gradient(gradient) => self.validate_gradient(gradient),
             BrushRef::Image(image_brush) => self.validate_image_brush(image_brush),

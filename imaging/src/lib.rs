@@ -121,7 +121,7 @@ pub mod record;
 pub mod render;
 pub mod validation;
 
-pub use brush::{Brush, BrushRef, ImageBrush, ImageBrushRef};
+pub use brush::{Brush, BrushRef, ImageBrush, ImageBrushRef, Pattern};
 pub use filter::Filter;
 pub use image::{ExternalImage, Image, ImageRef};
 pub use paint::{
