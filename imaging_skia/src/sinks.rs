@@ -101,6 +101,21 @@ fn paint_sink_stroke(
         return;
     }
 
+    // The native stroke has a single cap for both ends.
+    if draw.stroke.start_cap != draw.stroke.end_cap {
+        let outline = kurbo::stroke(
+            draw.shape.to_path(state.tolerance).iter(),
+            draw.stroke,
+            &kurbo::StrokeOpts::default(),
+            state.tolerance,
+        );
+        let fill = FillRef::new(outline, draw.brush)
+            .transform(draw.transform)
+            .brush_transform(draw.brush_transform)
+            .composite(draw.composite);
+        paint_sink_fill(canvas, state, image_cache, fill);
+        return;
+    }
     set_matrix(canvas, draw.transform);
     if draw.brush.as_raster().is_none() {
         state.set_error_once(Error::UnsupportedExternalImage);

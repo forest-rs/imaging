@@ -6,6 +6,7 @@ use kurbo::Stroke as KurboStroke;
 // Portions of this file are derived from the Floem tiny-skia renderer,
 // from the Floem project at https://github.com/lapce/floem, under the MIT license.
 
+use alloc::vec::Vec;
 #[cfg(feature = "libm")]
 #[allow(unused_imports, reason = "std provides inherent float methods")]
 use core_maths::CoreFloat as _;
@@ -145,12 +146,17 @@ pub(super) fn kurbo_stroke_to_tiny_stroke(stroke: &KurboStroke) -> TinyStroke {
         miter_limit: f64_to_f32(stroke.miter_limit),
         line_cap,
         line_join,
-        dash: (!stroke.dash_pattern.is_empty())
-            .then_some(StrokeDash::new(
-                stroke.dash_pattern.iter().map(|v| f64_to_f32(*v)).collect(),
-                f64_to_f32(stroke.dash_offset),
-            ))
-            .flatten(),
+        dash: if stroke.dash_pattern.is_empty() {
+            None
+        } else {
+            let mut intervals: Vec<_> =
+                stroke.dash_pattern.iter().map(|v| f64_to_f32(*v)).collect();
+            // An odd pattern swaps dashes and gaps on the second traversal.
+            if intervals.len() % 2 == 1 {
+                intervals.extend_from_within(..);
+            }
+            StrokeDash::new(intervals, f64_to_f32(stroke.dash_offset))
+        },
     }
 }
 

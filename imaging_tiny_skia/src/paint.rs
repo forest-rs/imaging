@@ -835,6 +835,21 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         if self.discarding_group() {
             return;
         }
+        // The native stroke has a single cap for both ends.
+        if draw.stroke.start_cap != draw.stroke.end_cap {
+            let outline = kurbo::stroke(
+                draw.shape.to_path(0.1).iter(),
+                draw.stroke,
+                &kurbo::StrokeOpts::default(),
+                0.1,
+            );
+            let fill = FillRef::new(outline, draw.brush)
+                .transform(draw.transform)
+                .brush_transform(draw.brush_transform)
+                .composite(draw.composite);
+            self.fill(fill);
+            return;
+        }
         let Some(brush) = self.brush_to_owned(draw.brush) else {
             return;
         };
