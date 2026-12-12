@@ -268,3 +268,10 @@ command encoder. Existing `render_to_texture_view` callers need no migration;
 they still submit immediately. Use the encoding method for timestamp queries or
 to combine rendering and presentation work in one submission. Submit on the same
 device and queue supplied at renderer construction. Discard the encoder on error.
+
+To composite over existing content, pass the native `vello_gpu::RenderTarget` and
+`vello_gpu::RenderOptions` to `encode_to_target`. Select `TargetInit::SrcOver` and
+set `offset` to the desired scene origin in target pixels. The renderer infers the
+target size from the color texture. You can supply a matching `Depth24Plus` view
+for overdraw reduction. Rectangular clears use target coordinates and leave
+subsequent drawing unrestricted.

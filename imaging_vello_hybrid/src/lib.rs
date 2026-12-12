@@ -262,6 +262,8 @@ pub enum Error {
     InvalidSource(ValidateError),
     /// The requested dimensions differ from the render target texture's dimensions.
     InvalidTargetDimensions,
+    /// A color or depth attachment is incompatible with the Hybrid renderer.
+    InvalidAttachment(&'static str),
     /// An inline image brush could not be uploaded or requires a renderer-backed sink.
     UnsupportedImageBrush,
     /// Destructive glyph blending is not supported by Vello GPU.
@@ -296,6 +298,7 @@ impl core::fmt::Display for Error {
             Self::InvalidTargetDimensions => {
                 f.write_str("render dimensions must match the target texture")
             }
+            Self::InvalidAttachment(reason) => f.write_str(reason),
             Self::UnsupportedImageBrush => f.write_str(
                 "Vello hybrid could not upload the image brush or requires a renderer-backed sink",
             ),
@@ -387,71 +390,6 @@ impl VelloHybridRendererState {
             luminance: luminance::LuminancePass::default(),
             external_images: std::collections::HashMap::new(),
         }
-    }
-
-    fn render_to_view(
-        &mut self,
-        scene: &VelloHybridScene,
-        texture_view: &wgpu::TextureView,
-        width: u32,
-        height: u32,
-    ) -> Result<(), Error> {
-        let mut encoder = self
-            .device
-            .create_command_encoder(&CommandEncoderDescriptor {
-                label: Some("imaging_vello_hybrid render"),
-            });
-        self.encode_to_view(scene, texture_view, width, height, &mut encoder)?;
-        self.queue.submit([encoder.finish()]);
-        Ok(())
-    }
-
-    fn encode_to_view(
-        &mut self,
-        scene: &VelloHybridScene,
-        texture_view: &wgpu::TextureView,
-        width: u32,
-        height: u32,
-        encoder: &mut wgpu::CommandEncoder,
-    ) -> Result<(), Error> {
-        if let Some(identity) = &scene.renderer
-            && !Arc::ptr_eq(identity, &self.identity)
-        {
-            return Err(Error::WrongRenderer);
-        }
-        Self::checked_size(width, height)?;
-        let texture = texture_view.texture();
-        if width != texture.width() || height != texture.height() {
-            return Err(Error::InvalidTargetDimensions);
-        }
-        let mut bindings = TextureBindings::new();
-        for (index, image) in scene.images.iter().enumerate() {
-            let id = vello_common::TextureId(index as u64);
-            match &image.binding {
-                ImageTextureBinding::View(view) => bindings.insert(id, view.clone()),
-                ImageTextureBinding::External {
-                    texture,
-                    width,
-                    height,
-                } => bindings.insert_wgpu_external_texture(id, texture.clone(), *width, *height),
-            }
-        }
-        if !scene.masks.is_empty() {
-            self.encode_masks(scene, encoder, &mut bindings)?;
-        }
-        self.renderer
-            .render(
-                &scene.native,
-                &mut self.resources,
-                encoder,
-                RenderTarget {
-                    view: texture_view,
-                    depth_view: None,
-                },
-                &bindings,
-                RenderOptions::default(),
-            )
-            .map_err(Error::Render)
     }
 }
 
@@ -629,11 +567,21 @@ impl VelloHybridRenderer {
         width: u32,
         height: u32,
     ) -> Result<(), Error> {
-        self.state
-            .render_to_view(scene, texture_view, width, height)
+        let mut encoder = self
+            .state
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("imaging_vello_hybrid render"),
+            });
+        self.encode_to_texture_view(scene, texture_view, width, height, &mut encoder)?;
+        self.state.queue.submit([encoder.finish()]);
+        Ok(())
     }
 
     /// Encode a native scene into a caller-owned command encoder.
+    ///
+    /// This clears the entire target to transparent and draws at its origin.
+    /// Use [`Self::encode_to_target`] to preserve pixels, offset the scene or supply depth.
     ///
     /// The encoder and target must belong to this renderer's device. Submit the
     /// finished encoder on this renderer's queue to execute the rendering. This
@@ -654,8 +602,119 @@ impl VelloHybridRenderer {
         height: u32,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<(), Error> {
+        let texture = texture_view.texture();
+        if width != texture.width() || height != texture.height() {
+            return Err(Error::InvalidTargetDimensions);
+        }
+        self.encode_to_target(
+            scene,
+            RenderTarget {
+                view: texture_view,
+                depth_view: None,
+            },
+            RenderOptions::default(),
+            encoder,
+        )
+    }
+
+    /// Encode a scene with Vello GPU's target initialization, offset and optional depth buffer.
+    ///
+    /// The color view must be a single-sample `Rgba8Unorm` attachment at mip level zero.
+    /// The optional depth view must be a matching single-sample `Depth24Plus` attachment.
+    /// Vello uses depth as scratch space. Both views and the encoder must belong to
+    /// this renderer's device. Submit on its queue before rendering again. On error,
+    /// discard the encoder, which may contain partially encoded work.
+    ///
+    /// [`vello_gpu::TargetInit::SrcOver`] composites over the existing color attachment.
+    /// Clear rectangles use target coordinates, independent of the scene offset.
+    /// They only control initialization. Draws can still affect pixels outside the rectangles.
+    /// The options apply to the final target, leaving mask coordinates local to the scene.
+    ///
+    /// Vello GPU 0.5 can draw paths and filters past a scene's right or bottom
+    /// edge when it falls inside the target between four-pixel tile boundaries
+    /// ([Vello #2153](https://github.com/linebender/vello/pull/2153)).
+    /// For strict isolation, render to a scene-sized texture before compositing.
+    ///
+    /// ```no_run
+    /// use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, vello_gpu, wgpu};
+    /// # fn overlay(renderer: &mut VelloHybridRenderer, scene: &VelloHybridScene,
+    /// #     view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder)
+    /// #     -> Result<(), imaging_vello_hybrid::Error> {
+    /// let target = vello_gpu::RenderTarget { view, depth_view: None };
+    /// let mut options = vello_gpu::RenderOptions::default();
+    /// options.target_init = vello_gpu::TargetInit::SrcOver;
+    /// options.offset = (24, 16);
+    /// renderer.encode_to_target(scene, target, options, encoder)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn encode_to_target(
+        &mut self,
+        scene: &VelloHybridScene,
+        target: RenderTarget<'_>,
+        options: RenderOptions<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<(), Error> {
+        if let Some(identity) = &scene.renderer
+            && !Arc::ptr_eq(identity, &self.state.identity)
+        {
+            return Err(Error::WrongRenderer);
+        }
+        let color = target.view.texture();
+        VelloHybridRendererState::checked_size(color.width(), color.height())?;
+        // wgpu exposes the backing format, not the view's. An sRGB texture
+        // can legitimately have an Rgba8Unorm view.
+        if color.sample_count() != 1
+            || !color
+                .usage()
+                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+            || color.format().remove_srgb_suffix() != TextureFormat::Rgba8Unorm
+        {
+            return Err(Error::InvalidAttachment(
+                "Hybrid requires a single-sample Rgba8Unorm color attachment",
+            ));
+        }
+        if let Some(depth) = target.depth_view {
+            let depth = depth.texture();
+            if depth.format() != TextureFormat::Depth24Plus
+                || depth.sample_count() != 1
+                || !depth
+                    .usage()
+                    .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+                || depth.width() != color.width()
+                || depth.height() != color.height()
+            {
+                return Err(Error::InvalidAttachment(
+                    "Hybrid requires a single-sample Depth24Plus attachment matching the color target size",
+                ));
+            }
+        }
+        let mut bindings = TextureBindings::new();
+        for (index, image) in scene.images.iter().enumerate() {
+            let id = vello_common::TextureId(index as u64);
+            match &image.binding {
+                ImageTextureBinding::View(view) => bindings.insert(id, view.clone()),
+                ImageTextureBinding::External {
+                    texture,
+                    width,
+                    height,
+                } => bindings.insert_wgpu_external_texture(id, texture.clone(), *width, *height),
+            }
+        }
+        if !scene.masks.is_empty() {
+            self.state.encode_masks(scene, encoder, &mut bindings)?;
+        }
         self.state
-            .encode_to_view(scene, texture_view, width, height, encoder)
+            .renderer
+            .render(
+                &scene.native,
+                &mut self.state.resources,
+                encoder,
+                target,
+                &bindings,
+                options,
+            )
+            .map_err(Error::Render)
     }
 
     fn ensure_target(&mut self, width: u16, height: u16) -> &OffscreenTarget {
@@ -848,6 +907,9 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         }
         Error::InvalidSource(error) => {
             TextureRendererError::Content(RenderContentError::InvalidSource(error))
+        }
+        Error::InvalidAttachment(reason) => {
+            TextureRendererError::Target(TextureTargetError::InvalidTarget(reason))
         }
         Error::InvalidTargetDimensions => {
             TextureRendererError::Target(TextureTargetError::InvalidTarget(
@@ -1844,6 +1906,150 @@ mod tests {
         let mut image = RgbaImage::new(24, 24);
         read_texture_into(&device, &queue, &texture, 24, 24, &mut image).unwrap();
         assert_solid_rgba_image(&image, [0xd9, 0x77, 0x06, 0xff]);
+    }
+
+    #[test]
+    fn native_target_preserves_pixels_and_offsets_masked_content() {
+        use imaging::{MaskColorSpace, MaskMode};
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let device = renderer.state.device.clone();
+        let queue = renderer.state.queue.clone();
+        let texture = create_texture(&device, 12, 8);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let background = renderer
+            .encode_scene(&solid_scene(Color::BLACK, 12., 8.), 12, 8)
+            .unwrap();
+        renderer
+            .render_to_texture_view(&background, &view, 12, 8)
+            .unwrap();
+
+        let mut overlay = Scene::new();
+        Painter::new(&mut overlay).with_masked_group(
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::Srgb,
+            },
+            |p| p.fill_rect(Rect::new(1., 0., 3., 4.), Color::WHITE),
+            |p| p.fill_rect(Rect::new(0., 0., 4., 4.), Color::from_rgba8(255, 0, 0, 128)),
+        );
+        let overlay = renderer.encode_scene(&overlay, 4, 4).unwrap();
+        let depth = renderer
+            .state
+            .renderer
+            .create_depth_texture_view(&vello_gpu::RenderSize {
+                width: 12,
+                height: 8,
+            });
+        let target = RenderTarget {
+            view: &view,
+            depth_view: Some(&depth),
+        };
+        let mut options = RenderOptions::default();
+        options.target_init = vello_gpu::TargetInit::SrcOver;
+        options.offset = (3, 2);
+        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
+        renderer
+            .encode_to_target(&overlay, target, options, &mut encoder)
+            .unwrap();
+        queue.submit([encoder.finish()]);
+
+        let mut image = RgbaImage::new(12, 8);
+        read_texture_into(&device, &queue, &texture, 12, 8, &mut image).unwrap();
+        for (i, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % 12, i / 12);
+            let red = if (4..6).contains(&x) && (2..6).contains(&y) {
+                128
+            } else {
+                0
+            };
+            assert_eq!(*pixel, [red, 0, 0, 255], "pixel ({x},{y})");
+        }
+    }
+
+    #[test]
+    fn clear_rectangles_stay_in_target_space_and_do_not_clip_drawing() {
+        use vello_gpu::{ClearSettings, RectU16, TargetInit};
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let device = renderer.state.device.clone();
+        let queue = renderer.state.queue.clone();
+        let texture = create_texture(&device, 8, 4);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let background = renderer
+            .encode_scene(&solid_scene(Color::WHITE, 8., 4.), 8, 4)
+            .unwrap();
+        renderer
+            .render_to_texture_view(&background, &view, 8, 4)
+            .unwrap();
+        let stripe = renderer
+            .encode_scene(&solid_scene(Color::BLACK, 4., 4.), 4, 4)
+            .unwrap();
+        let target = RenderTarget {
+            view: &view,
+            depth_view: None,
+        };
+        let rects = [RectU16::new(4, 0, 6, 4)];
+        let mut options = RenderOptions::default();
+        options.offset = (-2, 0);
+        options.target_init = TargetInit::Clear(ClearSettings::Rects {
+            color: Color::from_rgb8(0, 0, 255),
+            rects: &rects,
+        });
+        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
+        renderer
+            .encode_to_target(&stripe, target, options, &mut encoder)
+            .unwrap();
+        queue.submit([encoder.finish()]);
+        let mut image = RgbaImage::new(8, 4);
+        read_texture_into(&device, &queue, &texture, 8, 4, &mut image).unwrap();
+        for (i, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
+            let expected = match i % 8 {
+                0..2 => [0, 0, 0, 255],
+                4..6 => [0, 0, 255, 255],
+                _ => [255; 4],
+            };
+            assert_eq!(*pixel, expected, "pixel {i}");
+        }
+    }
+
+    #[test]
+    fn native_target_rejects_incompatible_attachments() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let device = renderer.state.device.clone();
+        let scene = VelloHybridScene::new(8, 8);
+        let view =
+            create_texture(&device, 8, 8).create_view(&wgpu::TextureViewDescriptor::default());
+        let depth = renderer
+            .state
+            .renderer
+            .create_depth_texture_view(&vello_gpu::RenderSize {
+                width: 4,
+                height: 8,
+            });
+        for target in [
+            RenderTarget {
+                view: &view,
+                depth_view: Some(&depth),
+            },
+            RenderTarget {
+                view: &view,
+                depth_view: Some(&view),
+            },
+            RenderTarget {
+                view: &depth,
+                depth_view: None,
+            },
+        ] {
+            let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
+            assert!(matches!(
+                renderer.encode_to_target(&scene, target, RenderOptions::default(), &mut encoder),
+                Err(Error::InvalidAttachment(_))
+            ));
+        }
     }
 
     #[test]
