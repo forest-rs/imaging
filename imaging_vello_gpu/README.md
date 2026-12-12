@@ -113,7 +113,7 @@ use peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello_gpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0x1d, 0x4e, 0x89));
-    let mut scene = VelloGpuScene::new(128, 128);
+    let mut scene = VelloGpuScene::new(128, 128)?;
     scene.reset();
 
     {
@@ -157,7 +157,7 @@ fn main() -> Result<(), imaging_vello_gpu::Error> {
     let brush = Brush::Image(ImageBrush::new(image));
 
     let mut renderer = VelloGpuRenderer::new(device, queue);
-    let mut scene = VelloGpuScene::new(128, 128);
+    let mut scene = VelloGpuScene::new(128, 128)?;
     scene.reset();
 
     {
@@ -185,7 +185,7 @@ use peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello_gpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
-    let mut scene = VelloGpuScene::new(128, 128);
+    let mut scene = VelloGpuScene::new(128, 128)?;
     scene.reset();
 
     {

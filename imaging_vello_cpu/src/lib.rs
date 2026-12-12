@@ -33,7 +33,7 @@
 //!         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &paint);
 //!     }
 //!
-//!     let mut renderer = VelloCpuRenderer::new(128, 128);
+//!     let mut renderer = VelloCpuRenderer::default();
 //!     let image = renderer.render_scene(&scene, 128, 128)?;
 //!     assert_eq!(image.data.len(), 128 * 128 * 4);
 //!     Ok(())
@@ -53,7 +53,7 @@
 //!
 //! fn main() -> Result<(), imaging_vello_cpu::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
-//!     let mut renderer = VelloCpuRenderer::new(128, 128);
+//!     let mut renderer = VelloCpuRenderer::new(128, 128)?;
 //!
 //!     {
 //!         let mut painter = Painter::new(&mut renderer);
@@ -99,6 +99,8 @@ use vello_cpu::{
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
+    /// The requested dimensions exceed the backend's target limits.
+    DimensionsTooLarge,
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
     /// This renderer cannot sample externally bound images.
@@ -125,6 +127,7 @@ impl core::fmt::Display for Error {
             Self::UnsupportedBackdropFilter => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
             }
+            Self::DimensionsTooLarge => f.write_str("render dimensions exceed backend limits"),
             Self::Internal(message) => write!(f, "Vello CPU renderer error: {message}"),
         }
     }
@@ -187,11 +190,23 @@ struct CachedMask {
     mask: vello_cpu::Mask,
 }
 
+/// A minimal initial target for scene rendering, which resizes on demand.
+impl Default for VelloCpuRenderer {
+    fn default() -> Self {
+        Self::from_size(1, 1, HintCacheConfig::default())
+    }
+}
+
 impl VelloCpuRenderer {
     fn checked_size(width: u32, height: u32) -> Result<(u16, u16), Error> {
-        let width = u16::try_from(width).map_err(|_| Error::Internal("render width too large"))?;
-        let height =
-            u16::try_from(height).map_err(|_| Error::Internal("render height too large"))?;
+        // The packed RGBA output length must also fit in u32.
+        width
+            .checked_mul(4)
+            .and_then(|n| n.checked_mul(height))
+            .and_then(|bytes| isize::try_from(bytes).ok())
+            .ok_or(Error::DimensionsTooLarge)?;
+        let width = u16::try_from(width).map_err(|_| Error::DimensionsTooLarge)?;
+        let height = u16::try_from(height).map_err(|_| Error::DimensionsTooLarge)?;
         Ok((width, height))
     }
 
@@ -199,7 +214,11 @@ impl VelloCpuRenderer {
     ///
     /// Scene rendering methods resize this target on demand. The renderer uses Vello CPU's
     /// `OptimizeSpeed` mode by default to keep snapshots stable.
-    pub fn new(width: u16, height: u16) -> Self {
+    ///
+    /// Returns [`Error::DimensionsTooLarge`] if either axis exceeds `u16::MAX`
+    /// or the RGBA byte count exceeds `u32::MAX`. Use [`Self::default`] when
+    /// the first scene will set the size.
+    pub fn new(width: u32, height: u32) -> Result<Self, Error> {
         Self::new_with_hint_cache_config(width, height, HintCacheConfig::default())
     }
 
@@ -210,10 +229,15 @@ impl VelloCpuRenderer {
     /// than the default can retain. This setting survives resizes and
     /// [`Self::reset_and_shrink`].
     pub fn new_with_hint_cache_config(
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
         hint_cache_config: HintCacheConfig,
-    ) -> Self {
+    ) -> Result<Self, Error> {
+        let (width, height) = Self::checked_size(width, height)?;
+        Ok(Self::from_size(width, height, hint_cache_config))
+    }
+
+    fn from_size(width: u16, height: u16, hint_cache_config: HintCacheConfig) -> Self {
         let ctx = RenderContext::new_with(width, height, RenderSettings::default());
         Self {
             ctx,
@@ -295,10 +319,11 @@ impl VelloCpuRenderer {
     pub fn render_scene_into(
         &mut self,
         scene: &Scene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
         image: &mut RgbaImage,
     ) -> Result<(), SceneRenderError> {
+        let (width, height) = Self::checked_size(width, height)?;
         scene.validate().map_err(Error::InvalidSource)?;
         self.reset_with(ResetOptions {
             size: Some((width, height)),
@@ -320,10 +345,10 @@ impl VelloCpuRenderer {
     pub fn render_scene(
         &mut self,
         scene: &Scene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
     ) -> Result<RgbaImage, SceneRenderError> {
-        let mut image = RgbaImage::new(u32::from(width), u32::from(height));
+        let mut image = RgbaImage::new(0, 0);
         self.render_scene_into(scene, width, height, &mut image)?;
         Ok(image)
     }
@@ -434,7 +459,9 @@ impl VelloCpuRenderer {
         }
         let brush = self
             .brushes
-            .resolve(brush, transform, brush_transform, Self::new)
+            .resolve(brush, transform, brush_transform, |w, h| {
+                Self::from_size(w, h, HintCacheConfig::default())
+            })
             .map_err(|error| self.set_error_once(Error::Pattern(error)))
             .ok()?
             .multiply_alpha(composite.alpha);
@@ -572,7 +599,7 @@ impl VelloCpuRenderer {
             return Some(mask);
         }
 
-        let mut renderer = Self::new(self.width, self.height);
+        let mut renderer = Self::from_size(self.width, self.height, HintCacheConfig::default());
         renderer.set_tolerance(self.tolerance);
         if self.context_trace.is_some() {
             renderer.context_trace = Some(ContextTrace::default());
@@ -726,7 +753,7 @@ fn map_image_renderer_error(error: Error) -> ImageRendererError {
         Error::Internal("image target buffer is too small") => {
             ImageRendererError::Target(ImageTargetError::InvalidTargetBuffer)
         }
-        Error::Internal("render width too large" | "render height too large") => {
+        Error::DimensionsTooLarge => {
             ImageRendererError::Target(ImageTargetError::DimensionsTooLarge)
         }
         other => ImageRendererError::backend(other),
@@ -1069,6 +1096,36 @@ mod tests {
     use peniko::Color;
 
     #[test]
+    fn dimensions_are_checked_before_resizing_or_allocating() {
+        assert!(matches!(
+            VelloCpuRenderer::new(65536, 1),
+            Err(Error::DimensionsTooLarge)
+        ));
+        assert!(matches!(
+            VelloCpuRenderer::new(32768, 32768),
+            Err(Error::DimensionsTooLarge)
+        ));
+        let scene = Scene::new();
+        let mut renderer = VelloCpuRenderer::default();
+        let mut image = RgbaImage::new(2, 3);
+        let error = renderer
+            .render_scene_into(&scene, 1, u32::MAX, &mut image)
+            .unwrap_err();
+        assert!(matches!(error.error, Error::DimensionsTooLarge));
+        assert_eq!((image.width, image.height), (2, 3));
+        assert!(matches!(
+            renderer.render_source(&mut &scene, u32::MAX, 2),
+            Err(ImageRendererError::Target(
+                ImageTargetError::DimensionsTooLarge
+            ))
+        ));
+        renderer
+            .render_scene_into(&scene, 5_u32, 7_u32, &mut image)
+            .unwrap();
+        assert_eq!((image.width, image.height), (5, 7));
+    }
+
+    #[test]
     fn rendering_reports_unsupported_backdrop_filters() {
         let mut scene = Scene::new();
         Painter::new(&mut scene).with_group(
@@ -1077,7 +1134,12 @@ mod tests {
         );
 
         assert!(matches!(
-            ImageRenderer::render_source(&mut VelloCpuRenderer::new(8, 8), &mut &scene, 8, 8),
+            ImageRenderer::render_source(
+                &mut VelloCpuRenderer::new(8, 8).unwrap(),
+                &mut &scene,
+                8,
+                8
+            ),
             Err(ImageRendererError::Unsupported(
                 RenderUnsupportedError::BackdropFilter
             ))
@@ -1144,7 +1206,7 @@ mod tests {
             );
         });
 
-        let mut renderer = VelloCpuRenderer::new(8, 8);
+        let mut renderer = VelloCpuRenderer::new(8, 8).unwrap();
         let failure = renderer.render_scene(&scene, 8, 8).unwrap_err();
         assert!(matches!(failure.error, Error::UnsupportedFilter));
         assert_eq!(
@@ -1159,7 +1221,7 @@ mod tests {
     #[test]
     fn render_scene_reuses_cached_masks_for_identical_scenes() {
         let scene = masked_scene(MaskMode::Alpha);
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mut renderer = VelloCpuRenderer::new(64, 64).unwrap();
 
         renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(renderer.mask_cache.len(), 1);
@@ -1172,7 +1234,7 @@ mod tests {
     fn mask_cache_bounds_coverage_and_retains_recent_transforms() {
         assert_eq!(mask_cache_capacity(3840, 2160), 2);
         assert_eq!(mask_cache_capacity(8192, 4096), 0);
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mut renderer = VelloCpuRenderer::new(64, 64).unwrap();
         let mask = masked_scene(MaskMode::Alpha);
         let translate = |frame: i32| Affine::translate((f64::from(frame), 0.0));
         for frame in 0..16 {
@@ -1203,7 +1265,7 @@ mod tests {
         let scene = masked_scene(MaskMode::Luminance {
             color_space: MaskColorSpace::Srgb,
         });
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mut renderer = VelloCpuRenderer::new(64, 64).unwrap();
 
         renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(renderer.mask_cache.len(), 1);
@@ -1219,12 +1281,14 @@ mod tests {
     fn resizing_and_shrinking_rebuild_size_dependent_masks() {
         let scene = masked_scene(MaskMode::Alpha);
         let hint_cache_config = HintCacheConfig { max_instances: 48 };
-        let mut renderer = VelloCpuRenderer::new_with_hint_cache_config(64, 64, hint_cache_config);
+        let mut renderer =
+            VelloCpuRenderer::new_with_hint_cache_config(64, 64, hint_cache_config).unwrap();
 
         renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(renderer.mask_cache.len(), 1);
 
         let expected = VelloCpuRenderer::new(80, 72)
+            .unwrap()
             .render_scene(&scene, 80, 72)
             .unwrap();
         let resized = renderer.render_scene(&scene, 80, 72).unwrap();
@@ -1248,7 +1312,7 @@ mod tests {
     #[test]
     fn changing_tolerance_clears_cached_masks() {
         let scene = masked_scene(MaskMode::Alpha);
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mut renderer = VelloCpuRenderer::new(64, 64).unwrap();
 
         renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(renderer.mask_cache.len(), 1);
@@ -1271,7 +1335,7 @@ mod tests {
                 .draw();
         }
 
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mut renderer = VelloCpuRenderer::new(64, 64).unwrap();
         let image = renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(image.data.len(), 64 * 64 * 4);
     }
@@ -1280,7 +1344,7 @@ mod tests {
     fn reuses_only_live_pixmaps_in_the_current_frame() {
         use peniko::{ImageAlphaType, ImageFormat};
 
-        let mut renderer = VelloCpuRenderer::new(2, 2);
+        let mut renderer = VelloCpuRenderer::new(2, 2).unwrap();
         let mut image = ImageData {
             data: [12, 34, 56, 128].repeat(2).into(),
             format: ImageFormat::Rgba8,
@@ -1309,7 +1373,7 @@ mod tests {
 
     #[test]
     fn render_scene_renders_image() {
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mut renderer = VelloCpuRenderer::new(64, 64).unwrap();
         let mut scene = Scene::new();
         {
             let mut painter = Painter::new(&mut scene);
@@ -1333,7 +1397,7 @@ mod tests {
             ))),
             0,
         );
-        let mut renderer = VelloCpuRenderer::new(32, 32);
+        let mut renderer = VelloCpuRenderer::new(32, 32).unwrap();
         Painter::new(&mut renderer)
             .glyphs(&font, Color::BLACK)
             .fill_glyphs([imaging::record::Glyph {
@@ -1349,7 +1413,7 @@ mod tests {
 
     #[test]
     fn render_source_renders_image() {
-        let mut renderer = VelloCpuRenderer::new(48, 48);
+        let mut renderer = VelloCpuRenderer::new(48, 48).unwrap();
         let mut scene = Scene::new();
         {
             let mut painter = Painter::new(&mut scene);
@@ -1369,7 +1433,7 @@ mod tests {
 
     #[test]
     fn render_source_into_rejects_short_row_stride_as_target_error() {
-        let mut renderer = VelloCpuRenderer::new(4, 4);
+        let mut renderer = VelloCpuRenderer::new(4, 4).unwrap();
         let mut scene = Scene::new();
         {
             let mut painter = Painter::new(&mut scene);
@@ -1406,7 +1470,7 @@ mod tests {
 
     #[test]
     fn render_source_into_rejects_short_buffer_as_target_error() {
-        let mut renderer = VelloCpuRenderer::new(4, 4);
+        let mut renderer = VelloCpuRenderer::new(4, 4).unwrap();
         let mut scene = Scene::new();
         {
             let mut painter = Painter::new(&mut scene);
@@ -1440,7 +1504,7 @@ mod tests {
     }
     #[test]
     fn one_axis_gaussian_blur_renders_in_device_space() {
-        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mut renderer = VelloCpuRenderer::new(64, 64).unwrap();
         for (filter_transform, blurred, sharp) in [
             (Affine::IDENTITY, (21, 32), (32, 21)),
             (
@@ -1468,7 +1532,7 @@ mod tests {
 
     #[test]
     fn unsupported_group_filters_do_not_poison_the_next_frame() {
-        let mut renderer = VelloCpuRenderer::new(32, 32);
+        let mut renderer = VelloCpuRenderer::new(32, 32).unwrap();
         for (filter, filter_transform) in [
             (Filter::blur(1.0), Affine::skew(0.5, 0.0)),
             (Filter::blur_xy(1.0, f64::from(f32::MAX)), Affine::IDENTITY),

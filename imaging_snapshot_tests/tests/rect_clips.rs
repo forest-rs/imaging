@@ -47,7 +47,7 @@ fn check_rect_clips(renderer: &mut dyn ImageRenderer) {
 #[cfg(feature = "vello_cpu")]
 #[test]
 fn cpu_rect_clips_match_paths() {
-    check_rect_clips(&mut imaging_vello_cpu::VelloCpuRenderer::new(16, 8));
+    check_rect_clips(&mut imaging_vello_cpu::VelloCpuRenderer::default());
 }
 
 #[cfg(feature = "vello_gpu")]

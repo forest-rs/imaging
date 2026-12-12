@@ -64,7 +64,7 @@ fn vello_gpu(c: &mut Criterion) {
     let mut benchmark = |name: &str, width, height, first: &Scene, second: &Scene| {
         group.bench_function(name, |b| {
             let mut renderer = VelloGpuRenderer::new(gpu.device.clone(), gpu.queue.clone());
-            let mut native = VelloGpuScene::new(width, height);
+            let mut native = VelloGpuScene::new(width, height).unwrap();
             encode(&mut renderer, &mut native, first);
             encode(&mut renderer, &mut native, second);
             let mut alternate = false;
@@ -111,8 +111,8 @@ fn vello_gpu(c: &mut Criterion) {
     .unwrap();
     let scene = archive.to_scene().unwrap();
     let [width, height] = archive.frame_size().unwrap();
-    let (w, h) = replay_dimensions(width, height).unwrap();
-    benchmark("overstory-dashboard", w, h, &scene, &scene);
+    replay_dimensions(width, height).unwrap();
+    benchmark("overstory-dashboard", width, height, &scene, &scene);
     group.finish();
 }
 

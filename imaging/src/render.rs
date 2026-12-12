@@ -506,6 +506,9 @@ pub trait ImageRenderer {
         width: u32,
         height: u32,
     ) -> Result<RgbaImage, ImageRendererError> {
+        crate::checked_rgba_image_len(width, height).ok_or(ImageRendererError::Target(
+            ImageTargetError::DimensionsTooLarge,
+        ))?;
         let mut image = RgbaImage::new(width, height);
         self.render_source_into(source, ImageBufferTarget::from_rgba_image(&mut image))?;
         Ok(image)

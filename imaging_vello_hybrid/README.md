@@ -35,7 +35,7 @@ fn renderer(r: &VelloHybridRenderer) -> &imaging_vello_gpu::VelloGpuRenderer {
     r
 }
 
-let mut scene: imaging_vello_gpu::VelloGpuScene = VelloHybridScene::new(8, 8);
+let mut scene: imaging_vello_gpu::VelloGpuScene = VelloHybridScene::new(8, 8).unwrap();
 let sink: imaging_vello_gpu::VelloGpuSceneSink<'_> = VelloHybridSceneSink::new(&mut scene);
 sink.finish().unwrap();
 ```

@@ -197,12 +197,10 @@ impl<'a> VelloSceneSink<'a> {
         }
         let brush = self
             .brushes
-            .resolve(
-                brush,
-                transform,
-                brush_transform,
-                imaging_vello_cpu::VelloCpuRenderer::new,
-            )
+            .resolve(brush, transform, brush_transform, |w, h| {
+                imaging_vello_cpu::VelloCpuRenderer::new(w.into(), h.into())
+                    .expect("pattern tiles are limited to 4096 pixels per axis")
+            })
             .map_err(|error| self.set_error_once(Error::Pattern(error)))
             .ok()?
             .multiply_alpha(composite.alpha);

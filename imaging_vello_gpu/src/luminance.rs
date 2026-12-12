@@ -35,8 +35,8 @@ impl VelloGpuRendererState {
         encoder: &mut wgpu::CommandEncoder,
         bindings: &mut TextureBindings,
     ) -> Result<(), Error> {
-        let width = u32::from(scene.width());
-        let height = u32::from(scene.height());
+        let width = scene.width();
+        let height = scene.height();
         if width.min(height) == 0
             || width.max(height) > self.device.limits().max_texture_dimension_2d
         {

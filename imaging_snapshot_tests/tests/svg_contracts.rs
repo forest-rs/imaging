@@ -156,7 +156,7 @@ fn skia_linear_luminance_mask() {
 #[cfg(feature = "vello_cpu")]
 #[test]
 fn vello_cpu_linear_luminance_mask() {
-    linear_luminance_mask(&mut imaging_vello_cpu::VelloCpuRenderer::new(32, 16));
+    linear_luminance_mask(&mut imaging_vello_cpu::VelloCpuRenderer::default());
 }
 
 #[cfg(feature = "vello_gpu")]
@@ -705,7 +705,7 @@ backend_tests!(tiny_skia, Some(imaging_tiny_skia::TinySkiaRenderer::new()));
 #[cfg(feature = "vello_cpu")]
 backend_tests!(
     vello_cpu,
-    Some(imaging_vello_cpu::VelloCpuRenderer::new(32, 16))
+    Some(imaging_vello_cpu::VelloCpuRenderer::default())
 );
 #[cfg(feature = "skia")]
 backend_tests!(skia, Some(imaging_skia::SkiaCpuRenderer::new()));

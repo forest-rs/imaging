@@ -163,7 +163,7 @@ fn raster_cache_reuses_only_matching_resolutions() {
             &mut placement,
             |w, h| {
                 sizes.push((w, h));
-                imaging_vello_cpu::VelloCpuRenderer::new(w, h)
+                imaging_vello_cpu::VelloCpuRenderer::default()
             },
         )?;
         Ok::<_, ImageRendererError>(placement.unwrap())
@@ -197,7 +197,7 @@ fn raster_cache_reuses_only_matching_resolutions() {
 #[test]
 #[cfg(feature = "vello_cpu")]
 fn vello_cpu() {
-    check_patterns(&mut imaging_vello_cpu::VelloCpuRenderer::new(24, 16));
+    check_patterns(&mut imaging_vello_cpu::VelloCpuRenderer::default());
 }
 
 #[test]

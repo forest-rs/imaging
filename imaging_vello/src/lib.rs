@@ -175,6 +175,8 @@ pub use scene_sink::VelloSceneSink;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
+    /// The requested render dimensions are incompatible with the target.
+    Target(TextureTargetError),
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
     /// An external image has no binding on this renderer.
@@ -233,6 +235,7 @@ impl core::fmt::Display for Error {
                 core::fmt::Display::fmt(&RenderUnsupportedError::UnbalancedLayerStack, f)
             }
             Self::Render(err) => write!(f, "Vello rendering failed: {err}"),
+            Self::Target(error) => core::fmt::Display::fmt(error, f),
             Self::Internal(message) => write!(f, "Vello renderer error: {message}"),
         }
     }
@@ -242,6 +245,7 @@ impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::InvalidSource(error) => Some(error),
+            Self::Target(error) => Some(error),
             Self::Pattern(error) => Some(error),
             Self::Render(error) => Some(error),
             _ => None,
@@ -277,11 +281,17 @@ impl core::fmt::Debug for VelloRenderer {
 }
 
 impl VelloRendererState {
-    fn checked_size(width: u32, height: u32) -> Result<(u16, u16), Error> {
-        let width = u16::try_from(width).map_err(|_| Error::Internal("render width too large"))?;
-        let height =
-            u16::try_from(height).map_err(|_| Error::Internal("render height too large"))?;
-        Ok((width, height))
+    fn check_target_size(&self, width: u32, height: u32) -> Result<(), Error> {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if width.min(height) == 0 {
+            return Err(Error::Target(TextureTargetError::InvalidTarget(
+                "texture dimensions must be nonzero",
+            )));
+        }
+        if width.max(height) > limit {
+            return Err(Error::Target(TextureTargetError::DimensionsTooLarge));
+        }
+        Ok(())
     }
 
     fn new(device: wgpu::Device, queue: wgpu::Queue) -> Result<Self, Error> {
@@ -419,11 +429,11 @@ impl VelloRenderer {
             .render_to_view(scene, texture_view, width, height)
     }
 
-    fn ensure_target(&mut self, width: u16, height: u16) -> &OffscreenTarget {
-        let target = self.target.get_or_insert_with(|| {
-            OffscreenTarget::new(&self.state.device, u32::from(width), u32::from(height))
-        });
-        target.resize(&self.state.device, u32::from(width), u32::from(height));
+    fn ensure_target(&mut self, width: u32, height: u32) -> &OffscreenTarget {
+        let target = self
+            .target
+            .get_or_insert_with(|| OffscreenTarget::new(&self.state.device, width, height));
+        target.resize(&self.state.device, width, height);
         target
     }
 }
@@ -469,24 +479,16 @@ impl TextureRenderer for VelloRenderer {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, TextureRendererError> {
+        self.state
+            .check_target_size(width, height)
+            .map_err(map_texture_renderer_error)?;
         let native = self
             .encode_source(source, width, height)
             .map_err(map_texture_renderer_error)?;
-        let (target_width, target_height) =
-            VelloRendererState::checked_size(width, height).map_err(map_texture_renderer_error)?;
-        let texture = create_texture(
-            &self.state.device,
-            u32::from(target_width),
-            u32::from(target_height),
-        );
+        let texture = create_texture(&self.state.device, width, height);
         let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.render_to_texture_view(
-            &native,
-            &texture_view,
-            u32::from(target_width),
-            u32::from(target_height),
-        )
-        .map_err(map_texture_renderer_error)?;
+        self.render_to_texture_view(&native, &texture_view, width, height)
+            .map_err(map_texture_renderer_error)?;
         Ok(texture)
     }
 }
@@ -496,10 +498,11 @@ impl VelloRenderer {
     pub fn render_into(
         &mut self,
         scene: &VelloScene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
         image: &mut RgbaImage,
     ) -> Result<(), Error> {
+        self.state.check_target_size(width, height)?;
         let target = self.ensure_target(width, height);
         let texture_view = target.texture_view().clone();
         let target_texture = target.texture().clone();
@@ -520,10 +523,10 @@ impl VelloRenderer {
     pub fn render(
         &mut self,
         scene: &VelloScene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
     ) -> Result<RgbaImage, Error> {
-        let mut image = RgbaImage::new(u32::from(width), u32::from(height));
+        let mut image = RgbaImage::new(0, 0);
         self.render_into(scene, width, height, &mut image)?;
         Ok(image)
     }
@@ -568,19 +571,11 @@ fn readback_into(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
-    width: u16,
-    height: u16,
+    width: u32,
+    height: u32,
     image: &mut RgbaImage,
 ) -> Result<(), Error> {
-    read_texture_into(
-        device,
-        queue,
-        texture,
-        u32::from(width),
-        u32::from(height),
-        image,
-    )
-    .map_err(map_readback_error)
+    read_texture_into(device, queue, texture, width, height, image).map_err(map_readback_error)
 }
 
 fn map_readback_error(err: ReadbackError) -> Error {
@@ -625,9 +620,7 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         Error::UnbalancedLayerStack => {
             TextureRendererError::Unsupported(RenderUnsupportedError::UnbalancedLayerStack)
         }
-        Error::Internal("render width too large" | "render height too large") => {
-            TextureRendererError::Target(TextureTargetError::DimensionsTooLarge)
-        }
+        Error::Target(error) => TextureRendererError::Target(error),
         other => TextureRendererError::backend(other),
     }
 }
@@ -773,6 +766,36 @@ mod tests {
         for (index, pixel) in image.data.chunks_exact(expected.len()).enumerate() {
             assert_eq!(pixel, expected, "pixel {index} did not match");
         }
+    }
+
+    #[test]
+    fn rejects_invalid_texture_sizes_before_allocation() {
+        if std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() == Ok("no") {
+            return;
+        }
+        let Ok((device, queue)) = try_init_device_and_queue() else {
+            return;
+        };
+        let limit = device.limits().max_texture_dimension_2d;
+        let mut renderer = VelloRenderer::new(device, queue).unwrap();
+        let scene = Scene::new();
+        let native = renderer.encode_scene(&scene, 2_u32, 2_u32).unwrap();
+        assert!(matches!(
+            renderer.render(&native, u32::MAX, 1),
+            Err(Error::Target(TextureTargetError::DimensionsTooLarge))
+        ));
+        assert!(matches!(
+            renderer.render_source_texture(&mut &scene, 1, limit + 1),
+            Err(TextureRendererError::Target(
+                TextureTargetError::DimensionsTooLarge
+            ))
+        ));
+        assert!(matches!(
+            renderer.render_source_texture(&mut &scene, 0, 1),
+            Err(TextureRendererError::Target(
+                TextureTargetError::InvalidTarget(_)
+            ))
+        ));
     }
 
     fn try_init_device_and_queue() -> Result<(wgpu::Device, wgpu::Queue), HeadlessInitError> {
