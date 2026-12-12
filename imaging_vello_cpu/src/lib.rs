@@ -139,6 +139,17 @@ struct ContextTrace {
     failure: Vec<ContextNote>,
 }
 
+// All entries have the same dimensions. Resizing clears the cache.
+fn mask_cache_capacity(width: u16, height: u16) -> usize {
+    const MAX_COVERAGE_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_ENTRIES: usize = 16;
+    let bytes = usize::from(width) * usize::from(height);
+    MAX_COVERAGE_BYTES
+        .checked_div(bytes)
+        .unwrap_or(0)
+        .min(MAX_ENTRIES)
+}
+
 /// Renderer that executes `imaging` commands using `vello_cpu`.
 #[derive(Debug)]
 pub struct VelloCpuRenderer {
@@ -231,7 +242,9 @@ impl VelloCpuRenderer {
 
     /// Drop any realized mask artifacts cached by the renderer.
     ///
-    /// The cache is renderer-scoped so unchanged masked subscenes can be reused across renders.
+    /// The renderer retains up to 16 recently used masks across frames, with at most
+    /// 16 MiB of coverage data in total. Each mask also retains its source scene.
+    /// Larger masks are rendered on demand without caching.
     /// Call this if you need to release memory aggressively or after changing assumptions that
     /// affect mask realization outside the recorded scene itself.
     pub fn clear_cached_masks(&mut self) {
@@ -570,17 +583,18 @@ impl VelloCpuRenderer {
     }
 
     fn lookup_cached_mask(
-        &self,
+        &mut self,
         scene: &Scene,
         mode: MaskMode,
         transform: Affine,
     ) -> Option<vello_cpu::Mask> {
-        self.mask_cache
-            .iter()
-            .find(|entry| {
-                entry.mode == mode && entry.transform == transform && entry.scene == *scene
-            })
-            .map(|entry| entry.mask.clone())
+        let index = self.mask_cache.iter().position(|entry| {
+            entry.mode == mode && entry.transform == transform && entry.scene == *scene
+        })?;
+        let entry = self.mask_cache.remove(index)?;
+        let mask = entry.mask.clone();
+        self.mask_cache.push_back(entry);
+        Some(mask)
     }
 
     fn store_cached_mask(
@@ -590,6 +604,13 @@ impl VelloCpuRenderer {
         transform: Affine,
         mask: vello_cpu::Mask,
     ) {
+        let capacity = mask_cache_capacity(self.width, self.height);
+        if capacity == 0 {
+            return;
+        }
+        if self.mask_cache.len() == capacity {
+            self.mask_cache.pop_front();
+        }
         // TODO: If more backends end up wanting realized-mask caches, add a portable scene/cache
         // key at the imaging layer instead of retaining whole scenes in backend-local caches.
         self.mask_cache.push_back(CachedMask {
@@ -1059,6 +1080,36 @@ mod tests {
 
         renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(renderer.mask_cache.len(), 1);
+    }
+
+    #[test]
+    fn mask_cache_bounds_coverage_and_retains_recent_transforms() {
+        assert_eq!(mask_cache_capacity(3840, 2160), 2);
+        assert_eq!(mask_cache_capacity(8192, 4096), 0);
+        let mut renderer = VelloCpuRenderer::new(64, 64);
+        let mask = masked_scene(MaskMode::Alpha);
+        let translate = |frame: i32| Affine::translate((f64::from(frame), 0.0));
+        for frame in 0..16 {
+            renderer
+                .render_mask(&mask, MaskMode::Alpha, translate(frame))
+                .unwrap();
+        }
+        let first = renderer
+            .render_mask(&mask, MaskMode::Alpha, translate(0))
+            .unwrap();
+        renderer
+            .render_mask(&mask, MaskMode::Alpha, translate(16))
+            .unwrap();
+        assert_eq!(renderer.mask_cache.len(), 16);
+        assert!(
+            renderer
+                .lookup_cached_mask(&mask, MaskMode::Alpha, translate(1))
+                .is_none()
+        );
+        assert_eq!(
+            renderer.lookup_cached_mask(&mask, MaskMode::Alpha, translate(0)),
+            Some(first)
+        );
     }
 
     #[test]
