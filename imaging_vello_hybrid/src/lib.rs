@@ -20,7 +20,9 @@
 //! support.
 //!
 //! Alpha masks render the mask scene into an isolated `DestIn` layer, preserving its paint,
-//! blending, and image bindings. Luminance masks remain unsupported by this backend.
+//! blending, and image bindings. Luminance masks first composite the mask on the GPU,
+//! then convert its pixels to coverage in sRGB or linear sRGB. Each render uses one
+//! shared color surface and one RGBA8 coverage texture per luminance mask at scene size.
 //!
 //! Filter chains use nested single-primitive layers. Gaussian blurs support independent
 //! X/Y standard deviations in destination coordinates. Drop shadows require equal
@@ -217,6 +219,7 @@
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
 mod image_registry;
+mod luminance;
 mod scene;
 mod scene_sink;
 mod wgpu_support;
@@ -269,7 +272,7 @@ pub enum Error {
     Pattern(ImageRendererError),
     /// The requested backdrop filters cannot be rendered.
     UnsupportedBackdropFilter,
-    /// Luminance masks are not supported by this backend yet.
+    /// The mask surface cannot be represented on this device.
     UnsupportedMask,
     /// Blurred rounded rectangle parameters cannot be represented by the native renderer.
     UnsupportedBlurredRoundedRect,
@@ -304,7 +307,9 @@ impl core::fmt::Display for Error {
             Self::UnsupportedBackdropFilter => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
             }
-            Self::UnsupportedMask => f.write_str("Vello hybrid does not support luminance masks"),
+            Self::UnsupportedMask => {
+                f.write_str("mask dimensions exceed the supported texture size")
+            }
             Self::UnsupportedBlurredRoundedRect => f.write_str(
                 "Vello hybrid cannot represent these blurred rounded rectangle parameters",
             ),
@@ -335,6 +340,7 @@ pub(crate) struct VelloHybridRendererState {
     queue: wgpu::Queue,
     tolerance: f64,
     image_registry: HybridImageRegistry,
+    luminance: luminance::LuminancePass,
     external_images: std::collections::HashMap<imaging::ExternalImage, Arc<ImageTexture>>,
 }
 
@@ -378,6 +384,7 @@ impl VelloHybridRendererState {
             queue,
             tolerance: 0.1,
             image_registry: HybridImageRegistry::default(),
+            luminance: luminance::LuminancePass::default(),
             external_images: std::collections::HashMap::new(),
         }
     }
@@ -428,6 +435,9 @@ impl VelloHybridRendererState {
                     height,
                 } => bindings.insert_wgpu_external_texture(id, texture.clone(), *width, *height),
             }
+        }
+        if !scene.masks.is_empty() {
+            self.encode_masks(scene, encoder, &mut bindings)?;
         }
         self.renderer
             .render(
@@ -1158,6 +1168,46 @@ mod tests {
     }
 
     #[test]
+    fn nested_masks_convert_composited_color_and_apply_the_transform_once() {
+        use imaging::{GroupRef, MaskColorSpace, MaskMode, MaskRef};
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let mut mask = Scene::new();
+        let area = Rect::new(0., 0., 4., 4.);
+        Painter::new(&mut mask).with_masked_group(
+            MaskMode::Luminance {
+                color_space: MaskColorSpace::Srgb,
+            },
+            |inner| inner.fill_rect(area, Color::WHITE),
+            |content| {
+                content.fill_rect(area, Color::BLACK);
+                content.fill_rect(area, Color::from_rgba8(255, 255, 255, 128));
+            },
+        );
+        let mut scene = Scene::new();
+        let group = GroupRef::new().with_mask_transformed(
+            MaskRef::new(
+                MaskMode::Luminance {
+                    color_space: MaskColorSpace::LinearSrgb,
+                },
+                &mask,
+            ),
+            kurbo::Affine::translate((2., 0.)),
+        );
+        Painter::new(&mut scene).with_group(group, |p| {
+            p.fill_rect(Rect::new(0., 0., 8., 4.), Color::WHITE);
+        });
+        let encoded = renderer.encode_scene(&scene, 8, 4).unwrap();
+        let image = renderer.render(&encoded, 8, 4).unwrap();
+        // sRGB 128 over opaque black gives linear coverage 55/255, not 128/255.
+        for (i, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
+            let expected = if (2..6).contains(&(i % 8)) { 55 } else { 0 };
+            assert!(pixel[3].abs_diff(expected) <= 1, "pixel {i}: {pixel:?}");
+        }
+    }
+
+    #[test]
     fn external_images_retain_bindings_and_sample_live_contents() {
         use imaging::{ExternalImage, ImageBrush};
         use imaging_wgpu::{TextureImageError, TextureImageRenderer};
@@ -1273,6 +1323,20 @@ mod tests {
             |content| content.fill_rect(Rect::new(0.0, 0.0, 2.0, 2.0), Color::WHITE),
         );
         let masked = renderer.encode_scene(&masked, 2, 2).unwrap();
+        let mut luminance = Scene::new();
+        Painter::new(&mut luminance).with_masked_group(
+            imaging::MaskMode::Luminance {
+                color_space: imaging::MaskColorSpace::Srgb,
+            },
+            |mask| mask.draw_image(&handle, kurbo::Affine::IDENTITY),
+            |content| content.fill_rect(Rect::new(0.0, 0.0, 2.0, 2.0), Color::WHITE),
+        );
+        let luminance = renderer.encode_scene(&luminance, 2, 2).unwrap();
+        // Half-transparent red and blue have equal alpha but different luminance.
+        assert_eq!(
+            renderer.render(&luminance, 2, 2).unwrap().data,
+            [255, 255, 255, 27, 255, 255, 255, 9].repeat(2)
+        );
         assert!(renderer.unbind_image(&handle));
         assert!(!renderer.unbind_image(&handle));
         assert!(matches!(
@@ -1321,6 +1385,11 @@ mod tests {
             [255, 255, 255, 128],
         );
         drop(masked);
+        assert_solid_rgba_image(
+            &renderer.render(&luminance, 2, 2).unwrap(),
+            [255, 255, 255, 9],
+        );
+        drop(luminance);
         let mut other = VelloHybridRenderer::new(device.clone(), queue.clone());
         assert!(matches!(
             other.render(&encoded, 2, 2),

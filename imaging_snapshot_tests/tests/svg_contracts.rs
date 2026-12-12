@@ -115,7 +115,12 @@ fn linear_light_gradient_keeps_authored_stop_on_short_segment() {
     assert_eq!(pixels[17], [255, 255, 255, 255]);
 }
 
-#[cfg(any(feature = "tiny_skia", feature = "skia", feature = "vello_cpu"))]
+#[cfg(any(
+    feature = "tiny_skia",
+    feature = "skia",
+    feature = "vello_cpu",
+    feature = "vello_hybrid"
+))]
 fn linear_luminance_mask(renderer: &mut dyn ImageRenderer) {
     let image = render(
         renderer,
@@ -152,6 +157,14 @@ fn skia_linear_luminance_mask() {
 #[test]
 fn vello_cpu_linear_luminance_mask() {
     linear_luminance_mask(&mut imaging_vello_cpu::VelloCpuRenderer::new(32, 16));
+}
+
+#[cfg(feature = "vello_hybrid")]
+#[test]
+fn hybrid_linear_luminance_mask() {
+    if let Some(mut renderer) = gpu::vello_hybrid() {
+        linear_luminance_mask(&mut renderer);
+    }
 }
 
 fn transformed_clip(renderer: &mut dyn ImageRenderer) {

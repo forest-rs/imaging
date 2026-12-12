@@ -5,6 +5,7 @@ use super::Error;
 use crate::{
     VelloHybridRenderer, VelloHybridScene,
     image_registry::{HybridImageUploadSession, ImageTexture},
+    luminance::LuminanceMask,
 };
 use glifo::Glyph as VelloGlyph;
 use imaging::{
@@ -23,6 +24,8 @@ use vello_common::paint::{Image as VelloImage, ImageSource, PaintType, TextureRe
 /// Borrowed adapter that streams `imaging` commands into an existing [`VelloHybridScene`].
 pub struct VelloHybridSceneSink<'a> {
     scene: &'a mut vello_gpu::Scene,
+    level: vello_gpu::Level,
+    masks: &'a mut Vec<LuminanceMask>,
     external_bindings:
         Option<&'a std::collections::HashMap<imaging::ExternalImage, Arc<ImageTexture>>>,
     images: &'a mut Vec<Arc<ImageTexture>>,
@@ -44,7 +47,13 @@ struct ContextTrace {
 }
 
 #[derive(Debug)]
-struct PendingMask {
+enum PendingMask {
+    Alpha(Box<AlphaMask>),
+    Luminance(TextureId),
+}
+
+#[derive(Debug)]
+struct AlphaMask {
     scene: Scene,
     transform: Affine,
     entry_contexts: Vec<ContextNote>,
@@ -54,7 +63,7 @@ struct PendingMask {
 enum LayerFrame {
     Clip,
     Group {
-        mask: Option<Box<PendingMask>>,
+        mask: Option<PendingMask>,
         filter_layers: usize,
     },
 }
@@ -127,6 +136,7 @@ impl Drop for VelloHybridSceneSink<'_> {
         if !self.finished {
             self.scene.reset();
             self.images.clear();
+            self.masks.clear();
             *self.scene_renderer = None;
         }
     }
@@ -147,6 +157,8 @@ impl<'a> VelloHybridSceneSink<'a> {
     pub fn new(scene: &'a mut VelloHybridScene) -> Self {
         Self {
             scene: &mut scene.native,
+            level: scene.level,
+            masks: &mut scene.masks,
             external_bindings: None,
             images: &mut scene.images,
             scene_renderer: &mut scene.renderer,
@@ -184,6 +196,8 @@ impl<'a> VelloHybridSceneSink<'a> {
             .begin_upload_session(&state.device, &state.queue);
         Self {
             scene: &mut scene.native,
+            level: scene.level,
+            masks: &mut scene.masks,
             external_bindings: Some(&state.external_images),
             images: &mut scene.images,
             scene_renderer: &mut scene.renderer,
@@ -233,6 +247,7 @@ impl<'a> VelloHybridSceneSink<'a> {
         if result.is_err() {
             self.scene.reset();
             self.images.clear();
+            self.masks.clear();
             *self.scene_renderer = None;
         } else if let Some(image_upload) = self.image_upload.take() {
             image_upload.finish();
@@ -250,7 +265,7 @@ impl<'a> VelloHybridSceneSink<'a> {
         }
     }
 
-    fn replay_mask(&mut self, mask: PendingMask) {
+    fn replay_mask(&mut self, mask: AlphaMask) {
         let previous_contexts = self
             .context_trace
             .as_mut()
@@ -639,14 +654,6 @@ impl PaintSink for VelloHybridSceneSink<'_> {
             self.set_error_once(Error::UnsupportedFilter);
             return;
         };
-        if group
-            .mask
-            .as_ref()
-            .is_some_and(|mask| mask.mask.mode != MaskMode::Alpha)
-        {
-            self.set_error_once(Error::UnsupportedMask);
-            return;
-        }
         let filters = match filters
             .iter()
             .copied()
@@ -664,6 +671,34 @@ impl PaintSink for VelloHybridSceneSink<'_> {
                 return;
             }
         };
+        let mask = group.mask.map(|mask| match mask.mask.mode {
+            MaskMode::Alpha => PendingMask::Alpha(Box::new(AlphaMask {
+                scene: mask.mask.scene.clone(),
+                transform: mask.transform,
+                entry_contexts: self
+                    .context_trace
+                    .as_ref()
+                    .map_or_else(Vec::new, |trace| trace.active.clone()),
+            })),
+            MaskMode::Luminance { color_space } => {
+                // Record independently of the parent's clip and blend state. Replaying now
+                // borrows the mask scene and records nested masks before their consumers.
+                let mut native =
+                    vello_gpu::Scene::new_with(self.scene.width(), self.scene.height(), self.level);
+                std::mem::swap(self.scene, &mut native);
+                replay_transformed(mask.mask.scene, self, mask.transform);
+                std::mem::swap(self.scene, &mut native);
+                let id = LuminanceMask::texture_id(self.masks.len());
+                self.masks.push(LuminanceMask {
+                    native,
+                    color_space,
+                });
+                PendingMask::Luminance(id)
+            }
+        });
+        if self.error.is_some() {
+            return;
+        }
         self.scene.set_transform(Affine::IDENTITY);
         let clip_path = group.clip.map(|clip| {
             let (xf, path, fill_rule) = self.clip_to_path(clip);
@@ -697,16 +732,7 @@ impl PaintSink for VelloHybridSceneSink<'_> {
         }
         self.layer_stack.push(LayerFrame::Group {
             filter_layers,
-            mask: group.mask.map(|mask| {
-                Box::new(PendingMask {
-                    scene: mask.mask.scene.clone(),
-                    transform: mask.transform,
-                    entry_contexts: self
-                        .context_trace
-                        .as_ref()
-                        .map_or_else(Vec::new, |trace| trace.active.clone()),
-                })
-            }),
+            mask,
         });
     }
 
@@ -730,7 +756,25 @@ impl PaintSink for VelloHybridSceneSink<'_> {
             // participates in DestIn. Converting individual draws changes blend semantics.
             self.scene.set_transform(Affine::IDENTITY);
             self.scene.push_blend_layer(peniko::Compose::DestIn.into());
-            self.replay_mask(*mask);
+            match mask {
+                PendingMask::Alpha(mask) => self.replay_mask(*mask),
+                PendingMask::Luminance(id) => {
+                    self.scene.set_paint_transform(Affine::IDENTITY);
+                    self.scene.set_fill_rule(peniko::Fill::NonZero);
+                    self.scene.set_blend_mode(peniko::BlendMode::default());
+                    self.scene.set_paint(Brush::Image(VelloImage {
+                        image: ImageSource::external_texture(id, TextureRegion::Full, true),
+                        sampler: peniko::ImageSampler::default()
+                            .with_quality(peniko::ImageQuality::Low),
+                    }));
+                    self.scene.fill_rect(&kurbo::Rect::new(
+                        0.,
+                        0.,
+                        f64::from(self.scene.width()),
+                        f64::from(self.scene.height()),
+                    ));
+                }
+            }
             self.scene.pop_layer();
         }
         self.scene.pop_layer();
@@ -1047,18 +1091,12 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_scene_sink_rejects_luminance_masks() {
+    fn standalone_sink_records_and_resets_luminance_masks() {
         let mut mask = Scene::new();
         mask.fill(FillRef::new(
             kurbo::Rect::new(0.0, 0.0, 8.0, 8.0),
             peniko::Color::WHITE,
         ));
-        let mut content = Scene::new();
-        content.fill(FillRef::new(
-            kurbo::Rect::new(1.0, 1.0, 7.0, 7.0),
-            peniko::Color::BLACK,
-        ));
-
         let mut scene = VelloHybridScene::new(32, 32);
         scene.reset();
         let mut sink = VelloHybridSceneSink::new(&mut scene);
@@ -1073,6 +1111,9 @@ mod tests {
             peniko::Color::BLACK,
         ));
         sink.pop_group();
-        assert!(matches!(sink.finish(), Err(Error::UnsupportedMask)));
+        sink.finish().unwrap();
+        assert_eq!(scene.masks.len(), 1);
+        scene.reset();
+        assert!(scene.masks.is_empty());
     }
 }
