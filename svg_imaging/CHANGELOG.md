@@ -14,6 +14,7 @@ The latest release notes for `svg_imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Preserve SVG pattern fills and strokes as shared scene tiles, including their transforms and opacity.
 - Preserve `color-interpolation="linearRGB"` on SVG gradients.
 
 ### Changed

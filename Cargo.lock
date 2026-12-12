@@ -1289,6 +1289,7 @@ name = "imaging_snapshot_tests"
 version = "0.0.2"
 dependencies = [
  "imaging",
+ "imaging_scene_io",
  "imaging_skia",
  "imaging_tiny_skia",
  "imaging_vello",

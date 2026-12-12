@@ -16,7 +16,7 @@ pub enum UnsupportedFeatureKind {
     Image,
     /// Text nodes that remain after `usvg` normalization are not lowered yet.
     Text,
-    /// Pattern paints are not lowered yet.
+    /// The pattern tile contains unsupported drawing content.
     PatternPaint,
 }
 

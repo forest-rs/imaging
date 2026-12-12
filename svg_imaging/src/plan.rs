@@ -3,9 +3,9 @@
 
 //! Crate-local SVG render plan.
 
-use imaging::{Composite, Filter, MaskMode, filter::FilterGraph};
+use imaging::{Brush, Composite, Filter, MaskMode, filter::FilterGraph};
 use kurbo::{Affine, BezPath, Rect, Stroke};
-use peniko::{Brush, Fill, ImageBrush};
+use peniko::{Fill, ImageBrush};
 
 use crate::RenderReport;
 
@@ -123,6 +123,8 @@ pub(crate) struct PlanFill {
     pub(crate) fill_rule: Fill,
     /// Fill brush.
     pub(crate) brush: Brush,
+    /// Opacity applied after painting a complete pattern tile.
+    pub(crate) alpha: f32,
     /// Optional brush-space transform.
     pub(crate) brush_transform: Option<Affine>,
     pub(crate) anti_aliasing: imaging::AntiAliasing,
@@ -148,6 +150,8 @@ pub(crate) struct PlanStroke {
     pub(crate) stroke: Stroke,
     /// Stroke brush.
     pub(crate) brush: Brush,
+    /// Opacity applied after painting a complete pattern tile.
+    pub(crate) alpha: f32,
     /// Optional brush-space transform.
     pub(crate) brush_transform: Option<Affine>,
     pub(crate) anti_aliasing: imaging::AntiAliasing,

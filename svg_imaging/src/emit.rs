@@ -19,6 +19,12 @@ where
     cx.emit_nodes(&plan.nodes, painter);
 }
 
+pub(crate) fn record_tile(masks: &[PlanMask], nodes: &[PlanNode]) -> record::Scene {
+    let mut scene = record::Scene::new();
+    EmitCx::new(masks).emit_nodes(nodes, &mut Painter::new(&mut scene));
+    scene
+}
+
 struct EmitCx<'a> {
     masks: &'a [PlanMask],
     materialized_masks: Vec<Option<record::Mask>>,
@@ -187,6 +193,10 @@ where
         .transform(fill.transform)
         .fill_rule(fill.fill_rule)
         .brush_transform(fill.brush_transform)
+        .composite(imaging::Composite::new(
+            peniko::BlendMode::default(),
+            fill.alpha,
+        ))
         .draw();
 }
 
@@ -206,5 +216,9 @@ where
         .anti_aliasing(stroke.anti_aliasing)
         .transform(stroke.transform)
         .brush_transform(stroke.brush_transform)
+        .composite(imaging::Composite::new(
+            peniko::BlendMode::default(),
+            stroke.alpha,
+        ))
         .draw();
 }
