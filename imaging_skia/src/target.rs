@@ -32,8 +32,11 @@ fn image_target_width_bytes(width: u32, format: ImageBufferFormat) -> usize {
 
 fn color_type_for_image_buffer_format(format: ImageBufferFormat) -> Result<sk::ColorType, Error> {
     match format {
-        ImageBufferFormat::Rgba8Unorm => Ok(sk::ColorType::RGBA8888),
-        ImageBufferFormat::Rgba8UnormSrgb => Ok(sk::ColorType::SRGBA8888),
+        // ImageInfo carries the sRGB color space. SRGBA8888 would apply
+        // another transfer function when reading the surface into bytes.
+        ImageBufferFormat::Rgba8Unorm | ImageBufferFormat::Rgba8UnormSrgb => {
+            Ok(sk::ColorType::RGBA8888)
+        }
         ImageBufferFormat::Bgra8Unorm | ImageBufferFormat::Bgra8UnormSrgb => {
             Ok(sk::ColorType::BGRA8888)
         }

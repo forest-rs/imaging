@@ -269,17 +269,22 @@ impl core::fmt::Display for ImageTargetError {
 impl core::error::Error for ImageTargetError {}
 
 /// Pixel format for caller-owned image buffers consumed by [`ImageRenderer`].
+///
+/// Formats ending in `Srgb` request sRGB-encoded color channels. Other formats
+/// specify storage and preserve the renderer's output encoding. For example,
+/// the CPU renderers return an opaque sRGB gray of 128 as 128 in [`Self::Rgba8Unorm`].
+/// Normalized integer storage alone does not imply linear-light color.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ImageBufferFormat {
-    /// Unpremultiplied RGBA8 in linear space.
+    /// Unpremultiplied RGBA8 in the renderer’s output encoding.
     Rgba8Unorm,
     /// Unpremultiplied RGBA8 in sRGB space.
     Rgba8UnormSrgb,
-    /// Unpremultiplied BGRA8 in linear space.
+    /// Unpremultiplied BGRA8 in the renderer’s output encoding.
     Bgra8Unorm,
     /// Unpremultiplied BGRA8 in sRGB space.
     Bgra8UnormSrgb,
-    /// Packed 10/10/10/2 RGBA in linear space.
+    /// Packed 10/10/10/2 RGBA in the renderer’s output encoding.
     Rgb10a2Unorm,
     /// Unpremultiplied RGBA16 normalized unsigned integer.
     Rgba16Unorm,

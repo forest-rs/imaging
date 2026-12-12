@@ -362,35 +362,45 @@ fn cpu_renderer_reports_supported_image_formats() {
 }
 
 #[test]
-fn cpu_renderer_renders_into_bgra8_target() {
+fn cpu_readback_preserves_srgb_channels_and_straight_alpha() {
+    use ImageBufferFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
     let mut renderer = SkiaCpuRenderer::new();
-    let mut scene = Scene::new();
-    {
-        let mut painter = Painter::new(&mut scene);
-        painter
-            .fill(
-                Rect::new(0.0, 0.0, 4.0, 4.0),
-                Color::from_rgb8(0x2a, 0x6f, 0xdb),
-            )
-            .draw();
+    for alpha in [255, 128] {
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).fill_rect(
+            Rect::new(0.0, 0.0, 4.0, 4.0),
+            Color::from_rgba8(42, 128, 218, alpha),
+        );
+        for format in [Rgba8Unorm, Rgba8UnormSrgb, Bgra8Unorm, Bgra8UnormSrgb] {
+            let mut data = [0; 4 * 4 * 4];
+            renderer
+                .render_source_into(
+                    &mut &scene,
+                    ImageBufferTarget {
+                        data: &mut data,
+                        width: 4,
+                        height: 4,
+                        bytes_per_row: 16,
+                        format,
+                    },
+                )
+                .unwrap();
+            let expected = if matches!(format, Rgba8Unorm | Rgba8UnormSrgb) {
+                [42, 128, 218, alpha]
+            } else {
+                [218, 128, 42, alpha]
+            };
+            assert_eq!(data[3], alpha);
+            // A round trip through premultiplied bytes can cost one level.
+            for (&actual, wanted) in data[..3].iter().zip(expected) {
+                assert!(
+                    actual.abs_diff(wanted) <= 1,
+                    "{format:?} returned {:?}, expected {expected:?}",
+                    &data[..4]
+                );
+            }
+        }
     }
-
-    let mut data = vec![0; 4 * 4 * 4];
-    let mut source = &scene;
-    renderer
-        .render_source_into(
-            &mut source,
-            ImageBufferTarget {
-                data: &mut data,
-                width: 4,
-                height: 4,
-                bytes_per_row: 16,
-                format: ImageBufferFormat::Bgra8Unorm,
-            },
-        )
-        .unwrap();
-
-    assert_eq!(&data[..4], &[0xdb, 0x6f, 0x2a, 0xff]);
 }
 
 #[test]
