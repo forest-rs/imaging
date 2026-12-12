@@ -1325,9 +1325,13 @@ dependencies = [
  "imaging_skia",
  "imaging_tiny_skia",
  "imaging_vello_cpu",
+ "imaging_vello_hybrid",
+ "imaging_wgpu",
+ "pollster",
  "serde_json",
  "svg_imaging",
  "usvg",
+ "wgpu",
 ]
 
 [[package]]

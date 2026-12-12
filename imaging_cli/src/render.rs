@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Render recorded drawings to PNG with the CLI's CPU backends.
+//! Render recorded drawings to PNG with the CLI's backends.
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -11,10 +11,11 @@ use std::path::Path;
 use image::ImageEncoder;
 use image::codecs::png::PngEncoder;
 use imaging::diagnostics::Diagnostic;
-use imaging::{RgbaImage, record::Scene};
+use imaging::{ImageRenderer, RgbaImage, record::Scene};
 use imaging_skia::SkiaCpuRenderer;
 use imaging_tiny_skia::TinySkiaRenderer;
 use imaging_vello_cpu::VelloCpuRenderer;
+use imaging_vello_hybrid::VelloHybridRenderer;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Backend {
@@ -22,6 +23,7 @@ pub(super) enum Backend {
     Skia,
     TinySkia,
     VelloCpu,
+    VelloHybrid,
 }
 
 impl Backend {
@@ -30,15 +32,16 @@ impl Backend {
             Some("skia") => Ok(Self::Skia),
             Some("tiny-skia") => Ok(Self::TinySkia),
             Some("vello-cpu") => Ok(Self::VelloCpu),
+            Some("vello-hybrid") => Ok(Self::VelloHybrid),
             _ => Err(format!(
-                "unknown backend {name:?}, expected skia, tiny-skia or vello-cpu"
+                "unknown backend {name:?}, expected skia, tiny-skia, vello-cpu or vello-hybrid"
             )),
         }
     }
 
     pub(super) fn render_png(
         self,
-        scene: &Scene,
+        mut scene: &Scene,
         width: u16,
         height: u16,
         input: &Path,
@@ -66,6 +69,19 @@ impl Backend {
             Self::VelloCpu => VelloCpuRenderer::new(width, height)
                 .render_scene(scene, width, height)
                 .map_err(|error| format!("Vello CPU failed to render scene: {error}")),
+            Self::VelloHybrid => {
+                let gpu = pollster::block_on(imaging_wgpu::request_headless_device())
+                    .map_err(|err| format!("Vello Hybrid initialization failed: {err}"))?;
+                let limit = gpu.device.limits().max_texture_dimension_2d;
+                if u32::from(width.max(height)) > limit {
+                    return Err(format!(
+                        "Vello Hybrid target {width}×{height} exceeds the device limit of {limit} pixels per side"
+                    ));
+                }
+                VelloHybridRenderer::new(gpu.device, gpu.queue)
+                    .render_source(&mut scene, width.into(), height.into())
+                    .map_err(|err| format!("Vello Hybrid failed to render scene: {err}"))
+            }
         }?;
 
         let file = File::create(output)

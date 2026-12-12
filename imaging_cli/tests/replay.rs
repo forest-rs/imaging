@@ -30,6 +30,7 @@ fn archive_commands_are_discoverable_from_cli_help() {
     let help = String::from_utf8(replay_help.stdout).unwrap();
     assert!(help.contains("Usage: imaging replay"));
     assert!(help.contains("--backend"));
+    assert!(help.contains("vello-hybrid"));
 }
 
 #[test]

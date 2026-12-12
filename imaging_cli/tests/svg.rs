@@ -31,7 +31,11 @@ fn replays_pattern_and_text_without_the_original_svg() {
         <text x='2' y='26' font-size='20' font-family='Noto Serif'>Text</text>
     </svg>";
 
-    for backend in ["skia", "tiny-skia", "vello-cpu"] {
+    let mut backends = vec!["skia", "tiny-skia", "vello-cpu"];
+    if std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() == Ok("yes") {
+        backends.push("vello-hybrid");
+    }
+    for backend in backends {
         fs::write(&input, svg).unwrap();
         check(
             Command::new(env!("CARGO_BIN_EXE_imaging"))
