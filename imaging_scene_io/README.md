@@ -15,6 +15,9 @@ archive.write_to(std::fs::File::create("scene.imgscene")?)?;
 # Ok::<(), imaging_scene_io::SceneArchiveError>(())
 ```
 
+Use `SceneArchive::masks()` alongside `contexts()` to inspect stored mask uses
+without replaying the drawing. This addition needs no migration or archive changes.
+
 Replay the archive with the `imaging` command-line tool.
 
 ```sh

@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use imaging::ContextRef;
+use imaging::{ContextRef, MaskMode, kurbo::Affine};
 
 use crate::SceneArchive;
 use crate::format::{CommandDto, SerializableScene};
@@ -36,6 +36,22 @@ pub struct ArchivedContext<'a> {
     pub context: ContextRef<'a>,
 }
 
+/// A stored mask use, including the group that applies it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArchivedMask {
+    /// Zero-based containing subscene index, or `None` for the root.
+    pub subscene: Option<usize>,
+    /// Zero-based index of the group push within the containing scene.
+    pub command_index: usize,
+    /// Index of the subscene that supplies the mask pixels.
+    pub mask_subscene: u32,
+    /// How the composited pixels determine coverage.
+    pub mode: MaskMode,
+    /// Transform from mask coordinates into the containing scene.
+    pub transform: Affine,
+}
+
 impl SceneArchive {
     /// Count the commands and resources in the archive.
     ///
@@ -67,22 +83,47 @@ impl SceneArchive {
     /// Each item refers to a context push command. The archive can contain context
     /// annotations even when its drawing fails semantic validation.
     pub fn contexts(&self) -> impl Iterator<Item = ArchivedContext<'_>> {
-        self.stored_scenes()
-            .enumerate()
-            .flat_map(|(scene_index, scene)| {
-                scene
-                    .commands
-                    .iter()
-                    .enumerate()
-                    .filter_map(move |(command_index, command)| match command {
-                        CommandDto::PushContext(context) => Some(ArchivedContext {
-                            subscene: scene_index.checked_sub(1),
-                            command_index,
-                            context: context.as_ref(),
-                        }),
-                        _ => None,
-                    })
+        self.stored_commands()
+            .filter_map(|(subscene, command_index, command)| {
+                let CommandDto::PushContext(context) = command else {
+                    return None;
+                };
+                Some(ArchivedContext {
+                    subscene,
+                    command_index,
+                    context: context.as_ref(),
+                })
             })
+    }
+
+    /// Inspect mask uses in command order, root first, without reconstructing the drawing.
+    ///
+    /// Each stored group is visited once, including groups inside mask and pattern scenes.
+    pub fn masks(&self) -> impl Iterator<Item = ArchivedMask> + '_ {
+        self.stored_commands()
+            .filter_map(|(subscene, command_index, command)| {
+                let CommandDto::PushGroup(group) = command else {
+                    return None;
+                };
+                let mask = group.mask.as_ref()?;
+                Some(ArchivedMask {
+                    subscene,
+                    command_index,
+                    mask_subscene: mask.scene.0,
+                    mode: mask.mode.into(),
+                    transform: mask.transform,
+                })
+            })
+    }
+
+    fn stored_commands(&self) -> impl Iterator<Item = (Option<usize>, usize, &CommandDto)> {
+        self.stored_scenes().enumerate().flat_map(|(index, scene)| {
+            scene
+                .commands
+                .iter()
+                .enumerate()
+                .map(move |(i, cmd)| (index.checked_sub(1), i, cmd))
+        })
     }
 
     fn stored_scenes(&self) -> impl Iterator<Item = &SerializableScene> {

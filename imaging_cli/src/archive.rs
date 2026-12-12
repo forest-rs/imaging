@@ -9,14 +9,14 @@ use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use imaging::record::{PaintBounds, PaintBoundsEstimate, Scene};
-use imaging::{ContextKindRef, ContextValueRef};
+use imaging::{ContextKindRef, ContextValueRef, MaskColorSpace, MaskMode};
 use imaging_scene_io::SceneArchive;
 use serde_json::{Value, json};
 
 pub(super) const INSPECT_HELP: &str = "\
 Usage: imaging inspect [--json] [--bounds] <archive.imgscene>
 
-List the stored commands, resources, and authored context of an archive.
+List the stored commands, resources, masks, and authored context of an archive.
 Counts include any subscenes. Use --json for machine-readable output.
 Use --bounds to rebuild and validate the scene and report its geometric extent.";
 
@@ -120,6 +120,22 @@ fn write_inventory(
         writeln!(out, "Preview estimate: {:?}", bounds.estimate)?;
     }
 
+    for mask in archive.masks() {
+        write!(out, "Mask: ")?;
+        match mask.subscene {
+            Some(index) => write!(out, "subscene {index}")?,
+            None => write!(out, "root")?,
+        }
+        writeln!(
+            out,
+            " command {} uses subscene {} ({}, transform {:?})",
+            mask.command_index,
+            mask.mask_subscene,
+            mask_mode(mask.mode),
+            mask.transform.as_coeffs()
+        )?;
+    }
+
     let mut contexts = archive.contexts().peekable();
     if contexts.peek().is_none() {
         return writeln!(out, "Contexts: none");
@@ -148,6 +164,18 @@ fn write_inventory(
         writeln!(out)?;
     }
     Ok(())
+}
+
+fn mask_mode(mode: MaskMode) -> &'static str {
+    match mode {
+        MaskMode::Alpha => "alpha",
+        MaskMode::Luminance {
+            color_space: MaskColorSpace::Srgb,
+        } => "luminance",
+        MaskMode::Luminance {
+            color_space: MaskColorSpace::LinearSrgb,
+        } => "linear_luminance",
+    }
 }
 
 fn write_json(
@@ -183,6 +211,24 @@ fn write_json(
             r#","bounds":{{"conservative":{conservative},"estimate":{estimate}}}"#
         )?;
     }
+
+    write!(out, r#","masks":["#)?;
+    for (i, mask) in archive.masks().enumerate() {
+        if i != 0 {
+            out.write_all(b",")?;
+        }
+        serde_json::to_writer(
+            &mut *out,
+            &json!({
+                "subscene": mask.subscene,
+                "command_index": mask.command_index,
+                "mask_subscene": mask.mask_subscene,
+                "mode": mask_mode(mask.mode),
+                "transform": mask.transform.as_coeffs(),
+            }),
+        )?;
+    }
+    out.write_all(b"]")?;
 
     // Stream annotations so a large drawing doesn't need a second context table.
     write!(out, r#","contexts":["#)?;
@@ -227,6 +273,44 @@ fn context_json(annotation: imaging_scene_io::ArchivedContext<'_>) -> Value {
 mod tests {
     use super::*;
     use imaging::ContextRef;
+
+    #[test]
+    fn nested_masks_report_the_containing_group_and_source_scene() {
+        use imaging::{GroupRef, MaskRef, Painter, kurbo::Affine};
+        let mut scene = Scene::new();
+        let mut inner = Scene::new();
+        Painter::new(&mut inner).with_group(
+            GroupRef::new().with_mask(MaskRef::new(MaskMode::Alpha, &Scene::new())),
+            |_| {},
+        );
+        let mode = MaskMode::Luminance {
+            color_space: MaskColorSpace::LinearSrgb,
+        };
+        Painter::new(&mut scene).with_group(
+            GroupRef::new()
+                .with_mask_transformed(MaskRef::new(mode, &inner), Affine::translate((3., 5.))),
+            |_| {},
+        );
+        let archive = SceneArchive::capture(&scene, 8, 8).unwrap();
+        let mut bytes = Vec::new();
+        write_json(&archive, None, &mut bytes).unwrap();
+        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        let masks = report["masks"].as_array().unwrap();
+        assert_eq!(masks.len(), 2);
+        assert!(masks[0]["subscene"].is_null());
+        assert_eq!(masks[0]["command_index"], 0);
+        assert_eq!(masks[0]["mode"], "linear_luminance");
+        assert_eq!(masks[0]["transform"], json!([1., 0., 0., 1., 3., 5.]));
+        assert_eq!(masks[1]["subscene"], masks[0]["mask_subscene"]);
+        assert_eq!(masks[1]["mode"], "alpha");
+        let mut text = Vec::new();
+        write_inventory(&archive, None, &mut text).unwrap();
+        assert!(
+            String::from_utf8(text)
+                .unwrap()
+                .contains("Mask: root command 0 uses subscene")
+        );
+    }
 
     #[test]
     fn json_preserves_large_ids_and_escapes_named_contexts() {
