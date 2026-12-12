@@ -1464,6 +1464,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "imaging_vello_hybrid"
+version = "0.0.3"
+dependencies = [
+ "imaging_vello_gpu",
+]
+
+[[package]]
 name = "imaging_wgpu"
 version = "0.0.3"
 dependencies = [

@@ -1,0 +1,21 @@
+[package]
+name = "imaging_vello_hybrid"
+version = "0.0.3"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Compatibility re-exports for the imaging_vello_gpu renderer."
+readme = "README.md"
+keywords = ["gpu", "graphics", "imaging", "rendering", "vello"]
+categories = ["graphics", "rendering"]
+
+[dependencies]
+imaging_vello_gpu.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = []
