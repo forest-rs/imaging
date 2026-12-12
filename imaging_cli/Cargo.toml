@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Command-line tools for imaging scene archives"
+description = "Command-line tools for Imaging scenes and SVG drawings"
 readme = "README.md"
 keywords = ["graphics", "rendering", "imaging", "cli"]
 categories = ["graphics", "rendering"]
@@ -20,7 +20,10 @@ image = { default-features = false, features = ["png"], workspace = true }
 imaging = { features = ["std"], workspace = true }
 imaging_scene_io.workspace = true
 imaging_skia.workspace = true
+imaging_tiny_skia.workspace = true
 imaging_vello_cpu.workspace = true
+svg_imaging.workspace = true
+usvg = { features = ["system-fonts"], workspace = true }
 
 [lints]
 workspace = true
