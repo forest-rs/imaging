@@ -924,6 +924,8 @@ impl PaintSink for VelloCpuRenderer {
         let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
             return;
         };
+        self.ctx
+            .set_aliasing_threshold((!draw.anti_aliasing.is_enabled()).then_some(127));
         self.ctx.set_transform(draw.transform);
         self.ctx.set_fill_rule(draw.fill_rule);
         self.ctx
@@ -940,6 +942,7 @@ impl PaintSink for VelloCpuRenderer {
             GeometryRef::Path(p) => self.ctx.fill_path(p),
             GeometryRef::OwnedPath(p) => self.ctx.fill_path(&p),
         }
+        self.ctx.set_aliasing_threshold(None);
     }
 
     fn stroke(&mut self, draw: StrokeRef<'_>) {
@@ -950,6 +953,8 @@ impl PaintSink for VelloCpuRenderer {
         let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
             return;
         };
+        self.ctx
+            .set_aliasing_threshold((!draw.anti_aliasing.is_enabled()).then_some(127));
         self.ctx.set_transform(draw.transform);
         self.ctx.set_stroke(draw.stroke.clone());
         self.ctx
@@ -966,6 +971,7 @@ impl PaintSink for VelloCpuRenderer {
             GeometryRef::Path(p) => self.ctx.stroke_path(p),
             GeometryRef::OwnedPath(p) => self.ctx.stroke_path(&p),
         }
+        self.ctx.set_aliasing_threshold(None);
     }
 
     fn glyph_run(
@@ -976,7 +982,10 @@ impl PaintSink for VelloCpuRenderer {
         if self.error.is_some() {
             return;
         }
+        self.ctx
+            .set_aliasing_threshold((!draw.anti_aliasing.is_enabled()).then_some(127));
         self.draw_glyph_run(draw, glyphs);
+        self.ctx.set_aliasing_threshold(None);
     }
 
     fn blurred_rounded_rect(&mut self, draw: BlurredRoundedRect) {

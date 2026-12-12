@@ -21,6 +21,28 @@ use crate::{
     },
 };
 
+/// Edge coverage for a fill, stroke, or glyph run.
+///
+/// This controls geometry coverage only. Brush alpha, image sampling, clips,
+/// masks and group opacity remain independent. Backends without per-draw
+/// control can reject [`Self::Disabled`] as unsupported.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AntiAliasing {
+    /// Use the renderer's normal antialiased edges.
+    #[default]
+    Enabled,
+    /// Use binary coverage at geometry edges.
+    Disabled,
+}
+
+impl AntiAliasing {
+    /// Whether to smooth geometry edges.
+    #[must_use]
+    pub const fn is_enabled(self) -> bool {
+        matches!(self, Self::Enabled)
+    }
+}
+
 /// Borrowed geometry payload.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometryRef<'a> {
@@ -430,6 +452,8 @@ pub struct FillRef<'a> {
     pub brush: BrushRef<'a>,
     /// Optional brush-space transform (for gradients/images).
     pub brush_transform: Option<Affine>,
+    /// Edge coverage for this draw.
+    pub anti_aliasing: AntiAliasing,
     /// Geometry to fill.
     pub shape: GeometryRef<'a>,
     /// Per-draw compositing.
@@ -451,6 +475,7 @@ impl<'a> FillRef<'a> {
             fill_rule: Fill::NonZero,
             brush: brush.into(),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: shape.into(),
             composite: Composite::default(),
         }
@@ -477,6 +502,13 @@ impl<'a> FillRef<'a> {
         self
     }
 
+    /// Set edge coverage for this draw. Defaults to [`AntiAliasing::Enabled`].
+    #[must_use]
+    pub fn anti_aliasing(mut self, anti_aliasing: AntiAliasing) -> Self {
+        self.anti_aliasing = anti_aliasing;
+        self
+    }
+
     /// Set the per-draw compositing state.
     #[must_use]
     pub fn composite(mut self, composite: Composite) -> Self {
@@ -492,6 +524,7 @@ impl<'a> FillRef<'a> {
             fill_rule: self.fill_rule,
             brush: self.brush.to_owned(),
             brush_transform: self.brush_transform,
+            anti_aliasing: self.anti_aliasing,
             shape: self.shape.to_owned(),
             composite: self.composite,
         }
@@ -517,6 +550,8 @@ pub struct StrokeRef<'a> {
     pub brush: BrushRef<'a>,
     /// Optional brush-space transform (for gradients/images).
     pub brush_transform: Option<Affine>,
+    /// Edge coverage for this draw.
+    pub anti_aliasing: AntiAliasing,
     /// Geometry to stroke.
     pub shape: GeometryRef<'a>,
     /// Per-draw compositing.
@@ -541,6 +576,7 @@ impl<'a> StrokeRef<'a> {
             stroke,
             brush: brush.into(),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: shape.into(),
             composite: Composite::default(),
         }
@@ -560,6 +596,13 @@ impl<'a> StrokeRef<'a> {
         self
     }
 
+    /// Set edge coverage for this draw. Defaults to [`AntiAliasing::Enabled`].
+    #[must_use]
+    pub fn anti_aliasing(mut self, anti_aliasing: AntiAliasing) -> Self {
+        self.anti_aliasing = anti_aliasing;
+        self
+    }
+
     /// Set the per-draw compositing state.
     #[must_use]
     pub fn composite(mut self, composite: Composite) -> Self {
@@ -575,6 +618,7 @@ impl<'a> StrokeRef<'a> {
             stroke: self.stroke.clone(),
             brush: self.brush.to_owned(),
             brush_transform: self.brush_transform,
+            anti_aliasing: self.anti_aliasing,
             shape: self.shape.to_owned(),
             composite: self.composite,
         }
@@ -633,6 +677,8 @@ pub struct GlyphRunRef<'a> {
     ///
     /// This affects transformed brushes such as gradients and images; solid colors ignore it.
     pub brush_transform: Option<Affine>,
+    /// Edge coverage for this draw.
+    pub anti_aliasing: AntiAliasing,
     /// Font size in pixels per em.
     pub font_size: f32,
     /// Outward expansion of glyph outlines along each glyph-local axis, in font-size pixels.
@@ -674,6 +720,7 @@ impl<'a> GlyphRunRef<'a> {
             transform: Affine::IDENTITY,
             glyph_transform: None,
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
             hint: false,
@@ -691,6 +738,13 @@ impl<'a> GlyphRunRef<'a> {
         self
     }
 
+    /// Set edge coverage for this draw. Defaults to [`AntiAliasing::Enabled`].
+    #[must_use]
+    pub fn anti_aliasing(mut self, anti_aliasing: AntiAliasing) -> Self {
+        self.anti_aliasing = anti_aliasing;
+        self
+    }
+
     /// Convert a borrowed glyph run into an owned [`GlyphRun`].
     #[must_use]
     pub fn to_owned(self, glyphs: impl IntoIterator<Item = Glyph>) -> GlyphRun {
@@ -699,6 +753,7 @@ impl<'a> GlyphRunRef<'a> {
             transform: self.transform,
             glyph_transform: self.glyph_transform,
             brush_transform: self.brush_transform,
+            anti_aliasing: self.anti_aliasing,
             font_size: self.font_size,
             font_embolden: self.font_embolden,
             hint: self.hint,
@@ -1158,6 +1213,7 @@ impl GlyphRun {
             transform: self.transform,
             glyph_transform: self.glyph_transform,
             brush_transform: self.brush_transform,
+            anti_aliasing: self.anti_aliasing,
             font_size: self.font_size,
             font_embolden: self.font_embolden,
             hint: self.hint,
@@ -1179,6 +1235,7 @@ impl Draw {
                 fill_rule,
                 brush,
                 brush_transform,
+                anti_aliasing,
                 shape,
                 composite,
             } => DrawRef::Fill(FillRef {
@@ -1186,6 +1243,7 @@ impl Draw {
                 fill_rule: *fill_rule,
                 brush: brush.into(),
                 brush_transform: *brush_transform,
+                anti_aliasing: *anti_aliasing,
                 shape: shape.as_ref(),
                 composite: *composite,
             }),
@@ -1194,6 +1252,7 @@ impl Draw {
                 stroke,
                 brush,
                 brush_transform,
+                anti_aliasing,
                 shape,
                 composite,
             } => DrawRef::Stroke(StrokeRef {
@@ -1201,6 +1260,7 @@ impl Draw {
                 stroke,
                 brush: brush.into(),
                 brush_transform: *brush_transform,
+                anti_aliasing: *anti_aliasing,
                 shape: shape.as_ref(),
                 composite: *composite,
             }),
@@ -1420,6 +1480,7 @@ mod tests {
                 fill_rule: Fill::NonZero,
                 brush: BrushRef::Solid(peniko::Color::WHITE),
                 brush_transform: Some(Affine::translate((3.0, 4.0))),
+                anti_aliasing: AntiAliasing::default(),
                 shape: GeometryRef::Rect(Rect::new(0.0, 0.0, 3.0, 4.0)),
                 composite: Composite::default(),
             }
@@ -1445,6 +1506,7 @@ mod tests {
             transform: Affine::translate((1.0, 2.0)),
             glyph_transform: Some(Affine::translate((3.0, 4.0))),
             brush_transform: Some(Affine::translate((7.0, 8.0))),
+            anti_aliasing: AntiAliasing::default(),
             font_size: 12.0,
             font_embolden: Vec2::new(0.5, 1.5),
             ..draw
@@ -1486,6 +1548,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: Some(Affine::translate((11.0, 12.0))),
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 13.0, 14.0)),
             composite: Composite::default(),
         });
@@ -1494,6 +1557,7 @@ mod tests {
             stroke: Stroke::new(3.0),
             brush: Brush::Solid(peniko::Color::BLACK),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 17.0, 18.0)),
             composite: Composite::default(),
         });
@@ -1503,6 +1567,7 @@ mod tests {
             transform: Affine::translate((19.0, 20.0)),
             glyph_transform: Some(Affine::translate((21.0, 22.0))),
             brush_transform: Some(Affine::translate((11.0, 12.0))),
+            anti_aliasing: AntiAliasing::default(),
             font_size: 12.0,
             font_embolden: Vec2::new(1.0, 2.0),
             hint: false,
@@ -1561,6 +1626,7 @@ mod tests {
                 fill_rule: Fill::NonZero,
                 brush: Brush::Solid(peniko::Color::WHITE),
                 brush_transform: Some(Affine::translate((11.0, 12.0))),
+                anti_aliasing: AntiAliasing::default(),
                 shape: Geometry::Rect(Rect::new(0.0, 0.0, 13.0, 14.0)),
                 composite: Composite::default(),
             }
@@ -1572,6 +1638,7 @@ mod tests {
                 stroke: Stroke::new(3.0),
                 brush: Brush::Solid(peniko::Color::BLACK),
                 brush_transform: None,
+                anti_aliasing: AntiAliasing::default(),
                 shape: Geometry::Rect(Rect::new(0.0, 0.0, 17.0, 18.0)),
                 composite: Composite::default(),
             }

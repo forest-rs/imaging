@@ -811,6 +811,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(Color::TRANSPARENT),
             brush_transform: None,
+            anti_aliasing: crate::AntiAliasing::Enabled,
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 4.0, 4.0)),
             composite: Composite::default(),
         });
@@ -859,6 +860,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(Color::WHITE),
             brush_transform: None,
+            anti_aliasing: crate::AntiAliasing::Enabled,
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 4.0, 4.0)),
             composite: Composite::default(),
         });
@@ -905,6 +907,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(Color::WHITE),
             brush_transform: None,
+            anti_aliasing: crate::AntiAliasing::Enabled,
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 4.0, 4.0)),
             composite: Composite::default(),
         });
@@ -916,6 +919,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(Color::WHITE),
             brush_transform: None,
+            anti_aliasing: crate::AntiAliasing::Enabled,
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 4.0, 4.0)),
             composite: Composite::default(),
         });
@@ -933,6 +937,7 @@ mod tests {
             stroke: Stroke::new(0.0),
             brush: Brush::Solid(Color::WHITE),
             brush_transform: None,
+            anti_aliasing: crate::AntiAliasing::Enabled,
             shape: Geometry::Path(BezPath::new()),
             composite: Composite::default(),
         });

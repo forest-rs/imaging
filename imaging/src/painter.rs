@@ -5,7 +5,7 @@
 
 use core::borrow::Borrow;
 
-use crate::{BrushRef, ImageBrushRef};
+use crate::{AntiAliasing, BrushRef, ImageBrushRef};
 use kurbo::{Affine, BezPath, CubicBez, Line, QuadBez, Rect, RoundedRect, Stroke, Vec2};
 
 use crate::{
@@ -222,6 +222,7 @@ where
             transform: Affine::IDENTITY,
             glyph_transform: None,
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
             hint: false,
@@ -624,6 +625,7 @@ mod tests {
                 fill_rule: Fill::NonZero,
                 brush: crate::Brush::Image(crate::ImageBrush::new(image)),
                 brush_transform: None,
+                anti_aliasing: AntiAliasing::default(),
                 shape: record::Geometry::Rect(Rect::new(0.0, 0.0, 2.0, 2.0)),
                 composite: Composite::default(),
             }
@@ -638,6 +640,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: crate::Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: record::Geometry::Rect(Rect::new(0.0, 0.0, 2.0, 3.0)),
             composite: Composite::default(),
         });
@@ -880,6 +883,12 @@ where
         self
     }
 
+    /// Set edge coverage for this draw. Defaults to [`AntiAliasing::Enabled`].
+    pub fn anti_aliasing(mut self, anti_aliasing: AntiAliasing) -> Self {
+        self.draw.anti_aliasing = anti_aliasing;
+        self
+    }
+
     /// Set the per-draw compositing state.
     pub fn composite(mut self, composite: Composite) -> Self {
         self.draw.composite = composite;
@@ -916,6 +925,12 @@ where
         self
     }
 
+    /// Set edge coverage for this draw. Defaults to [`AntiAliasing::Enabled`].
+    pub fn anti_aliasing(mut self, anti_aliasing: AntiAliasing) -> Self {
+        self.draw.anti_aliasing = anti_aliasing;
+        self
+    }
+
     /// Set the per-draw compositing state.
     pub fn composite(mut self, composite: Composite) -> Self {
         self.draw.composite = composite;
@@ -930,13 +945,15 @@ where
 
 /// Builder for configuring a glyph run before emission.
 #[derive(Debug)]
-#[must_use = "glyph builders do nothing until you call .draw(...)"]
+#[must_use = "glyph builders require .fill_glyphs(...), .stroke_glyphs(...) or .draw(...)"]
 pub struct GlyphRunBuilder<'a, S: ?Sized> {
     sink: &'a mut S,
     font: &'a peniko::FontData,
     transform: Affine,
     glyph_transform: Option<Affine>,
     brush_transform: Option<Affine>,
+    /// Edge coverage for this draw.
+    anti_aliasing: AntiAliasing,
     font_size: f32,
     font_embolden: Vec2,
     hint: bool,
@@ -964,6 +981,12 @@ where
     /// Set the optional brush-space transform.
     pub fn brush_transform(mut self, brush_transform: Option<Affine>) -> Self {
         self.brush_transform = brush_transform;
+        self
+    }
+
+    /// Set edge coverage for this draw. Defaults to [`AntiAliasing::Enabled`].
+    pub fn anti_aliasing(mut self, anti_aliasing: AntiAliasing) -> Self {
+        self.anti_aliasing = anti_aliasing;
         self
     }
 
@@ -1031,6 +1054,7 @@ where
                 transform: self.transform,
                 glyph_transform: self.glyph_transform,
                 brush_transform: self.brush_transform,
+                anti_aliasing: self.anti_aliasing,
                 font_size: self.font_size,
                 font_embolden: self.font_embolden,
                 hint: self.hint,

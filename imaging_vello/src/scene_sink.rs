@@ -512,6 +512,10 @@ impl PaintSink for VelloSceneSink<'_> {
         if self.error.is_some() {
             return;
         }
+        if !draw.anti_aliasing.is_enabled() {
+            self.set_error_once(Error::UnsupportedAntiAliasing);
+            return;
+        }
 
         let Some(paint) = self.brush_to_brush(draw.brush, draw.composite) else {
             return;
@@ -596,6 +600,10 @@ impl PaintSink for VelloSceneSink<'_> {
 
     fn stroke(&mut self, draw: StrokeRef<'_>) {
         if self.error.is_some() {
+            return;
+        }
+        if !draw.anti_aliasing.is_enabled() {
+            self.set_error_once(Error::UnsupportedAntiAliasing);
             return;
         }
 
@@ -683,6 +691,10 @@ impl PaintSink for VelloSceneSink<'_> {
         if self.error.is_some() {
             return;
         }
+        if !draw.anti_aliasing.is_enabled() {
+            self.set_error_once(Error::UnsupportedAntiAliasing);
+            return;
+        }
         self.draw_glyph_run(draw, glyphs);
     }
 
@@ -750,6 +762,17 @@ mod tests {
         let mut sink = VelloSceneSink::new(&mut scene, Rect::new(0.0, 0.0, 32.0, 32.0));
         sink.pop_group();
         assert!(matches!(sink.finish(), Err(Error::UnbalancedLayerStack)));
+    }
+
+    #[test]
+    fn reports_unsupported_binary_edges() {
+        let mut scene = VelloScene::new();
+        let mut sink = VelloSceneSink::new(&mut scene, Rect::new(0., 0., 32., 32.));
+        sink.fill(
+            FillRef::new(Rect::new(0., 0., 8., 8.), Color::WHITE)
+                .anti_aliasing(imaging::AntiAliasing::Disabled),
+        );
+        assert!(matches!(sink.finish(), Err(Error::UnsupportedAntiAliasing)));
     }
 
     #[test]

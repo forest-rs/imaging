@@ -126,34 +126,35 @@ impl LowerCx {
         let transform = root_transform * convert_transform(path.abs_transform());
         let mut nodes = Vec::new();
 
-        let push_fill =
-            |nodes: &mut Vec<PlanNode>, fill: PlanFill| nodes.push(PlanNode::Fill(fill));
-        let push_stroke =
-            |nodes: &mut Vec<PlanNode>, stroke: PlanStroke| nodes.push(PlanNode::Stroke(stroke));
-
+        let anti_aliasing = if path.rendering_mode().use_shape_antialiasing() {
+            imaging::AntiAliasing::Enabled
+        } else {
+            imaging::AntiAliasing::Disabled
+        };
+        let fill = |this: &mut Self| {
+            this.lower_fill(path.fill(), &geometry, transform, path.id(), anti_aliasing)
+                .map(PlanNode::Fill)
+        };
+        let stroke = |this: &mut Self| {
+            this.lower_stroke(
+                path.stroke(),
+                &geometry,
+                transform,
+                path.id(),
+                anti_aliasing,
+            )
+            .map(PlanNode::Stroke)
+        };
         match path.paint_order() {
             PaintOrder::FillAndStroke => {
-                if let Some(fill) = self.lower_fill(path.fill(), &geometry, transform, path.id()) {
-                    push_fill(&mut nodes, fill);
-                }
-                if let Some(stroke) =
-                    self.lower_stroke(path.stroke(), &geometry, transform, path.id())
-                {
-                    push_stroke(&mut nodes, stroke);
-                }
+                nodes.extend(fill(self));
+                nodes.extend(stroke(self));
             }
             PaintOrder::StrokeAndFill => {
-                if let Some(stroke) =
-                    self.lower_stroke(path.stroke(), &geometry, transform, path.id())
-                {
-                    push_stroke(&mut nodes, stroke);
-                }
-                if let Some(fill) = self.lower_fill(path.fill(), &geometry, transform, path.id()) {
-                    push_fill(&mut nodes, fill);
-                }
+                nodes.extend(stroke(self));
+                nodes.extend(fill(self));
             }
         }
-
         nodes
     }
 
@@ -163,6 +164,7 @@ impl LowerCx {
         geometry: &BezPath,
         transform: Affine,
         node_id: &str,
+        anti_aliasing: imaging::AntiAliasing,
     ) -> Option<PlanFill> {
         let fill = fill?;
         let (brush, brush_transform) =
@@ -176,6 +178,7 @@ impl LowerCx {
             },
             brush,
             brush_transform,
+            anti_aliasing,
         })
     }
 
@@ -185,6 +188,7 @@ impl LowerCx {
         geometry: &BezPath,
         transform: Affine,
         node_id: &str,
+        anti_aliasing: imaging::AntiAliasing,
     ) -> Option<PlanStroke> {
         let stroke = stroke?;
         let (brush, brush_transform) =
@@ -195,6 +199,7 @@ impl LowerCx {
             stroke: convert_stroke(stroke),
             brush,
             brush_transform,
+            anti_aliasing,
         })
     }
 
@@ -422,6 +427,7 @@ impl LowerCx {
                     fill_rule: node_fill_rule,
                     brush: Brush::Solid(peniko::Color::WHITE),
                     brush_transform: None,
+                    anti_aliasing: imaging::AntiAliasing::Enabled,
                 })])
             }
             Node::Text(text) => self.lower_clip_group(text.flattened(), transform, node_id),

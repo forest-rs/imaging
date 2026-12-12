@@ -183,6 +183,7 @@ where
 {
     painter
         .fill(&fill.path, &fill.brush)
+        .anti_aliasing(fill.anti_aliasing)
         .transform(fill.transform)
         .fill_rule(fill.fill_rule)
         .brush_transform(fill.brush_transform)
@@ -202,6 +203,7 @@ where
 {
     painter
         .stroke(&stroke.path, &stroke.stroke, &stroke.brush)
+        .anti_aliasing(stroke.anti_aliasing)
         .transform(stroke.transform)
         .brush_transform(stroke.brush_transform)
         .draw();

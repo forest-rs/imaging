@@ -184,6 +184,33 @@ mod tests {
     }
 
     #[test]
+    fn shape_rendering_applies_to_fills_and_strokes() {
+        for (hint, expected) in [
+            ("crispEdges", false),
+            ("optimizeSpeed", false),
+            ("geometricPrecision", true),
+        ] {
+            let (scene, _) = render_filter_test(&format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path shape-rendering="{hint}" fill="black" stroke="red" d="M1 1L30 8L9 20Z"/></svg>"#
+            ));
+            let mut draws = 0;
+            for command in scene.commands() {
+                if let record::Command::Draw(id) = *command {
+                    match scene.draw_op(id) {
+                        record::Draw::Fill { anti_aliasing, .. }
+                        | record::Draw::Stroke { anti_aliasing, .. } => {
+                            assert_eq!(anti_aliasing.is_enabled(), expected);
+                        }
+                        _ => panic!("expected path"),
+                    }
+                    draws += 1;
+                }
+            }
+            assert_eq!(draws, 2);
+        }
+    }
+
+    #[test]
     fn parses_document_size() {
         let document = SvgDocument::from_data(
             br#"<svg xmlns='http://www.w3.org/2000/svg' width='12' height='34'/>"#,

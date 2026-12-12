@@ -125,8 +125,8 @@ pub use brush::{Brush, BrushRef, ImageBrush, ImageBrushRef};
 pub use filter::Filter;
 pub use image::{ExternalImage, Image, ImageRef};
 pub use paint::{
-    AppliedMaskRef, ClipRef, ContextKindRef, ContextRef, ContextValueRef, DrawRef, FillRef,
-    GeometryRef, GlyphRunRef, GlyphStyle, GroupRef, MaskRef, PaintSink, SourceLocationRef,
+    AntiAliasing, AppliedMaskRef, ClipRef, ContextKindRef, ContextRef, ContextValueRef, DrawRef,
+    FillRef, GeometryRef, GlyphRunRef, GlyphStyle, GroupRef, MaskRef, PaintSink, SourceLocationRef,
     StrokeRef,
 };
 pub use painter::{FillBuilder, GlyphRunBuilder, PaintShape, Painter, StrokeBuilder};

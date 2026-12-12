@@ -776,6 +776,7 @@ impl PaintSink for EncodingSink<'_, '_> {
             fill_rule: draw.fill_rule,
             brush,
             brush_transform: draw.brush_transform,
+            aliased: !draw.anti_aliasing.is_enabled(),
             shape: geometry_ref_to_dto(draw.shape),
             composite: draw.composite.into(),
         }));
@@ -790,6 +791,7 @@ impl PaintSink for EncodingSink<'_, '_> {
             stroke: draw.stroke.clone(),
             brush,
             brush_transform: draw.brush_transform,
+            aliased: !draw.anti_aliasing.is_enabled(),
             shape: geometry_ref_to_dto(draw.shape),
             composite: draw.composite.into(),
         }));
@@ -814,6 +816,7 @@ impl PaintSink for EncodingSink<'_, '_> {
                 transform: draw.transform,
                 glyph_transform: draw.glyph_transform,
                 brush_transform: draw.brush_transform,
+                aliased: !draw.anti_aliasing.is_enabled(),
                 font_embolden: draw.font_embolden,
                 font_size: draw.font_size,
                 hint: draw.hint,
@@ -1054,6 +1057,14 @@ fn decode_applied_mask(
     })
 }
 
+fn decode_anti_aliasing(aliased: bool) -> imaging::AntiAliasing {
+    if aliased {
+        imaging::AntiAliasing::Disabled
+    } else {
+        imaging::AntiAliasing::Enabled
+    }
+}
+
 fn decode_draw(
     draw: &DrawDto,
     resources: &LoadedResources,
@@ -1064,6 +1075,7 @@ fn decode_draw(
             fill_rule,
             brush,
             brush_transform,
+            aliased,
             shape,
             composite,
         } => record::Draw::Fill {
@@ -1071,6 +1083,7 @@ fn decode_draw(
             fill_rule: *fill_rule,
             brush: brush_from_dto(brush, resources)?,
             brush_transform: *brush_transform,
+            anti_aliasing: decode_anti_aliasing(*aliased),
             shape: shape.clone().into(),
             composite: (*composite).into(),
         },
@@ -1079,6 +1092,7 @@ fn decode_draw(
             stroke,
             brush,
             brush_transform,
+            aliased,
             shape,
             composite,
         } => record::Draw::Stroke {
@@ -1086,6 +1100,7 @@ fn decode_draw(
             stroke: stroke.clone(),
             brush: brush_from_dto(brush, resources)?,
             brush_transform: *brush_transform,
+            anti_aliasing: decode_anti_aliasing(*aliased),
             shape: shape.clone().into(),
             composite: (*composite).into(),
         },
@@ -1094,6 +1109,7 @@ fn decode_draw(
             transform: run.transform,
             glyph_transform: run.glyph_transform,
             brush_transform: run.brush_transform,
+            anti_aliasing: decode_anti_aliasing(run.aliased),
             font_embolden: run.font_embolden,
             font_size: run.font_size,
             hint: run.hint,

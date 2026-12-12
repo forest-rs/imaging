@@ -18,9 +18,9 @@ use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke, Vec2};
 use peniko::{Fill, FontData};
 
 use crate::{
-    BlurredRoundedRect, ClipRef, Composite, ContextKindRef, ContextRef, ContextValueRef, FillRef,
-    GlyphRunRef, GlyphStyle, GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef,
-    StrokeRef,
+    AntiAliasing, BlurredRoundedRect, ClipRef, Composite, ContextKindRef, ContextRef,
+    ContextValueRef, FillRef, GlyphRunRef, GlyphStyle, GroupRef, MaskMode, NormalizedCoord,
+    PaintSink, SourceLocationRef, StrokeRef,
     filter::{FilterEffects, FilterPrimitiveKind},
 };
 
@@ -411,6 +411,8 @@ pub struct GlyphRun {
     ///
     /// This affects transformed brushes such as gradients and images; solid colors ignore it.
     pub brush_transform: Option<Affine>,
+    /// Edge coverage for this draw.
+    pub anti_aliasing: AntiAliasing,
     /// Font size in pixels per em.
     pub font_size: f32,
     /// Outward expansion of glyph outlines along each glyph-local axis, in font-size pixels.
@@ -441,6 +443,7 @@ impl GlyphRun {
             transform: Affine::IDENTITY,
             glyph_transform: None,
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
             hint: false,
@@ -469,6 +472,8 @@ pub enum Draw {
         brush: Brush,
         /// Optional brush-space transform (for gradients/images).
         brush_transform: Option<Affine>,
+        /// Edge coverage for this draw.
+        anti_aliasing: AntiAliasing,
         /// Geometry to fill.
         shape: Geometry,
         /// Per-draw compositing.
@@ -484,6 +489,8 @@ pub enum Draw {
         brush: Brush,
         /// Optional brush-space transform (for gradients/images).
         brush_transform: Option<Affine>,
+        /// Edge coverage for this draw.
+        anti_aliasing: AntiAliasing,
         /// Geometry to stroke.
         shape: Geometry,
         /// Per-draw compositing.
@@ -976,6 +983,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
             composite: Composite::default(),
         });
@@ -1023,6 +1031,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
             composite: Composite::default(),
         });
@@ -1032,6 +1041,7 @@ mod tests {
             transform: Affine::IDENTITY,
             glyph_transform: None,
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             font_size: 12.0,
             font_embolden: Vec2::ZERO,
             hint: false,
@@ -1070,6 +1080,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 3.0, 4.0)),
             composite: Composite::default(),
         });
@@ -1086,6 +1097,7 @@ mod tests {
                 fill_rule: Fill::NonZero,
                 brush: Brush::Solid(peniko::Color::WHITE),
                 brush_transform: None,
+                anti_aliasing: AntiAliasing::default(),
                 shape: Geometry::Rect(Rect::new(0.0, 0.0, 3.0, 4.0)),
                 composite: Composite::default(),
             }
@@ -1104,6 +1116,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 3.0, 4.0)),
             composite: Composite::default(),
         });
@@ -1140,6 +1153,7 @@ mod tests {
                 fill_rule: Fill::NonZero,
                 brush: Brush::Solid(peniko::Color::WHITE),
                 brush_transform: None,
+                anti_aliasing: AntiAliasing::default(),
                 shape: Geometry::Rect(Rect::new(0.0, 0.0, 3.0, 4.0)),
                 composite: Composite::default(),
             }
@@ -1231,6 +1245,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
             composite: Composite::default(),
         });
@@ -1247,6 +1262,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
             composite: Composite::new(peniko::BlendMode::default(), 2.0),
         });
@@ -1270,6 +1286,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
             composite: Composite::default(),
         });
@@ -1314,6 +1331,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 4.0, 4.0)),
             composite: Composite::default(),
         });
@@ -1351,6 +1369,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::WHITE),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(0.0, 0.0, 4.0, 4.0)),
             composite: Composite::default(),
         });
@@ -1372,6 +1391,7 @@ mod tests {
             fill_rule: Fill::NonZero,
             brush: Brush::Solid(peniko::Color::BLACK),
             brush_transform: None,
+            anti_aliasing: AntiAliasing::default(),
             shape: Geometry::Rect(Rect::new(1.0, 1.0, 3.0, 3.0)),
             composite: Composite::default(),
         });

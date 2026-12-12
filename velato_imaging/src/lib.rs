@@ -495,6 +495,7 @@ mod tests {
                 fill_rule: peniko::Fill::NonZero,
                 brush: Brush::Image(peniko::ImageBrush::new(image).with_alpha(0.5)).into(),
                 brush_transform: None,
+                anti_aliasing: imaging::AntiAliasing::Enabled,
                 composite: Composite::default(),
             }
         );

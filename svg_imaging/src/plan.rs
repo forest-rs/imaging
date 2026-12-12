@@ -125,6 +125,7 @@ pub(crate) struct PlanFill {
     pub(crate) brush: Brush,
     /// Optional brush-space transform.
     pub(crate) brush_transform: Option<Affine>,
+    pub(crate) anti_aliasing: imaging::AntiAliasing,
 }
 
 /// Lowered raster image draw.
@@ -149,4 +150,5 @@ pub(crate) struct PlanStroke {
     pub(crate) brush: Brush,
     /// Optional brush-space transform.
     pub(crate) brush_transform: Option<Affine>,
+    pub(crate) anti_aliasing: imaging::AntiAliasing,
 }

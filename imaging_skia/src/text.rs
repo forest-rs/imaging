@@ -313,6 +313,10 @@ pub(super) fn draw_glyph_run(
     ) else {
         return Err(Error::Internal("invalid image brush"));
     };
+    if !glyph_run.anti_aliasing.is_enabled() {
+        sk_paint.set_anti_alias(false);
+        font.set_edging(sk::font::Edging::Alias);
+    }
     sk_paint.set_blend_mode(map_blend_mode(&glyph_run.composite.blend));
 
     match glyph_run.style {
