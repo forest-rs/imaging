@@ -718,6 +718,7 @@ pub struct GlyphRunRef<'a> {
 /// Vertical pixel alignment of positioned text. Horizontal positions stay fractional.
 ///
 /// Snapping applies to glyph origins in device space for axis-aligned runs.
+/// Half-pixel ties round toward positive Y, so integer scrolling preserves placement.
 /// It leaves the glyph-local transform and the brush transform alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GlyphPixelSnap {
@@ -753,7 +754,13 @@ impl<'a> GlyphRunRef<'a> {
             return y;
         }
         let device_y = d * f64::from(y) + ty;
-        let snapped = kurbo::Point::new(0.0, device_y).round().y;
+        // Rounding ties away from zero would move -0.5 to -1 but +0.5 to +1.
+        let floor = kurbo::Point::new(0.0, device_y).floor().y;
+        let snapped = if device_y - floor < 0.5 {
+            floor
+        } else {
+            floor + 1.0
+        };
         let offset = (snapped - ty) / d;
         if offset.abs() > f64::from(f32::MAX) || !offset.is_finite() {
             return y;
@@ -1566,6 +1573,20 @@ mod tests {
                 .brush_transform,
             None
         );
+    }
+
+    #[test]
+    fn snapped_baselines_move_by_whole_pixels_across_zero() {
+        let font = FontData::new(peniko::Blob::from(alloc::vec![0_u8]), 0);
+        let mut run = GlyphRunRef::new(&font, GlyphStyle::Fill, peniko::Color::BLACK);
+        for mode in [GlyphPixelSnap::Baseline, GlyphPixelSnap::Hinted] {
+            run.pixel_snap = mode;
+            for y in [-1.5, -0.5, 0.5] {
+                assert_eq!(run.baseline_y(y + 1.) - run.baseline_y(y), 1.);
+            }
+            assert_eq!(run.baseline_y(-0.5), 0.);
+            assert_eq!(run.baseline_y(-0.500_001), -1.);
+        }
     }
 
     #[test]
