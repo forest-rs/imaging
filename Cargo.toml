@@ -12,6 +12,7 @@ members = [
     "imaging_vello",
     "imaging_vello_cpu",
     "imaging_vello_gpu",
+    "imaging_vello_hybrid",
     "imaging_wgpu",
     "imaging_wind_tunnel",
     "svg_imaging",
