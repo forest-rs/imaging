@@ -21,6 +21,11 @@ sample application-owned textures bound to a [`crate::ExternalImage`]. A binding
 renderer. See the renderer's crate documentation for device, texture, and feature requirements.
 To replay a drawing without its live textures, [capture their pixels](crate::guide::captures).
 
+When drawing into an existing frame with Vello Hybrid, use
+`VelloHybridRenderer::encode_to_target` and `vello_gpu::TargetInit::SrcOver`.
+The host supplies the encoder and can position the scene within the target.
+Rectangular clears only initialize pixels. They do not clip the drawing.
+
 The `svg_imaging` and `velato_imaging` adapters lower input to `imaging` commands. The
 `imaging_conformance` crate checks shared behavior, and `imaging_snapshot_tests` compares
 rendered output against reference images.
