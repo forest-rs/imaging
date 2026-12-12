@@ -23,7 +23,7 @@ use peniko::{Fill, FontData};
 
 use crate::{
     AntiAliasing, BlurredRoundedRect, ClipRef, Composite, ContextKindRef, ContextRef,
-    ContextValueRef, FillRef, GlyphPixelSnap, GlyphRunRef, GlyphStyle, GroupRef, MaskMode,
+    ContextValueRef, FillRef, GlyphPixelSnap, GlyphRunRef, GlyphStyle, GroupRef, MaskMode, MaskRef,
     NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
     filter::{FilterEffects, FilterPrimitiveKind},
 };
@@ -799,9 +799,18 @@ impl Scene {
     /// Define a reusable retained mask.
     #[inline]
     pub fn define_mask(&mut self, mask: Mask) -> MaskId {
-        if let Some(idx) = self.masks.iter().position(|existing| existing == &mask) {
-            return MaskId(u32::try_from(idx).expect("scene mask table overflow"));
-        }
+        self.find_mask(&mask.as_ref())
+            .unwrap_or_else(|| self.insert_mask(mask))
+    }
+
+    fn find_mask(&self, mask: &MaskRef<'_>) -> Option<MaskId> {
+        self.masks
+            .iter()
+            .position(|existing| existing.as_ref() == *mask)
+            .map(|idx| MaskId(u32::try_from(idx).expect("scene mask table overflow")))
+    }
+
+    fn insert_mask(&mut self, mask: Mask) -> MaskId {
         let idx = u32::try_from(self.masks.len()).expect("scene mask table overflow");
         let id = MaskId(idx);
         self.masks.push(mask);
@@ -877,7 +886,10 @@ impl PaintSink for Scene {
 
     #[inline]
     fn push_group(&mut self, group: GroupRef<'_>) {
-        let group = group.into_owned_with(&mut |mask| self.define_mask(mask.to_owned()));
+        let group = group.into_owned_with(&mut |mask| {
+            self.find_mask(&mask)
+                .unwrap_or_else(|| self.insert_mask(mask.to_owned()))
+        });
         let _ = Self::push_group(self, group);
     }
 
@@ -929,7 +941,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MaskRef;
     use crate::validation::ValidationErrorKind;
     use alloc::sync::Arc;
     use alloc::vec;
@@ -1390,6 +1401,26 @@ mod tests {
             .expect("expected mask")
             .mask;
         assert_eq!(first, second);
+        assert_eq!(
+            first,
+            scene.define_mask(Mask::new(MaskMode::Alpha, mask_scene.clone()))
+        );
+
+        // An equal drawing interpreted as luminance is a different definition.
+        let mode = MaskMode::Luminance {
+            color_space: crate::MaskColorSpace::Srgb,
+        };
+        let other = scene.define_mask(Mask::new(mode, mask_scene.clone()));
+        assert_ne!(first, other);
+        PaintSink::push_group(
+            &mut scene,
+            GroupRef::new().with_mask(MaskRef::new(mode, &mask_scene)),
+        );
+        scene.pop_group();
+        assert_eq!(scene.masks.len(), 2);
+        let mut copy = Scene::new();
+        replay(&scene, &mut copy);
+        assert_eq!(copy, scene);
     }
 
     #[test]
