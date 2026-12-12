@@ -94,6 +94,7 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Fixed
 
+- Keep snapped glyph baselines aligned when scrolling through negative half-pixel positions.
 - Clarified that image buffer formats without an `Srgb` suffix preserve the renderer's
   output encoding. Callers that require sRGB bytes can request an explicit `Srgb`
   format where supported. Default readback bytes are unchanged.
