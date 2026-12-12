@@ -14,6 +14,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Backend authors can replace local raster cache keys with
+  `render::ImageDataKey::from(&image_data)`. This key does not keep pixels alive.
+  Existing callers need no changes.
+
 - Pass `&Pattern::new(scene, tile)` as a repeating scene brush. Handle the new
   `Brush::Pattern` and `BrushRef::Pattern` variants in brush matches. Like an external
   image, a pattern returns `None` from `as_raster()` until the renderer resolves it.

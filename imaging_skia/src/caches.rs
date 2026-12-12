@@ -1,6 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use imaging::render::ImageDataKey;
 use skia_safe as sk;
 
 use super::text::SkiaFontCache;
@@ -9,30 +10,9 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct ImageCacheKey {
-    blob_id: u64,
-    format: core::mem::Discriminant<ImageFormat>,
-    alpha_type: core::mem::Discriminant<ImageAlphaType>,
-    width: u32,
-    height: u32,
-}
-
-impl ImageCacheKey {
-    fn new(image: &ImageData) -> Self {
-        Self {
-            blob_id: image.data.id(),
-            format: core::mem::discriminant(&image.format),
-            alpha_type: core::mem::discriminant(&image.alpha_type),
-            width: image.width,
-            height: image.height,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 struct CachedImage {
-    key: ImageCacheKey,
+    key: ImageDataKey,
     image: sk::Image,
     bytes: usize,
 }
@@ -82,7 +62,7 @@ impl ImageCache {
     }
 
     pub(super) fn get_or_create(&mut self, image: &ImageData) -> Option<sk::Image> {
-        let key = ImageCacheKey::new(image);
+        let key = ImageDataKey::from(image);
         if let Some(index) = self.entries.iter().position(|entry| entry.key == key) {
             let cached = self.entries.get(index)?.image.clone();
             self.touch(index);

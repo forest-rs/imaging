@@ -77,11 +77,12 @@ use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageReader, Limits};
 use imaging::filter::{FilterEffects, FilterEffectsRef, FilterPrimitiveKind};
 use imaging::record;
+use imaging::render::ImageDataKey;
 use imaging::{
     BlurredRoundedRect, Brush, BrushRef, ClipRef, ContextRef, ExternalImage, FillRef, GlyphRunRef,
     GroupRef, ImageRef, PaintSink, StrokeRef,
 };
-use peniko::{Blob, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use peniko::{Blob, FontData, ImageBrush, ImageData, ImageFormat};
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -516,15 +517,6 @@ impl From<image::ImageError> for SceneArchiveError {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
-struct ImageKey {
-    blob: u64,
-    format: std::mem::Discriminant<ImageFormat>,
-    alpha_type: std::mem::Discriminant<ImageAlphaType>,
-    width: u32,
-    height: u32,
-}
-
 type SnapshotSource<'a> = dyn FnMut(&ExternalImage) -> Option<ImageData> + 'a;
 
 struct ResourceCollector<'a> {
@@ -532,7 +524,7 @@ struct ResourceCollector<'a> {
     snapshot: &'a mut SnapshotSource<'a>,
     subscenes: Vec<SerializableScene>,
     snapshots: HashMap<ExternalImage, ResourceId>,
-    image_ids: HashMap<ImageKey, ResourceId>,
+    image_ids: HashMap<ImageDataKey, ResourceId>,
     images: Vec<Vec<u8>>,
     image_metadata: Vec<ImageMetadata>,
 }
@@ -559,13 +551,7 @@ impl<'a> ResourceCollector<'a> {
     }
 
     fn register_image(&mut self, image: &ImageData) -> ResourceId {
-        let key = ImageKey {
-            blob: image.data.id(),
-            format: std::mem::discriminant(&image.format),
-            alpha_type: std::mem::discriminant(&image.alpha_type),
-            width: image.width,
-            height: image.height,
-        };
+        let key = ImageDataKey::from(image);
         if let Some(id) = self.image_ids.get(&key).copied() {
             return id;
         }

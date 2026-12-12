@@ -13,7 +13,44 @@
 use crate::{PaintSink, RgbaImage, record, validation::ValidatingSink};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::mem::{Discriminant, discriminant};
 use kurbo::{Affine, Vec2};
+use peniko::{ImageAlphaType, ImageData, ImageFormat};
+
+/// Process-local identity of an immutable raster image, without owning the pixels.
+///
+/// Cloned images share a key. Different blobs or different interpretations of the
+/// same bytes have distinct keys. Sampling, placement and opacity belong to each
+/// draw and are independent of this key. Do not persist it or use it for live
+/// [`crate::ExternalImage`] contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ImageDataKey {
+    blob_id: u64,
+    format: Discriminant<ImageFormat>,
+    alpha_type: Discriminant<ImageAlphaType>,
+    width: u32,
+    height: u32,
+}
+
+impl From<&ImageData> for ImageDataKey {
+    fn from(image: &ImageData) -> Self {
+        // Keep this match exhaustive so new Peniko fields require an identity decision.
+        let ImageData {
+            data,
+            format,
+            alpha_type,
+            width,
+            height,
+        } = image;
+        Self {
+            blob_id: data.id(),
+            format: discriminant(format),
+            alpha_type: discriminant(alpha_type),
+            width: *width,
+            height: *height,
+        }
+    }
+}
 
 /// A source of drawing commands that can paint into any [`PaintSink`].
 ///
@@ -482,7 +519,7 @@ pub trait ImageRenderer {
 /// external images always need fresh pixels.
 #[derive(Debug, Default)]
 pub struct RasterBrushCache {
-    last: Option<Box<(crate::Pattern, peniko::ImageData)>>,
+    last: Option<Box<(crate::Pattern, ImageData)>>,
 }
 
 impl RasterBrushCache {
@@ -555,10 +592,10 @@ impl RasterBrushCache {
             |sink: &mut dyn PaintSink| record::replay_transformed(pattern.scene(), sink, to_pixels);
         let pixels =
             make_renderer(width, height).render_source(&mut source, width.into(), height.into())?;
-        let image = peniko::ImageData {
+        let image = ImageData {
             data: peniko::Blob::from(pixels.data),
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::Alpha,
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
             width: pixels.width,
             height: pixels.height,
         };
@@ -576,6 +613,47 @@ mod tests {
     use crate::{FillRef, GroupRef, Painter, StrokeRef, record::Scene};
     use kurbo::Rect;
     use peniko::Color;
+
+    #[test]
+    fn image_key_equality_matches_peniko_image_data() {
+        let image = ImageData {
+            data: alloc::vec![0; 16].into(),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width: 2,
+            height: 2,
+        };
+        let images = [
+            image.clone(),
+            image.clone(),
+            ImageData {
+                data: alloc::vec![0; 16].into(),
+                ..image.clone()
+            },
+            ImageData {
+                format: ImageFormat::Bgra8,
+                ..image.clone()
+            },
+            ImageData {
+                alpha_type: ImageAlphaType::AlphaPremultiplied,
+                ..image.clone()
+            },
+            ImageData {
+                width: 1,
+                ..image.clone()
+            },
+            ImageData { height: 1, ..image },
+        ];
+        for a in &images {
+            for b in &images {
+                assert_eq!(
+                    ImageDataKey::from(a) == ImageDataKey::from(b),
+                    a == b,
+                    "{a:?} vs {b:?}"
+                );
+            }
+        }
+    }
 
     #[derive(Default)]
     struct CountingSink {
