@@ -19,6 +19,32 @@ Use `validate` to check archive integrity and the drawing's semantics. Validatio
 status 0 on success and 1 on failure. Errors include authored context when available. Use
 `replay` to check how a particular backend renders the drawing.
 
+### Inspect captures from scripts
+
+```sh
+imaging inspect --json --bounds frame.imgscene
+```
+
+`--json` writes one JSON object to stdout. Schema version 1 has these fields.
+
+- `schema_version` versions the report independently of the archive.
+- `archive` contains the file format `version`, a `frame` with pixel `width` and `height`
+  (or null), and counts for `subscenes`, `commands`, `draws`, `fonts` and `images`.
+- `contexts` lists annotations in stored order. Each has a zero-based `subscene`
+  (null for the root), a zero-based `command_index` within it, `kind`, `name` for
+  named kinds, `value_type`, `value` and optional `source` (file, line and column).
+  Integer values (`u64`, `i64`, `usize`) use decimal strings to keep every digit.
+  Strings (`str`) and booleans (`bool`) use the corresponding JSON types.
+- `bounds` appears with `--bounds`. Both `conservative` and `estimate` have a
+  `kind` of `empty` or `unknown` when no rectangle is available. Otherwise the
+  kinds are `bounded` and `estimated`, respectively, with a `rect` of
+  `[x0, y0, x1, y1]` in scene coordinates.
+
+`--bounds` also works in text mode. It rebuilds and validates the drawing, so an
+invalid scene fails before any output. Omit it to inspect a broken recording.
+Geometric bounds exclude rasterization effects and can extend outside the frame.
+Never use the preview estimate for culling.
+
 ## Replay
 
 Replay a capture to PNG using its recorded frame size. Use `.imgscene` for capture filenames.

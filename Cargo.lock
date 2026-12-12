@@ -1325,6 +1325,7 @@ dependencies = [
  "imaging_skia",
  "imaging_tiny_skia",
  "imaging_vello_cpu",
+ "serde_json",
  "svg_imaging",
  "usvg",
 ]

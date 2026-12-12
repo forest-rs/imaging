@@ -17,11 +17,12 @@ path = "src/main.rs"
 
 [dependencies]
 image = { default-features = false, features = ["png"], workspace = true }
-imaging = { features = ["std"], workspace = true }
+imaging = { features = ["glyph-bounds", "std"], workspace = true }
 imaging_scene_io.workspace = true
 imaging_skia.workspace = true
 imaging_tiny_skia.workspace = true
 imaging_vello_cpu.workspace = true
+serde_json = "1.0"
 svg_imaging.workspace = true
 usvg = { features = ["system-fonts"], workspace = true }
 

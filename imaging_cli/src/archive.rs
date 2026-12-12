@@ -8,14 +8,17 @@ use std::fs::File;
 use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-use imaging::record::Scene;
+use imaging::record::{PaintBounds, PaintBoundsEstimate, Scene};
+use imaging::{ContextKindRef, ContextValueRef};
 use imaging_scene_io::SceneArchive;
+use serde_json::{Value, json};
 
 pub(super) const INSPECT_HELP: &str = "\
-Usage: imaging inspect <archive.imgscene>
+Usage: imaging inspect [--json] [--bounds] <archive.imgscene>
 
 List the stored commands, resources, and authored context of an archive.
-Counts include any subscenes. Use imaging validate to check the drawing.";
+Counts include any subscenes. Use --json for machine-readable output.
+Use --bounds to rebuild and validate the scene and report its geometric extent.";
 
 pub(super) const VALIDATE_HELP: &str = "\
 Usage: imaging validate <archive.imgscene>
@@ -37,9 +40,36 @@ pub(super) fn rebuild(archive: &SceneArchive, path: &Path) -> Result<Scene, Stri
 }
 
 pub(super) fn inspect(args: impl Iterator<Item = OsString>) -> Result<(), String> {
+    let mut args = args.peekable();
+    let mut json = false;
+    let mut bounds = false;
+    while let Some(flag) = args.next_if(|s| s.as_encoded_bytes().starts_with(b"--")) {
+        match flag.to_str() {
+            Some("--") => break,
+            Some("--json") if !json => json = true,
+            Some("--bounds") if !bounds => bounds = true,
+            _ => return Err(INSPECT_HELP.into()),
+        }
+    }
     let path = archive_path(args, INSPECT_HELP)?;
     let archive = read(&path)?;
-    write_inventory(&archive, &mut io::stdout().lock())
+    let bounds = if bounds {
+        let scene = rebuild(&archive, &path)?;
+        Some(Bounds {
+            conservative: scene.paint_bounds().map_err(|e| e.to_string())?,
+            estimate: scene.estimate_paint_bounds().map_err(|e| e.to_string())?,
+        })
+    } else {
+        None
+    };
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let result = if json {
+        write_json(&archive, bounds, &mut out)
+    } else {
+        write_inventory(&archive, bounds, &mut out)
+    };
+    result
+        .and_then(|()| out.flush())
         .map_err(|error| format!("failed to write archive inventory: {error}"))
 }
 
@@ -62,7 +92,17 @@ fn archive_path(mut args: impl Iterator<Item = OsString>, help: &str) -> Result<
     }
 }
 
-fn write_inventory(archive: &SceneArchive, out: &mut impl Write) -> io::Result<()> {
+#[derive(Clone, Copy)]
+struct Bounds {
+    conservative: PaintBounds,
+    estimate: PaintBoundsEstimate,
+}
+
+fn write_inventory(
+    archive: &SceneArchive,
+    bounds: Option<Bounds>,
+    out: &mut impl Write,
+) -> io::Result<()> {
     let summary = archive.summary();
     writeln!(out, "Format: .imgscene v{}", summary.version)?;
     match archive.frame_size() {
@@ -74,6 +114,11 @@ fn write_inventory(archive: &SceneArchive, out: &mut impl Write) -> io::Result<(
     writeln!(out, "Draws: {}", summary.draws)?;
     writeln!(out, "Font resources: {}", summary.fonts)?;
     writeln!(out, "Image resources: {}", summary.images)?;
+
+    if let Some(bounds) = bounds {
+        writeln!(out, "Geometric bounds: {:?}", bounds.conservative)?;
+        writeln!(out, "Preview estimate: {:?}", bounds.estimate)?;
+    }
 
     let mut contexts = archive.contexts().peekable();
     if contexts.peek().is_none() {
@@ -103,4 +148,111 @@ fn write_inventory(archive: &SceneArchive, out: &mut impl Write) -> io::Result<(
         writeln!(out)?;
     }
     Ok(())
+}
+
+fn write_json(
+    archive: &SceneArchive,
+    bounds: Option<Bounds>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let summary = archive.summary();
+    let inventory = json!({
+        "version": summary.version,
+        "frame": archive.frame_size().map(|[width, height]| json!({"width":width, "height":height})),
+        "commands": summary.commands,
+        "draws": summary.draws,
+        "subscenes": summary.subscenes,
+        "fonts": summary.fonts,
+        "images": summary.images,
+    });
+    write!(out, r#"{{"schema_version":1,"archive":{inventory}"#)?;
+    if let Some(bounds) = bounds {
+        let rect = |r: imaging::kurbo::Rect| json!([r.x0, r.y0, r.x1, r.y1]);
+        let conservative = match bounds.conservative {
+            PaintBounds::Empty => json!({"kind":"empty"}),
+            PaintBounds::Unknown => json!({"kind":"unknown"}),
+            PaintBounds::Bounded(r) => json!({"kind":"bounded","rect":rect(r)}),
+        };
+        let estimate = match bounds.estimate {
+            PaintBoundsEstimate::Empty => json!({"kind":"empty"}),
+            PaintBoundsEstimate::Unknown => json!({"kind":"unknown"}),
+            PaintBoundsEstimate::Estimated(r) => json!({"kind":"estimated","rect":rect(r)}),
+        };
+        write!(
+            out,
+            r#","bounds":{{"conservative":{conservative},"estimate":{estimate}}}"#
+        )?;
+    }
+
+    // Stream annotations so a large drawing doesn't need a second context table.
+    write!(out, r#","contexts":["#)?;
+    for (i, annotation) in archive.contexts().enumerate() {
+        if i != 0 {
+            out.write_all(b",")?;
+        }
+        serde_json::to_writer(&mut *out, &context_json(annotation))?;
+    }
+    writeln!(out, "]}}")
+}
+
+fn context_json(annotation: imaging_scene_io::ArchivedContext<'_>) -> Value {
+    let context = annotation.context;
+    let (kind, name) = match context.kind {
+        ContextKindRef::Label => ("label", None),
+        ContextKindRef::Widget => ("widget", None),
+        ContextKindRef::ChildIndex => ("child_index", None),
+        ContextKindRef::Slot => ("slot", None),
+        ContextKindRef::Named(name) => ("named", Some(name)),
+    };
+    // Decimal strings round-trip even through JSON readers backed by doubles.
+    let (value_type, value) = match context.value {
+        ContextValueRef::Str(s) => ("str", json!(s)),
+        ContextValueRef::U64(n) => ("u64", json!(n.to_string())),
+        ContextValueRef::I64(n) => ("i64", json!(n.to_string())),
+        ContextValueRef::Usize(n) => ("usize", json!(n.to_string())),
+        ContextValueRef::Bool(b) => ("bool", json!(b)),
+    };
+    json!({
+        "subscene": annotation.subscene,
+        "command_index": annotation.command_index,
+        "kind": kind,
+        "name": name,
+        "value_type": value_type,
+        "value": value,
+        "source": context.source.map(|s| json!({"file":s.file,"line":s.line,"column":s.column})),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use imaging::ContextRef;
+
+    #[test]
+    fn json_preserves_large_ids_and_escapes_named_contexts() {
+        let mut scene = Scene::new();
+        scene.push_context_ref(ContextRef::widget(u64::MAX, None));
+        scene.push_context_ref(ContextRef::named_bool("a\"b\n", true, None));
+        scene.pop_context();
+        scene.pop_context();
+        let archive = SceneArchive::capture(&scene, 8, 8).unwrap();
+        let mut bytes = Vec::new();
+        write_json(
+            &archive,
+            Some(Bounds {
+                conservative: scene.paint_bounds().unwrap(),
+                estimate: scene.estimate_paint_bounds().unwrap(),
+            }),
+            &mut bytes,
+        )
+        .unwrap();
+        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        let contexts = &report["contexts"];
+        assert_eq!(contexts[0]["value_type"], "u64");
+        assert_eq!(contexts[0]["value"], u64::MAX.to_string());
+        assert_eq!(contexts[1]["kind"], "named");
+        assert_eq!(contexts[1]["name"], "a\"b\n");
+        assert_eq!(contexts[1]["value"], true);
+        assert_eq!(report["bounds"]["conservative"]["kind"], "empty");
+    }
 }
