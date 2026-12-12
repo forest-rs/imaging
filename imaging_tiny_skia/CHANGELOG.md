@@ -25,6 +25,7 @@ The latest release notes for `imaging_tiny_skia` are for [0.0.2](#002-2026-12-01
 
 ### Fixed
 
+- Rasterize subpixel glyphs consistently across the origin, regardless of cache history.
 - Support straight-alpha gradient interpolation and improve linear-light sRGB stop sampling.
 - Preserve the requested premultiplied interpolation for gradient stops with different opacities.
 
