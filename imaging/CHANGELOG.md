@@ -52,6 +52,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Fixed
 
+- Clarified that image buffer formats without an `Srgb` suffix preserve the renderer's
+  output encoding. Callers that require sRGB bytes can request an explicit `Srgb`
+  format where supported. Default readback bytes are unchanged.
+
 - Image brush validation requires nonzero width and height for both raster and external
   images. Match `InvalidImageDimensions { width, height }` to inspect the pixel dimensions.
   This replaces `InvalidBrush { what: "Brush::Image::dimensions" }` for external images.

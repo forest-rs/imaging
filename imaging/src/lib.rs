@@ -187,8 +187,8 @@ macro_rules! with_context {
 
 /// Owned unpremultiplied RGBA8 image data returned by renderers.
 ///
-/// This is an output type for readback and headless rendering results. It is not the shared image
-/// asset type used for image brushes or other `imaging` inputs; those use [`Image`].
+/// Readback uses [`render::ImageBufferFormat::Rgba8Unorm`] and preserves the
+/// renderer’s output encoding. For image brushes and other inputs, use [`Image`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RgbaImage {
     /// Width in pixels.
