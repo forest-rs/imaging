@@ -11,6 +11,10 @@ publish = false
 name = "captures"
 harness = false
 
+[[bench]]
+name = "reuse"
+harness = false
+
 [dev-dependencies]
 criterion = { default-features = false, features = ["cargo_bench_support"], version = "0.8" }
 imaging = { features = ["std"], workspace = true }
