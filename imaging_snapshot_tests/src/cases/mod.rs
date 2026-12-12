@@ -11,6 +11,7 @@ mod filters;
 mod gradients;
 mod images;
 mod masks;
+mod patterns;
 mod strokes;
 mod svg;
 mod text;
@@ -101,6 +102,7 @@ pub const CASES: &[&dyn SnapshotCase] = &[
     &gradients::GmGradientsSweep,
     &gradients::GmGradientsTwoPointRadial,
     &images::GmImageBrushes,
+    &patterns::GmScenePatterns,
     &masks::GmMaskAlpha,
     &masks::GmMaskLuminance,
     &clips::GmClipNonIsolated,
@@ -121,6 +123,7 @@ pub const CASES: &[&dyn SnapshotCase] = &[
     &text::GmTextEditorLorem,
     &svg::GmSvgLayeredCard,
     &svg::GmSvgLuminanceMask,
+    &svg::GmSvgPatterns,
     &svg::GmSvgTextBanner,
 ];
 
