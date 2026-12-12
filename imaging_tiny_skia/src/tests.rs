@@ -282,11 +282,34 @@ fn groups_clipped_beyond_the_surface_keep_their_destination_origin() {
 }
 
 #[test]
-fn rejects_backdrop_filters_in_mask_scenes() {
+fn backdrop_filters_work_inside_alpha_masks() {
+    let mut scene = Scene::new();
+    let mask = Painter::<Scene>::record_mask(MaskMode::Alpha, |p| {
+        p.fill_rect(Rect::new(1., 0., 3., 8.), Color::WHITE);
+        p.with_group(
+            GroupRef::new().with_backdrop_filters(&[Filter::offset(4., 0.)]),
+            |_| {},
+        );
+    });
+    Painter::new(&mut scene).with_group(GroupRef::new().with_mask(mask.as_ref()), |p| {
+        p.fill_rect(Rect::new(0., 0., 8., 8.), Color::WHITE);
+    });
+    let image = TinySkiaRenderer::new().render_scene(&scene, 8, 8).unwrap();
+    let row = &image.data[4 * 8 * 4..];
+    for x in 0..8 {
+        let expected = if matches!(x, 1 | 2 | 5 | 6) { 255 } else { 0 };
+        assert_eq!(row[x * 4 + 3], expected, "mask coverage at x={x}");
+    }
+}
+
+#[test]
+fn reports_unsupported_backdrop_filters_in_mask_scenes() {
     let mut scene = Scene::new();
     let mask = Painter::<Scene>::record_mask(MaskMode::Alpha, |p| {
         p.with_group(
-            GroupRef::new().with_backdrop_filters(&[Filter::blur(1.0)]),
+            GroupRef::new().with_backdrop_filters(&[Filter::ColorMatrix {
+                coefficients: [0.; 20],
+            }]),
             |_| {},
         );
     });

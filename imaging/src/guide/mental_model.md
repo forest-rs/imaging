@@ -68,9 +68,10 @@ content, use [`crate::Painter::with_masked_group`] with a drawing that supplies 
 luminance. Check backend support before relying on a particular effect or mask mode.
 
 To blur the drawing behind a panel and keep the panel's contents sharp, use
-[`crate::GroupRef::with_backdrop_filters`]. Skia samples the immediate parent layer when
-the group opens. The blur can read pixels outside the panel, but the group's isolated
-clip limits where the result appears.
+[`crate::GroupRef::with_backdrop_filters`]. Skia and TinySkia sample the immediate
+parent layer when the group opens. The group's isolated clip limits where the result
+appears. When culling earlier draws, keep pixels outside the panel that the blur
+can sample, even if the panel fills the viewport.
 
 ```rust
 use imaging::{ClipRef, Filter, GroupRef, Painter, record::Scene};

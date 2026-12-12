@@ -505,28 +505,15 @@ fn filter_pixmap(pixmap: &Pixmap, bounds: Option<Rect>, filter: &Filter) -> Opti
 }
 
 pub(super) fn apply_group_filters(layer: &mut Layer<'_>) {
-    if layer.filters.is_empty() {
-        return;
-    }
-    let Some(pixmap) = (match &layer.pixmap {
-        LayerPixmap::Owned(pixmap) => Some(pixmap.clone()),
-        LayerPixmap::Borrowed(_) => None,
-    }) else {
+    let LayerPixmap::Owned(pixmap) = &mut layer.pixmap else {
         return;
     };
-
-    let mut current = pixmap;
-    let mut bounds = layer.draw_bounds;
     for filter in &layer.filters {
-        let Some(next) = filter_pixmap(&current, bounds, filter) else {
+        // Each filter produces a new pixmap. Keep the input in place until it succeeds.
+        let Some(next) = filter_pixmap(pixmap, layer.draw_bounds, filter) else {
             continue;
         };
-        bounds = filter_output_bounds(bounds, filter, &current);
-        current = next;
+        layer.draw_bounds = filter_output_bounds(layer.draw_bounds, filter, pixmap);
+        *pixmap = next;
     }
-
-    if let LayerPixmap::Owned(pixmap) = &mut layer.pixmap {
-        *pixmap = current;
-    }
-    layer.draw_bounds = bounds;
 }
