@@ -165,6 +165,8 @@ pub(crate) struct GroupDto {
     pub(crate) clip: Option<ClipDto>,
     pub(crate) mask: Option<AppliedMaskDto>,
     pub(crate) filters: FiltersDto,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) backdrop_filters: Vec<FilterDto>,
     pub(crate) filter_transform: Affine,
     pub(crate) composite: CompositeDto,
 }

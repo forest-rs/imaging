@@ -236,6 +236,8 @@ pub enum Error {
     UnsupportedExternalImage,
     /// A filter configuration could not be translated.
     UnsupportedFilter,
+    /// The requested backdrop filters cannot be rendered.
+    UnsupportedBackdropFilter,
     /// A glyph run used a per-glyph transform unsupported by this backend.
     UnsupportedGlyphTransform,
     /// Font bytes could not be loaded by Skia.
@@ -281,6 +283,9 @@ impl core::fmt::Display for Error {
                 core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
             }
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedBackdropFilter => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
+            }
             Self::UnsupportedGlyphTransform => {
                 f.write_str("Skia does not support this per-glyph transform")
             }

@@ -336,7 +336,7 @@ where
             scope: self.scope_frame(),
             is_identity: group_is_identity(&group),
         });
-        if filters_can_paint(group.filters) {
+        if !group.backdrop_filters.is_empty() || filters_can_paint(group.filters) {
             self.draw_count += 1;
         }
         self.inner.push_group(group);
@@ -466,7 +466,10 @@ fn scene_has_paint(scene: &Scene) -> bool {
 
     scene.commands().iter().any(|command| match *command {
         Command::Draw(_) => true,
-        Command::PushGroup(id) => filters_can_paint(scene.group(id).filters.as_ref()),
+        Command::PushGroup(id) => {
+            let group = scene.group(id);
+            !group.backdrop_filters.is_empty() || filters_can_paint(group.filters.as_ref())
+        }
         _ => false,
     })
 }
@@ -489,6 +492,7 @@ fn group_is_identity(group: &GroupRef<'_>) -> bool {
     group.clip.is_none()
         && group.mask.is_none()
         && group.filters.is_empty()
+        && group.backdrop_filters.is_empty()
         && group.composite == Composite::default()
 }
 

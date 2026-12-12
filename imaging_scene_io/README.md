@@ -35,6 +35,7 @@ captured. Capture resolves each referenced external image once, including refere
 mask or filter graph. Replay uses the frozen raster resources.
 
 A v1 `.imgscene` file is a ZIP archive containing JSON commands and shared resources.
+Groups store their backdrop filter chain alongside their foreground effects.
 Mask and filter-image drawings live in a flat subscene table and are referenced by integer IDs.
 Within one parent scene, applications of the same mask reuse one subscene ID and mode.
 Each application keeps its own transform. Other parents and filter images require separate IDs.

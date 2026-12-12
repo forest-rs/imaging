@@ -349,18 +349,21 @@ impl AppliedMask {
 
 /// Parameters for an isolated group.
 ///
-/// The group renders its content in isolation, applies its filters, then applies
-/// the mask and isolated clip. Group opacity and blending apply once to that result when it
-/// is composited into its parent using [`Group::composite`].
+/// The group filters its isolated content, then draws it over any filtered backdrop.
+/// The mask and isolated clip apply to the combined result before compositing into the
+/// parent using [`Group::composite`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     /// Optional isolated clip applied to the group result.
     pub clip: Option<Clip>,
     /// Optional retained mask applied to the group result before compositing.
     pub mask: Option<AppliedMask>,
-    /// Filters applied before the mask, isolated clip, and compositing.
+    /// Filters applied only to the isolated foreground content.
     pub filters: FilterEffects,
-    /// Maps filter user-space coordinates to the destination coordinate system.
+    /// Filters applied to parent-layer pixels at the start of this group.
+    /// See [`GroupRef::with_backdrop_filters`] for sampling and clipping behavior.
+    pub backdrop_filters: Vec<crate::Filter>,
+    /// Maps foreground and backdrop filter coordinates to the destination.
     ///
     /// Defaults to identity. Transformed replay prefixes this transform along with the content.
     /// Filter geometry and any embedded filter scenes stay in filter-local coordinates.
@@ -376,6 +379,7 @@ impl Default for Group {
             clip: None,
             mask: None,
             filters: FilterEffects::default(),
+            backdrop_filters: Vec::new(),
             filter_transform: Affine::IDENTITY,
             composite: Composite::default(),
         }
@@ -1157,6 +1161,26 @@ mod tests {
                 shape: Geometry::Rect(Rect::new(0.0, 0.0, 3.0, 4.0)),
                 composite: Composite::default(),
             }
+        );
+    }
+
+    #[test]
+    fn validates_backdrop_filters_and_keeps_empty_foreground_groups() {
+        let mut scene = Scene::new();
+        crate::Painter::new(&mut scene).with_group(
+            GroupRef::new().with_backdrop_filters(&[crate::Filter::blur(1.0)]),
+            |_| {},
+        );
+        assert!(scene.validate().is_ok());
+        assert!(scene.diagnose().is_empty());
+
+        crate::Painter::new(&mut scene).with_group(
+            GroupRef::new().with_backdrop_filters(&[crate::Filter::blur(f64::NAN)]),
+            |_| {},
+        );
+        assert_eq!(
+            scene.validate().unwrap_err().kind,
+            ValidationErrorKind::InvalidFilter
         );
     }
 

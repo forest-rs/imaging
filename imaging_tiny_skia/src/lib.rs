@@ -56,6 +56,8 @@ pub enum Error {
     UnsupportedExternalImage,
     /// The filter graph or transformed filter kernel is unsupported.
     UnsupportedFilter,
+    /// The requested backdrop filters cannot be rendered.
+    UnsupportedBackdropFilter,
     /// An internal invariant was violated.
     Internal(&'static str),
 }
@@ -74,6 +76,9 @@ impl core::fmt::Display for Error {
                 core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
             }
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedBackdropFilter => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
+            }
             Self::Internal(message) => write!(f, "tiny-skia renderer error: {message}"),
         }
     }

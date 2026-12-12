@@ -183,6 +183,8 @@ pub enum Error {
     WrongRenderer,
     /// A filter configuration could not be translated.
     UnsupportedFilter,
+    /// The requested backdrop filters cannot be rendered.
+    UnsupportedBackdropFilter,
     /// A masking primitive is not supported by this backend.
     UnsupportedMask,
     /// Glyph draws with non-default blend modes are not supported by this backend yet.
@@ -211,6 +213,9 @@ impl core::fmt::Display for Error {
             ),
             Self::WrongRenderer => f.write_str("encoded scene belongs to a different renderer"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedBackdropFilter => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
+            }
             Self::UnsupportedMask => core::fmt::Display::fmt(&RenderUnsupportedError::Mask, f),
             Self::UnsupportedAntiAliasing => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::AntiAliasing, f)
@@ -591,6 +596,9 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         }
         Error::InvalidSource(error) => {
             TextureRendererError::Content(RenderContentError::InvalidSource(error))
+        }
+        Error::UnsupportedBackdropFilter => {
+            TextureRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
         }
         Error::UnsupportedFilter => {
             TextureRendererError::Unsupported(RenderUnsupportedError::Filter)

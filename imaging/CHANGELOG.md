@@ -20,6 +20,9 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
   `RenderUnsupportedError::AntiAliasing` in exhaustive matches.
 
 - `render::SceneRenderError` wraps a backend's typed error and authored drawing scopes.
+- Isolated groups can filter pixels already drawn in their parent layer with
+  `GroupRef::with_backdrop_filters`. Skia supports the effect. Other renderers return
+  `RenderUnsupportedError::BackdropFilter` through the renderer traits.
 
 ### Changed
 
@@ -44,6 +47,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
   `MaskMode::Luminance { color_space: MaskColorSpace::Srgb }` for the previous behavior or
   choose `MaskColorSpace::LinearSrgb` for linear-light coverage. Use
   `MaskMode::Luminance { .. }` in matches that accept either encoding.
+
+- `GroupRef` and `record::Group` have a `backdrop_filters` field. Add `backdrop_filters: &[]`
+  to borrowed group literals and `backdrop_filters: Vec::new()` to owned group literals to
+  preserve the previous behavior. Builder calls and literals using `..Default::default()`
+  continue to use a transparent group backdrop by default.
 
 - `Filter::Blur` now carries an `edge_mode`. Use `Filter::blur` or `Filter::blur_xy`
   for the previous transparent-edge behavior, or set `edge_mode: EdgeMode::None`

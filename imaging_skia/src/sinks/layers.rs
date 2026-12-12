@@ -6,7 +6,7 @@ use crate::{
     Error, SceneRenderError,
     brushes::map_blend_mode,
     caches::ImageCache,
-    filters::{self, GroupFilter, save_filter_layer},
+    filters::{self, GroupFilter, save_filter_layer, save_group_layer},
     geometry::{
         bez_to_sk_path, geometry_to_bez_path, geometry_to_sk_path, path_with_fill_rule, set_matrix,
     },
@@ -49,6 +49,7 @@ enum GroupFrame {
 pub(super) struct MaskedGroupFrame {
     clip: Option<record::Clip>,
     filters: FilterEffects,
+    backdrop: Option<GroupFilter>,
     filter_transform: Affine,
     composite: imaging::Composite,
     mode: MaskMode,
@@ -175,19 +176,37 @@ fn clip_path(canvas: &sk::Canvas, state: &mut StreamState, clip: ClipRef<'_>) ->
     }
 }
 
-fn push_group_impl(canvas: &sk::Canvas, group: GroupRef<'_>, filter: Option<GroupFilter>) -> u8 {
+fn push_group_impl(
+    canvas: &sk::Canvas,
+    group: GroupRef<'_>,
+    filter: Option<GroupFilter>,
+    backdrop: Option<&GroupFilter>,
+) -> u8 {
     let mut paint = sk::Paint::default();
     paint.set_blend_mode(map_blend_mode(&group.composite.blend));
     paint.set_alpha_f(group.composite.alpha.clamp(0.0, 1.0));
-    set_matrix(canvas, Affine::IDENTITY);
-    canvas.save_layer(&sk::canvas::SaveLayerRec::default().paint(&paint));
-    let mut restores = 1_u8;
-    if let Some(filter) = filter {
-        save_filter_layer(canvas, &filter);
-        restores += 1;
-    }
+    save_group_layers(canvas, &paint, filter.as_ref(), backdrop, None)
+}
 
-    restores
+fn save_group_layers(
+    canvas: &sk::Canvas,
+    paint: &sk::Paint,
+    filter: Option<&GroupFilter>,
+    backdrop: Option<&GroupFilter>,
+    bounds: Option<&sk::Rect>,
+) -> u8 {
+    save_group_layer(canvas, paint, backdrop, bounds);
+    if let Some(filter) = filter {
+        save_filter_layer(canvas, filter);
+        2
+    } else if backdrop.is_some() {
+        // Foreground blending operates on a transparent layer before the result is
+        // composited over the backdrop.
+        canvas.save_layer(&sk::canvas::SaveLayerRec::default());
+        2
+    } else {
+        1
+    }
 }
 
 fn apply_isolated_clip(canvas: &sk::Canvas, state: &mut StreamState, clip: ClipRef<'_>) {
@@ -296,17 +315,13 @@ fn draw_masked_group(
 
     set_matrix(canvas, Affine::IDENTITY);
     let bounds = canvas.local_clip_bounds();
-    let mut content_layer = sk::canvas::SaveLayerRec::default();
-    if let Some(bounds) = bounds.as_ref() {
-        content_layer = content_layer.bounds(bounds);
-    }
-    content_layer = content_layer.paint(&paint);
-    canvas.save_layer(&content_layer);
-
-    // Filter the content before it is modulated by the fully rendered mask.
-    if let Some(filter) = filter.as_ref() {
-        save_filter_layer(canvas, filter);
-    }
+    let restores = save_group_layers(
+        canvas,
+        &paint,
+        filter.as_ref(),
+        masked.backdrop.as_ref(),
+        bounds.as_ref(),
+    );
 
     if !replay_scene_into_canvas(
         canvas,
@@ -317,13 +332,13 @@ fn draw_masked_group(
         Affine::IDENTITY,
         masked.entry_contexts.as_deref(),
     ) {
-        if filter.is_some() {
+        if restores > 1 {
             canvas.restore();
         }
         canvas.restore();
         return;
     }
-    if filter.is_some() {
+    if restores > 1 {
         canvas.restore();
     }
 
@@ -418,6 +433,14 @@ pub(super) fn paint_sink_push_group(
         frame.nested_group_depth += 1;
         return;
     }
+    let backdrop =
+        match filters::build_backdrop_filter(group.backdrop_filters, group.filter_transform) {
+            Ok(backdrop) => backdrop,
+            Err(err) => {
+                state.set_error_once(err);
+                return;
+            }
+        };
     if let Some(mask) = group.mask {
         // Deferred content starts with the original scopes and replays any changes to them.
         let entry_contexts = state.active_contexts().map(<[_]>::to_vec);
@@ -426,6 +449,7 @@ pub(super) fn paint_sink_push_group(
             .push(GroupFrame::Masked(Box::new(MaskedGroupFrame {
                 clip: group.clip.map(ClipRef::to_owned),
                 filters: group.filters.to_owned(),
+                backdrop,
                 filter_transform: group.filter_transform,
                 composite: group.composite,
                 mode: mask.mask.mode,
@@ -452,7 +476,7 @@ pub(super) fn paint_sink_push_group(
         }
     };
     let clip = group.clip.as_ref().map(|clip| clip.clone().to_owned());
-    let restores = push_group_impl(canvas, group, filter);
+    let restores = push_group_impl(canvas, group, filter, backdrop.as_ref());
     state
         .group_stack
         .push(GroupFrame::Direct { restores, clip });

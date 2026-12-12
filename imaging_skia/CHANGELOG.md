@@ -12,6 +12,11 @@ The latest release notes for `imaging_skia` are for [0.0.2](#002-2026-12-01).
 
 ## [Unreleased]
 
+### Added
+
+- Isolated groups can filter pixels already drawn in their immediate parent. The filtered
+  backdrop combines with the isolated foreground before masking, clipping and compositing.
+
 ### Changed
 
 - `SkiaCpuRenderer::render_scene` and `render_scene_into` return `SceneRenderError` with

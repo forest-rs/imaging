@@ -624,6 +624,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             active.depth += 1;
             return;
         }
+        if !group.backdrop_filters.is_empty() {
+            self.error.get_or_insert(Error::UnsupportedBackdropFilter);
+            self.group_frames.push(GroupFrame::Empty);
+            return;
+        }
         let mask_scene = group.mask.as_ref().map(|mask| mask.mask.scene);
         if mask_scene.is_some_and(Scene::has_external_images) {
             self.error = Some(Error::UnsupportedExternalImage);

@@ -265,6 +265,8 @@ pub enum Error {
     UnsupportedGlyphBlend,
     /// A filter configuration could not be translated.
     UnsupportedFilter,
+    /// The requested backdrop filters cannot be rendered.
+    UnsupportedBackdropFilter,
     /// Luminance masks are not supported by this backend yet.
     UnsupportedMask,
     /// Blurred rounded rectangle parameters cannot be represented by the native renderer.
@@ -296,6 +298,9 @@ impl core::fmt::Display for Error {
                 f.write_str("Vello hybrid does not support destructive glyph blending")
             }
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedBackdropFilter => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
+            }
             Self::UnsupportedMask => f.write_str("Vello hybrid does not support luminance masks"),
             Self::UnsupportedBlurredRoundedRect => f.write_str(
                 "Vello hybrid cannot represent these blurred rounded rectangle parameters",
@@ -840,6 +845,9 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         }
         Error::UnsupportedGlyphBlend => {
             TextureRendererError::Unsupported(RenderUnsupportedError::Glyph)
+        }
+        Error::UnsupportedBackdropFilter => {
+            TextureRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
         }
         Error::UnsupportedFilter => {
             TextureRendererError::Unsupported(RenderUnsupportedError::Filter)
