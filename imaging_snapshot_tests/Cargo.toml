@@ -10,7 +10,7 @@ readme = "README.md"
 publish = false
 
 [dependencies]
-imaging = { features = ["std"], workspace = true }
+imaging = { features = ["glyph-bounds", "std"], workspace = true }
 imaging_skia = { optional = true, workspace = true }
 imaging_tiny_skia = { optional = true, workspace = true }
 imaging_vello = { optional = true, workspace = true }

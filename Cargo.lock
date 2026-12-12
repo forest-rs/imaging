@@ -1221,6 +1221,7 @@ version = "0.0.2"
 dependencies = [
  "kurbo",
  "peniko",
+ "skrifa 0.50.0",
 ]
 
 [[package]]

@@ -67,6 +67,11 @@ impl Scene {
     /// of spread on each destination axis. Kernels can extend beyond this rectangle.
     /// Backdrop effects and effects that paint transparent input still need an output
     /// limit such as a clip. Never discard draws or size a render target from an estimate.
+    ///
+    /// The optional `glyph-bounds` feature uses Skrifa's glyph extents at the recorded
+    /// variation coordinates. It applies baseline snapping and allows one device pixel
+    /// for hinting differences. Missing metrics or a disabled feature leave text unknown
+    /// unless an enclosing clip or filter region supplies a bound.
     pub fn estimate_paint_bounds(&self) -> Result<PaintBoundsEstimate, ValidationError> {
         Ok(match self.bounds(Mode::Estimate)? {
             PaintBounds::Empty => PaintBoundsEstimate::Empty,
@@ -241,6 +246,13 @@ fn draw_bounds(draw: &Draw, mode: Mode) -> PaintBounds {
         } if composite.blend.compose == Compose::SrcOver => {
             geometry_bounds(shape, *transform, Some(stroke))
         }
+        Draw::GlyphRun(run) if run.glyphs.is_empty() => PaintBounds::Empty,
+        #[cfg(feature = "glyph-bounds")]
+        Draw::GlyphRun(run)
+            if mode == Mode::Estimate && run.composite.blend.compose == Compose::SrcOver =>
+        {
+            estimate_glyphs(run)
+        }
         Draw::BlurredRoundedRect(draw) if draw.composite.blend.compose == Compose::SrcOver => {
             PaintBounds::transformed(draw.rect, draw.transform).blurred(
                 draw.transform,
@@ -255,6 +267,63 @@ fn draw_bounds(draw: &Draw, mode: Mode) -> PaintBounds {
         | Draw::GlyphRun(_)
         | Draw::BlurredRoundedRect(_) => PaintBounds::Unknown,
     }
+}
+
+#[cfg(feature = "glyph-bounds")]
+fn estimate_glyphs(run: &super::GlyphRun) -> PaintBounds {
+    use crate::GlyphStyle;
+    use skrifa::{Font, GlyphId, font::NormalizedCoord};
+
+    let (data, _) = run.font.data.clone().into_raw_parts();
+    let Some(mut font) = Font::new(data, run.font.index) else {
+        return PaintBounds::Unknown;
+    };
+    if !run.normalized_coords.is_empty() {
+        font = font
+            .instance_builder()
+            .normalized_coords(
+                run.normalized_coords
+                    .iter()
+                    .copied()
+                    .map(NormalizedCoord::from_bits),
+            )
+            .build();
+    }
+    let metrics = font.glyph_metrics().scaled_f32(run.font_size);
+    let glyph_transform = run.glyph_transform.unwrap_or(Affine::IDENTITY);
+    let stroke = match &run.style {
+        GlyphStyle::Fill => None,
+        GlyphStyle::Stroke(stroke) => Some(stroke),
+    };
+    let borrowed = run.as_ref();
+    let mut bounds = PaintBounds::Empty;
+    for glyph in &run.glyphs {
+        let Some(ink) = metrics.extents(GlyphId::new(glyph.id)) else {
+            return PaintBounds::Unknown;
+        };
+        if ink.width == 0. && ink.height == 0. {
+            continue;
+        }
+        // Bearings are y-up, but height extends down from the top bearing.
+        let x = f64::from(ink.x_bearing);
+        let y = -f64::from(ink.y_bearing);
+        let rect = Rect::new(x, y, x + f64::from(ink.width), y + f64::from(ink.height))
+            .inflate(run.font_embolden.x, run.font_embolden.y);
+        // Embolden in glyph space and stroke in run space.
+        let offset = Vec2::new(f64::from(glyph.x), f64::from(borrowed.baseline_y(glyph.y)));
+        let positioned = glyph_transform.transform_rect_bbox(rect) + offset;
+        bounds = bounds.union(geometry_bounds(
+            &Geometry::Rect(positioned),
+            run.transform,
+            stroke,
+        ));
+    }
+    if let PaintBounds::Bounded(rect) = bounds
+        && run.pixel_snap.hints()
+    {
+        return PaintBounds::Bounded(rect.inflate(1., 1.));
+    }
+    bounds
 }
 
 fn clip_bounds(clip: &Clip) -> PaintBounds {
@@ -528,6 +597,33 @@ mod tests {
                 Ok(PaintBoundsEstimate::Unknown)
             );
         }
+    }
+
+    #[test]
+    fn missing_glyph_metrics_need_an_output_limit() {
+        use super::super::{Glyph, GlyphRun};
+        use peniko::{Blob, FontData};
+
+        let mut scene = Scene::new();
+        let mut run = GlyphRun::new(FontData::new(Blob::from(Vec::new()), 0));
+        run.glyphs.push(Glyph {
+            id: 1,
+            x: 0.,
+            y: 0.,
+        });
+        scene.draw(Draw::GlyphRun(run));
+        assert_eq!(
+            scene.estimate_paint_bounds(),
+            Ok(PaintBoundsEstimate::Unknown)
+        );
+        let clip = Rect::new(1., 2., 3., 4.);
+        let mut clipped = Scene::new();
+        Painter::new(&mut clipped).with_fill_clip(clip, |p| p.replay(&scene));
+        assert_eq!(
+            clipped.estimate_paint_bounds(),
+            Ok(PaintBoundsEstimate::Estimated(clip))
+        );
+        assert_eq!(clipped.paint_bounds(), Ok(PaintBounds::Bounded(clip)));
     }
 
     #[test]

@@ -13,14 +13,16 @@ categories = ["graphics", "rendering", "no-std"]
 [dependencies]
 kurbo.workspace = true
 peniko.workspace = true
+skrifa = { default-features = false, optional = true, version = "0.50.0" }
 
 [lints]
 workspace = true
 
 [features]
 default = ["std"]
-std = ["kurbo/std", "peniko/std"]
-libm = ["kurbo/libm", "peniko/libm"]
+std = ["kurbo/std", "peniko/std", "skrifa?/std"]
+libm = ["kurbo/libm", "peniko/libm", "skrifa?/libm"]
+glyph-bounds = ["dep:skrifa"]
 
 [package.metadata.docs.rs]
 all-features = true
