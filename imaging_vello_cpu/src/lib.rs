@@ -104,6 +104,8 @@ pub enum Error {
     UnsupportedExternalImage,
     /// A filter configuration could not be translated.
     UnsupportedFilter,
+    /// The requested backdrop filters cannot be rendered.
+    UnsupportedBackdropFilter,
     /// An internal invariant was violated.
     Internal(&'static str),
 }
@@ -116,6 +118,9 @@ impl core::fmt::Display for Error {
                 core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
             }
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
+            Self::UnsupportedBackdropFilter => {
+                core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
+            }
             Self::Internal(message) => write!(f, "Vello CPU renderer error: {message}"),
         }
     }
@@ -664,6 +669,9 @@ fn map_image_renderer_error(error: Error) -> ImageRendererError {
         Error::UnsupportedExternalImage => {
             ImageRendererError::Unsupported(RenderUnsupportedError::ExternalImage)
         }
+        Error::UnsupportedBackdropFilter => {
+            ImageRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
+        }
         Error::UnsupportedFilter => ImageRendererError::Unsupported(RenderUnsupportedError::Filter),
         Error::Internal("image target dimensions do not match renderer output") => {
             ImageRendererError::Target(ImageTargetError::InvalidTarget(
@@ -840,6 +848,10 @@ impl PaintSink for VelloCpuRenderer {
         if self.error.is_some() {
             return;
         }
+        if !group.backdrop_filters.is_empty() {
+            self.set_error_once(Error::UnsupportedBackdropFilter);
+            return;
+        }
         let FilterEffectsRef::Chain(filters) = group.filters else {
             self.set_error_once(Error::UnsupportedFilter);
             return;
@@ -1006,6 +1018,22 @@ mod tests {
     };
     use kurbo::Rect;
     use peniko::Color;
+
+    #[test]
+    fn rendering_reports_unsupported_backdrop_filters() {
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).with_group(
+            GroupRef::new().with_backdrop_filters(&[Filter::blur(1.0)]),
+            |_| {},
+        );
+
+        assert!(matches!(
+            ImageRenderer::render_source(&mut VelloCpuRenderer::new(8, 8), &mut &scene, 8, 8),
+            Err(ImageRendererError::Unsupported(
+                RenderUnsupportedError::BackdropFilter
+            ))
+        ));
+    }
 
     fn masked_scene(mode: MaskMode) -> Scene {
         let mut mask = Scene::new();

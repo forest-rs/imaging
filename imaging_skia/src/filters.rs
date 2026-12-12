@@ -80,6 +80,7 @@ fn build_filter_chain(filters: &[Filter]) -> Option<sk::ImageFilter> {
     current
 }
 
+#[derive(Debug)]
 pub(super) struct GroupFilter {
     filter: sk::ImageFilter,
     transform: Affine,
@@ -92,16 +93,8 @@ pub(super) fn build_group_filter(
     record_picture: &mut filter_graph::PictureRecorder<'_>,
 ) -> Result<Option<GroupFilter>, Error> {
     let filter = match effects {
-        FilterEffectsRef::Chain([]) => return Ok(None),
         FilterEffectsRef::Chain(filters) => {
-            let (filter, transform) = build_transformed_filter_chain(filters, transform);
-            GroupFilter {
-                filter: filter.ok_or(Error::UnsupportedFilter)?,
-                transform,
-                srgb: filters
-                    .iter()
-                    .any(|filter| matches!(filter, Filter::ColorMatrix { .. })),
-            }
+            return build_group_filter_chain(filters, transform, Error::UnsupportedFilter);
         }
         FilterEffectsRef::Graph(graph) => {
             let matrix = affine_to_matrix(transform);
@@ -118,6 +111,59 @@ pub(super) fn build_group_filter(
         }
     };
     Ok(Some(filter))
+}
+
+pub(super) fn build_backdrop_filter(
+    filters: &[Filter],
+    transform: Affine,
+) -> Result<Option<GroupFilter>, Error> {
+    build_group_filter_chain(filters, transform, Error::UnsupportedBackdropFilter)
+}
+
+fn build_group_filter_chain(
+    filters: &[Filter],
+    transform: Affine,
+    unsupported: Error,
+) -> Result<Option<GroupFilter>, Error> {
+    if filters.is_empty() {
+        return Ok(None);
+    }
+    let (filter, transform) = build_transformed_filter_chain(filters, transform);
+    Ok(Some(GroupFilter {
+        filter: filter.ok_or(unsupported)?,
+        transform,
+        srgb: filters
+            .iter()
+            .any(|filter| matches!(filter, Filter::ColorMatrix { .. })),
+    }))
+}
+
+pub(super) fn save_group_layer(
+    canvas: &sk::Canvas,
+    paint: &sk::Paint,
+    backdrop: Option<&GroupFilter>,
+    bounds: Option<&sk::Rect>,
+) {
+    let color_space = backdrop
+        .filter(|filter| filter.srgb)
+        .map(|_| sk::ColorSpace::new_srgb());
+    let mut layer = sk::canvas::SaveLayerRec::default().paint(paint);
+    if let Some(backdrop) = backdrop {
+        set_matrix(canvas, backdrop.transform);
+        layer = layer.backdrop(&backdrop.filter);
+    } else {
+        set_matrix(canvas, Affine::IDENTITY);
+        if let Some(bounds) = bounds {
+            layer = layer.bounds(bounds);
+        }
+    }
+    if let Some(color_space) = color_space.as_ref() {
+        layer = layer
+            .color_space(color_space)
+            .flags(sk::canvas::SaveLayerFlags::F16_COLOR_TYPE);
+    }
+    canvas.save_layer(&layer);
+    set_matrix(canvas, Affine::IDENTITY);
 }
 
 pub(super) fn save_filter_layer(canvas: &sk::Canvas, filter: &GroupFilter) {

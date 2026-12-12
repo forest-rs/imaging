@@ -452,6 +452,9 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         Error::UnsupportedExternalImage => {
             TextureRendererError::Unsupported(RenderUnsupportedError::ExternalImage)
         }
+        Error::UnsupportedBackdropFilter => {
+            TextureRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
+        }
         Error::UnsupportedFilter => {
             TextureRendererError::Unsupported(RenderUnsupportedError::Filter)
         }

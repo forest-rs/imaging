@@ -282,6 +282,24 @@ fn groups_clipped_beyond_the_surface_keep_their_destination_origin() {
 }
 
 #[test]
+fn rejects_backdrop_filters_in_mask_scenes() {
+    let mut scene = Scene::new();
+    let mask = Painter::<Scene>::record_mask(MaskMode::Alpha, |p| {
+        p.with_group(
+            GroupRef::new().with_backdrop_filters(&[Filter::blur(1.0)]),
+            |_| {},
+        );
+    });
+    Painter::new(&mut scene).with_group(GroupRef::new().with_mask(mask.as_ref()), |p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 8.0, 8.0), Color::WHITE);
+    });
+    assert!(matches!(
+        TinySkiaRenderer::new().render_scene(&scene, 8, 8),
+        Err(Error::UnsupportedBackdropFilter)
+    ));
+}
+
+#[test]
 fn unrepresentable_filter_transform_returns_unsupported_and_recovers() {
     let mut scene = Scene::new();
     Painter::new(&mut scene).with_group(

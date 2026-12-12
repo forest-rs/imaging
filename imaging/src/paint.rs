@@ -255,17 +255,20 @@ impl<'a> ClipRef<'a> {
 
 /// Borrowed isolated group payload.
 ///
-/// The group renders its content in isolation, applies its filters, then applies
-/// the mask and isolated clip. Group opacity and blending apply once to that result.
+/// The group filters its isolated content, then draws it over any filtered backdrop.
+/// The mask and isolated clip apply to the combined result before group compositing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupRef<'a> {
     /// Optional isolated clip applied to the group result.
     pub clip: Option<ClipRef<'a>>,
     /// Optional retained mask applied to the group result before compositing.
     pub mask: Option<AppliedMaskRef<'a>>,
-    /// Filters applied before the mask, isolated clip, and compositing.
+    /// Filters applied only to the isolated foreground content.
     pub filters: FilterEffectsRef<'a>,
-    /// Maps filter user-space coordinates to the destination coordinate system.
+    /// Filters applied to parent-layer pixels as they exist at the start of the group.
+    /// The filtered pixels form the backdrop underneath the foreground content.
+    pub backdrop_filters: &'a [Filter],
+    /// Maps foreground and backdrop filter coordinates to the destination.
     ///
     /// Defaults to identity. Transformed replay prefixes this transform along with the content.
     /// Filter geometry and any embedded filter scenes stay in filter-local coordinates.
@@ -282,6 +285,7 @@ impl<'a> GroupRef<'a> {
             clip: None,
             mask: None,
             filters: FilterEffectsRef::Chain(&[]),
+            backdrop_filters: &[],
             filter_transform: Affine::IDENTITY,
             composite: Composite::default(),
         }
@@ -326,7 +330,19 @@ impl<'a> GroupRef<'a> {
         self
     }
 
-    /// Set the transform from filter user space to destination coordinates.
+    /// Filter already-drawn pixels in the immediate parent layer behind this group.
+    ///
+    /// The backdrop can sample outside the group's isolated clip. The current canvas
+    /// clip limits the result, and the isolated clip and mask further limit the
+    /// combined foreground and backdrop before compositing into the parent. An empty
+    /// chain leaves the group backdrop transparent.
+    #[must_use]
+    pub fn with_backdrop_filters(mut self, filters: &'a [Filter]) -> Self {
+        self.backdrop_filters = filters;
+        self
+    }
+
+    /// Set the transform from foreground and backdrop filter space to the destination.
     #[must_use]
     pub fn with_filter_transform(mut self, transform: Affine) -> Self {
         self.filter_transform = transform;
@@ -348,6 +364,7 @@ impl<'a> GroupRef<'a> {
             clip: self.clip.map(ClipRef::to_owned),
             mask: self.mask.map(|mask| mask.into_owned_with(define_mask)),
             filters: self.filters.to_owned(),
+            backdrop_filters: self.backdrop_filters.to_vec(),
             filter_transform: self.filter_transform,
             composite: self.composite,
         }
@@ -1176,6 +1193,7 @@ impl Group {
             clip: self.clip.as_ref().map(Clip::as_ref),
             mask,
             filters: self.filters.as_ref(),
+            backdrop_filters: &self.backdrop_filters,
             filter_transform: self.filter_transform,
             composite: self.composite,
         })
@@ -1445,6 +1463,7 @@ mod tests {
                 }),
                 mask: None,
                 filters: FilterEffectsRef::Chain(&[]),
+                backdrop_filters: &[],
                 filter_transform: Affine::translate((5.0, 6.0)),
                 composite: Composite::default(),
             }
@@ -1540,6 +1559,7 @@ mod tests {
             }),
             mask: None,
             filters: crate::filter::FilterEffects::Chain(vec![Filter::offset(2.0, 3.0)]),
+            backdrop_filters: vec![Filter::blur(2.0)],
             filter_transform: Affine::scale(2.0),
             composite: Composite::default(),
         });
@@ -1615,6 +1635,7 @@ mod tests {
                 }),
                 mask: None,
                 filters: crate::filter::FilterEffects::Chain(vec![Filter::offset(2.0, 3.0)]),
+                backdrop_filters: vec![Filter::blur(2.0)],
                 filter_transform: transform * Affine::scale(2.0),
                 composite: Composite::default(),
             }

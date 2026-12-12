@@ -183,6 +183,8 @@ pub enum RenderUnsupportedError {
     ExternalImage,
     /// A filter configuration could not be translated for the active backend.
     Filter,
+    /// The active backend cannot render the requested backdrop filters.
+    BackdropFilter,
     /// A mask mode or masking primitive is unsupported by the active backend.
     Mask,
     /// Glyph rendering requested a blend mode or transform unsupported by the active backend.
@@ -200,6 +202,7 @@ impl core::fmt::Display for RenderUnsupportedError {
             Self::AntiAliasing => f.write_str("backend cannot disable antialiasing per draw"),
             Self::ImageBrush => f.write_str("backend does not support image brushes"),
             Self::Filter => f.write_str("backend does not support this filter"),
+            Self::BackdropFilter => f.write_str("backend does not support this backdrop filter"),
             Self::Mask => f.write_str("backend does not support this mask"),
             Self::Glyph => f.write_str("backend does not support this glyph operation"),
             Self::BlurredRoundedRect => {

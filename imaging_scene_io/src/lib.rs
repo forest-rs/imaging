@@ -758,6 +758,12 @@ impl PaintSink for EncodingSink<'_, '_> {
             clip: group.clip.map(clip_ref_to_dto),
             mask,
             filters,
+            backdrop_filters: group
+                .backdrop_filters
+                .iter()
+                .copied()
+                .map(FilterDto::from)
+                .collect(),
             filter_transform: group.filter_transform,
             composite: group.composite.into(),
         }));
@@ -1025,6 +1031,12 @@ fn decode_group(
                 FilterEffects::Graph(Box::new(graph.restore(decoder, depth)?))
             }
         },
+        backdrop_filters: group
+            .backdrop_filters
+            .iter()
+            .copied()
+            .map(Into::into)
+            .collect(),
         filter_transform: group.filter_transform,
         composite: group.composite.into(),
     })

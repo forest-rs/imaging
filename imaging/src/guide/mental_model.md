@@ -43,3 +43,26 @@ Use [`crate::GroupRef::with_filters`] for a sequence of effects or
 [`crate::GroupRef::with_filter_graph`] for effects with branching inputs. To mask combined
 content, use [`crate::Painter::with_masked_group`] with a drawing that supplies alpha or
 luminance. Check backend support before relying on a particular effect or mask mode.
+
+To blur the drawing behind a panel and keep the panel's contents sharp, use
+[`crate::GroupRef::with_backdrop_filters`]. Skia samples the immediate parent layer when
+the group opens. The blur can read pixels outside the panel, but the group's isolated
+clip limits where the result appears.
+
+```rust
+use imaging::{ClipRef, Filter, GroupRef, Painter, record::Scene};
+use kurbo::Rect;
+use peniko::Color;
+
+let mut scene = Scene::new();
+let mut painter = Painter::new(&mut scene);
+painter.fill_rect(Rect::new(0., 0., 50., 60.), Color::BLACK);
+painter.fill_rect(Rect::new(50., 0., 100., 60.), Color::WHITE);
+let panel = Rect::new(20., 10., 80., 50.);
+painter.with_group(
+    GroupRef::new()
+        .with_clip(ClipRef::fill(panel))
+        .with_backdrop_filters(&[Filter::blur(4.)]),
+    |p| p.fill_rect(Rect::new(48., 20., 52., 40.), Color::WHITE),
+);
+```

@@ -49,6 +49,24 @@ fn preserves_contexts_across_archive_roundtrip() {
 }
 
 #[test]
+fn preserves_backdrop_filters_across_archive_roundtrip() {
+    let mut scene = record::Scene::new();
+    let bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
+    let mut painter = Painter::new(&mut scene);
+    painter.fill_rect(bounds, Color::BLACK);
+    painter.with_group(
+        GroupRef::new()
+            .with_clip(imaging::ClipRef::fill(bounds))
+            .with_filters(&[Filter::blur(1.0)])
+            .with_backdrop_filters(&[Filter::offset(2.0, 0.0), Filter::blur(2.0)])
+            .with_filter_transform(Affine::scale(2.0)),
+        |group| group.fill_rect(bounds, Color::WHITE),
+    );
+
+    assert_eq!(scene, zip_roundtrip(&scene).to_scene().unwrap());
+}
+
+#[test]
 fn inventories_nested_draws_and_context_locations() {
     let mut scene = record::Scene::new();
     let root_context = ContextRef::label("surface", None);

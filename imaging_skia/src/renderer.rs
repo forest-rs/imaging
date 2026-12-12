@@ -223,6 +223,9 @@ pub(super) fn map_image_renderer_error(error: Error) -> ImageRendererError {
         Error::UnsupportedExternalImage => {
             ImageRendererError::Unsupported(RenderUnsupportedError::ExternalImage)
         }
+        Error::UnsupportedBackdropFilter => {
+            ImageRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
+        }
         Error::UnsupportedFilter => ImageRendererError::Unsupported(RenderUnsupportedError::Filter),
         Error::UnsupportedGlyphTransform => {
             ImageRendererError::Unsupported(RenderUnsupportedError::Glyph)

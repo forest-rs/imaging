@@ -901,6 +901,11 @@ where
                 .mask
                 .as_ref()
                 .is_none_or(|mask| self.validate_group_mask(mask, mask_scene_checked))
+            && group.backdrop_filters.iter().all(|filter| {
+                self.check(filter_is_valid(filter, group.filter_transform), || {
+                    ValidationErrorKind::InvalidFilter
+                })
+            })
             && match group.filters {
                 FilterEffectsRef::Chain(filters) => filters.iter().all(|filter| {
                     self.check(filter_is_valid(filter, group.filter_transform), || {

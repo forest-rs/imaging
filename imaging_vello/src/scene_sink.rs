@@ -364,6 +364,10 @@ impl PaintSink for VelloSceneSink<'_> {
         if self.error.is_some() {
             return;
         }
+        if !group.backdrop_filters.is_empty() {
+            self.set_error_once(Error::UnsupportedBackdropFilter);
+            return;
+        }
         if !group.filters.is_empty() {
             self.set_error_once(Error::UnsupportedFilter);
             return;
