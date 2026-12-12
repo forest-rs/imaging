@@ -6,7 +6,10 @@ use kurbo::{Affine, Cap, Join, Rect, Stroke, Vec2};
 use peniko::Compose;
 
 use super::{Clip, Command, Draw, Geometry, Group, Scene, ValidationError};
-use crate::{Filter, filter::FilterEffects};
+use crate::{
+    Filter,
+    filter::{EdgeMode, FilterEffects},
+};
 
 /// Conservative geometric extent of a recording in scene coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +21,25 @@ pub enum PaintBounds {
     Bounded(Rect),
     /// No finite bound was established. Keep the scene when culling.
     Unknown,
+}
+
+/// Approximate output extent for inspection and previews.
+///
+/// An estimate may omit visible pixels. Use [`Scene::paint_bounds`] for culling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PaintBoundsEstimate {
+    /// No geometric output.
+    Empty,
+    /// Estimated extent in scene coordinates.
+    Estimated(Rect),
+    /// The recording did not provide enough information to estimate a rectangle.
+    Unknown,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Conservative,
+    Estimate,
 }
 
 impl Scene {
@@ -35,13 +57,32 @@ impl Scene {
     ///
     /// After validation, the walk uses space proportional to nesting depth. Nothing is cached.
     pub fn paint_bounds(&self) -> Result<PaintBounds, ValidationError> {
+        self.bounds(Mode::Conservative)
+    }
+
+    /// Estimate the output extent for previews and diagnostics.
+    ///
+    /// This uses the same validation, transforms and clipping as [`Self::paint_bounds`].
+    /// For Gaussian blurs and soft shadows it estimates three standard deviations
+    /// of spread on each destination axis. Kernels can extend beyond this rectangle.
+    /// Backdrop effects and effects that paint transparent input still need an output
+    /// limit such as a clip. Never discard draws or size a render target from an estimate.
+    pub fn estimate_paint_bounds(&self) -> Result<PaintBoundsEstimate, ValidationError> {
+        Ok(match self.bounds(Mode::Estimate)? {
+            PaintBounds::Empty => PaintBoundsEstimate::Empty,
+            PaintBounds::Bounded(rect) => PaintBoundsEstimate::Estimated(rect),
+            PaintBounds::Unknown => PaintBoundsEstimate::Unknown,
+        })
+    }
+
+    fn bounds(&self, mode: Mode) -> Result<PaintBounds, ValidationError> {
         self.validate()?;
         let mut stack = Vec::new();
         let mut output = PaintBounds::Empty;
         for command in self.commands() {
             match *command {
                 Command::PushContext(_) | Command::PopContext => {}
-                Command::Draw(id) => output = output.union(draw_bounds(self.draw_op(id))),
+                Command::Draw(id) => output = output.union(draw_bounds(self.draw_op(id), mode)),
                 Command::PushClip(_) | Command::PushGroup(_) => {
                     stack.push((command, output));
                     output = PaintBounds::Empty;
@@ -50,7 +91,7 @@ impl Scene {
                     let (open, parent) = stack.pop().expect("validated scope");
                     output = parent.union(match *open {
                         Command::PushClip(id) => output.intersect(clip_bounds(self.clip(id))),
-                        Command::PushGroup(id) => group_bounds(self.group(id), output),
+                        Command::PushGroup(id) => group_bounds(self.group(id), output, mode),
                         _ => unreachable!(),
                     });
                 }
@@ -79,7 +120,7 @@ impl PaintBounds {
         }
     }
 
-    fn filtered(self, filter: Filter, transform: Affine) -> Self {
+    fn filtered(self, filter: Filter, transform: Affine, mode: Mode) -> Self {
         if filter.can_paint_transparent_black() {
             return Self::Unknown;
         }
@@ -87,7 +128,7 @@ impl PaintBounds {
             return self;
         };
         let [a, b, c, d, ..] = transform.as_coeffs();
-        let offset = |dx, dy| {
+        let offset = |rect: Rect, dx, dy| {
             let delta = Vec2::new(a * dx + c * dy, b * dx + d * dy);
             // A renderer may quantize each offset independently.
             let moved = (rect + delta.floor()).union(rect + delta.ceil());
@@ -98,21 +139,53 @@ impl PaintBounds {
             }
         };
         match filter {
-            Filter::Offset { dx, dy } => offset(dx, dy),
+            Filter::Offset { dx, dy } => offset(rect, dx, dy),
+            Filter::ColorMatrix { .. } => self,
             Filter::Blur {
-                std_deviation_x: 0.,
-                std_deviation_y: 0.,
-                ..
-            }
-            | Filter::ColorMatrix { .. } => self,
+                std_deviation_x,
+                std_deviation_y,
+                edge_mode,
+            } => self.blurred(transform, std_deviation_x, std_deviation_y, edge_mode, mode),
             Filter::DropShadow {
                 dx,
                 dy,
-                std_deviation_x: 0.,
-                std_deviation_y: 0.,
+                std_deviation_x,
+                std_deviation_y,
                 ..
-            } => self.union(offset(dx, dy)),
-            Filter::Blur { .. } | Filter::DropShadow { .. } | Filter::Flood { .. } => Self::Unknown,
+            } => {
+                let shadow = offset(rect, dx, dy).blurred(
+                    transform,
+                    std_deviation_x,
+                    std_deviation_y,
+                    EdgeMode::None,
+                    mode,
+                );
+                self.union(shadow)
+            }
+            Filter::Flood { .. } => Self::Unknown,
+        }
+    }
+
+    fn blurred(self, transform: Affine, sx: f64, sy: f64, edge: EdgeMode, mode: Mode) -> Self {
+        let Self::Bounded(rect) = self else {
+            return self;
+        };
+        if sx == 0.0 && sy == 0.0 {
+            return self;
+        }
+        if mode == Mode::Conservative || edge != EdgeMode::None {
+            return Self::Unknown;
+        }
+        // The lengths of the transformed kernel's rows give the marginal
+        // standard deviations even when the two axes are correlated.
+        let [a, b, c, d, ..] = transform.as_coeffs();
+        let x = Vec2::new(a * sx, c * sy).hypot();
+        let y = Vec2::new(b * sx, d * sy).hypot();
+        let expanded = rect.inflate(3.0 * x, 3.0 * y);
+        if expanded.is_finite() {
+            Self::Bounded(expanded)
+        } else {
+            Self::Unknown
         }
     }
 
@@ -126,7 +199,7 @@ impl PaintBounds {
     }
 }
 
-fn group_bounds(group: &Group, content: PaintBounds) -> PaintBounds {
+fn group_bounds(group: &Group, content: PaintBounds, mode: Mode) -> PaintBounds {
     // Some operators modify the destination even where the source is transparent.
     if group.composite.blend.compose != Compose::SrcOver {
         return PaintBounds::Unknown;
@@ -134,7 +207,7 @@ fn group_bounds(group: &Group, content: PaintBounds) -> PaintBounds {
     let output = if group.backdrop_filters.is_empty() {
         match &group.filters {
             FilterEffects::Chain(chain) => chain.iter().fold(content, |bounds, filter| {
-                bounds.filtered(*filter, group.filter_transform)
+                bounds.filtered(*filter, group.filter_transform, mode)
             }),
             FilterEffects::Graph(graph) => {
                 PaintBounds::transformed(graph.region, group.filter_transform)
@@ -149,7 +222,7 @@ fn group_bounds(group: &Group, content: PaintBounds) -> PaintBounds {
     }
 }
 
-fn draw_bounds(draw: &Draw) -> PaintBounds {
+fn draw_bounds(draw: &Draw, mode: Mode) -> PaintBounds {
     match draw {
         Draw::Fill {
             shape,
@@ -168,10 +241,14 @@ fn draw_bounds(draw: &Draw) -> PaintBounds {
         } if composite.blend.compose == Compose::SrcOver => {
             geometry_bounds(shape, *transform, Some(stroke))
         }
-        Draw::BlurredRoundedRect(draw)
-            if draw.composite.blend.compose == Compose::SrcOver && draw.std_dev == 0.0 =>
-        {
-            PaintBounds::transformed(draw.rect, draw.transform)
+        Draw::BlurredRoundedRect(draw) if draw.composite.blend.compose == Compose::SrcOver => {
+            PaintBounds::transformed(draw.rect, draw.transform).blurred(
+                draw.transform,
+                draw.std_dev,
+                draw.std_dev,
+                EdgeMode::None,
+                mode,
+            )
         }
         Draw::Fill { .. }
         | Draw::Stroke { .. }
@@ -395,6 +472,62 @@ mod tests {
             filtered(&[Filter::blur(2.)], Affine::IDENTITY, Some(source)).paint_bounds(),
             Ok(PaintBounds::Unknown)
         );
+    }
+
+    #[test]
+    fn estimates_keep_blur_and_shadow_spread_out_of_culling_bounds() {
+        let source = Rect::new(0., 0., 10., 10.);
+        let transform = Affine::new([0., 2., -3., 0., 100., 200.]);
+        let scene = filtered(
+            &[
+                Filter::blur_xy(1., 2.),
+                Filter::DropShadow {
+                    dx: 5.,
+                    dy: 4.,
+                    std_deviation_x: 1.,
+                    std_deviation_y: 0.,
+                    color: Color::BLACK,
+                },
+            ],
+            transform,
+            Some(source),
+        );
+        assert_eq!(scene.paint_bounds(), Ok(PaintBounds::Unknown));
+        // Blur grows the source by (18, 6). Shadow moves by (-12, 10)
+        // and grows by (0, 6) before union with the source.
+        assert_eq!(
+            scene.estimate_paint_bounds(),
+            Ok(PaintBoundsEstimate::Estimated(Rect::new(
+                -30., -6., 28., 32.
+            )))
+        );
+    }
+
+    #[test]
+    fn estimates_respect_kernel_orientation_and_output_limits() {
+        let source = Rect::new(0., 0., 10., 10.);
+        let transform = Affine::new([3., 0., 4., 1., 0., 0.]);
+        let scene = filtered(&[Filter::blur(1.)], transform, Some(source));
+        assert_eq!(
+            scene.estimate_paint_bounds(),
+            Ok(PaintBoundsEstimate::Estimated(Rect::new(
+                -15., -3., 25., 13.
+            )))
+        );
+        for filter in [
+            Filter::flood(Color::BLACK),
+            Filter::Blur {
+                std_deviation_x: 1.,
+                std_deviation_y: 2.,
+                edge_mode: EdgeMode::Wrap,
+            },
+        ] {
+            let scene = filtered(&[filter], transform, Some(source));
+            assert_eq!(
+                scene.estimate_paint_bounds(),
+                Ok(PaintBoundsEstimate::Unknown)
+            );
+        }
     }
 
     #[test]

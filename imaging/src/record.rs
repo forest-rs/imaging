@@ -8,7 +8,7 @@
 
 mod bounds;
 
-pub use bounds::PaintBounds;
+pub use bounds::{PaintBounds, PaintBoundsEstimate};
 
 use alloc::{boxed::Box, string::String, vec::Vec};
 
