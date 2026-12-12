@@ -11,7 +11,10 @@
     feature = "vello_hybrid"
 ))]
 
-use imaging::{GlyphPixelSnap, ImageRenderer, Painter, RgbaImage, record::Scene};
+use imaging::{
+    GlyphPixelSnap, ImageRenderer, Painter, RgbaImage,
+    record::{PaintBounds, PaintBoundsEstimate, Scene},
+};
 use kurbo::{Affine, Vec2};
 use peniko::{Blob, Color, FontData};
 use skrifa::MetadataProvider as _;
@@ -57,7 +60,28 @@ fn render(
         .transform(transform)
         .glyph_transform(glyph_transform)
         .fill_glyphs([imaging::record::Glyph { id, x: 0.0, y: 0.0 }]);
-    renderer.render_source(&mut &scene, 128, 128).unwrap()
+    let image = renderer.render_source(&mut &scene, 128, 128).unwrap();
+    let PaintBoundsEstimate::Estimated(rect) = scene.estimate_paint_bounds().unwrap() else {
+        panic!("expected estimated glyph extents");
+    };
+    assert_eq!(
+        scene.paint_bounds().unwrap(),
+        PaintBounds::Unknown,
+        "estimated glyphs must not become culling bounds"
+    );
+    let [left, top, right, bottom] = bounds(&image);
+    // Compare ink edges to ink edges. The hinted estimate includes an extra
+    // device pixel on each side, independently of the scale of the run.
+    let ink = if hint { rect.inflate(-1., -1.) } else { rect };
+    let edges = [ink.x0, ink.y0, ink.x1, ink.y1];
+    for (estimated, actual) in edges.into_iter().zip([left, top, right + 1, bottom + 1]) {
+        assert!(
+            (estimated - f64::from(actual)).abs() <= 2.0,
+            "estimate {rect:?}, rendered {:?}, hint={hint}",
+            bounds(&image)
+        );
+    }
+    image
 }
 
 fn bounds(image: &RgbaImage) -> [i32; 4] {
@@ -76,6 +100,55 @@ fn bounds(image: &RgbaImage) -> [i32; 4] {
     }
     assert!(bounds[2] >= bounds[0], "glyph must render");
     bounds
+}
+
+#[test]
+fn glyph_estimates_apply_stroke_and_hinting_in_their_own_spaces() {
+    use imaging::GlyphStyle;
+    use imaging::record::{Draw, Glyph, GlyphRun};
+    use kurbo::{Join, Stroke};
+    let mut run = GlyphRun::new(font().clone());
+    run.glyphs.push(Glyph {
+        id: 36,
+        x: 1.,
+        y: 10.25,
+    });
+    run.glyph_transform = Some(Affine::scale(4.));
+    run.transform = Affine::scale(2.);
+    let estimate = |run: &GlyphRun| {
+        let mut scene = Scene::new();
+        scene.draw(Draw::GlyphRun(run.clone()));
+        let PaintBoundsEstimate::Estimated(rect) = scene.estimate_paint_bounds().unwrap() else {
+            panic!("expected estimated ink");
+        };
+        rect
+    };
+    let fill = estimate(&run);
+    run.pixel_snap = GlyphPixelSnap::Baseline;
+    let snapped = estimate(&run);
+    assert_eq!(snapped, fill + Vec2::new(0., 0.5), "snap after scaling");
+    run.pixel_snap = GlyphPixelSnap::Hinted;
+    assert_eq!(
+        estimate(&run),
+        snapped.inflate(1., 1.),
+        "hinting allowance is in device pixels"
+    );
+    run.style = GlyphStyle::Stroke(Stroke::new(2.).with_join(Join::Round));
+    assert_eq!(
+        estimate(&run),
+        snapped.inflate(3., 3.),
+        "stroke expands in run space"
+    );
+    run.glyphs.push(Glyph {
+        id: 36,
+        x: 61.,
+        y: 10.25,
+    });
+    assert_eq!(
+        estimate(&run).x1,
+        snapped.x1 + 123.,
+        "include all glyph origins"
+    );
 }
 
 fn expansion(
@@ -418,6 +491,17 @@ fn tiny_skia_reuses_only_the_requested_font_instance() {
     // The second axis of Roboto Flex is weight.
     let regular = draw(&[]);
     let bold = draw(&[0, 16_384]);
+    let estimate = |scene: &Scene| {
+        let PaintBoundsEstimate::Estimated(rect) = scene.estimate_paint_bounds().unwrap() else {
+            panic!("expected an estimate for the variable face in the collection");
+        };
+        rect
+    };
+    assert_ne!(
+        estimate(&regular),
+        estimate(&bold),
+        "glyph metrics must follow the weight axis"
+    );
     let mut renderer = TinySkiaRenderer::new();
     let first = renderer.render_scene(&regular, 56, 56).unwrap();
     let expected = TinySkiaRenderer::new().render_scene(&bold, 56, 56).unwrap();

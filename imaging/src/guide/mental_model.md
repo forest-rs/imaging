@@ -29,6 +29,17 @@ Use [`crate::with_context!`] for a labeled scope with a source location, or
 Validation errors and diagnostics can report the active scopes. Context is also preserved
 when you [capture a recording](crate::guide::captures).
 
+## Choose bounds for the task
+
+Use [`crate::record::Scene::paint_bounds`] to find the geometric extent of a recording.
+Keep scenes with unknown bounds when culling. Allow for device-space rounding and
+antialiasing, and account separately for filter inputs outside the output region.
+
+For a preview or inspection, [`crate::record::Scene::estimate_paint_bounds`] also
+estimates the spread of blurs and soft shadows. Enable the `glyph-bounds` feature on
+`imaging` to include glyph ink at the recorded font size and variation settings.
+Rendered pixels can fall outside an estimate.
+
 ## Check the drawing and the renderer
 
 A valid scene can ask for a filter that a backend does not support or reference an external image
