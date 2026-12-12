@@ -247,7 +247,7 @@ impl<'a> VelloSceneSink<'a> {
         // Vello absorbs the run's uniform scale when hinting, but leaves the
         // embolden amount unchanged. Express expansion at that absorbed size.
         let [a, b, c, d, _, _] = glyph_run.transform.as_coeffs();
-        let embolden_scale = if glyph_run.hint && a == d && b == 0.0 && c == 0.0 {
+        let embolden_scale = if glyph_run.pixel_snap.hints() && a == d && b == 0.0 && c == 0.0 {
             a
         } else {
             1.0
@@ -261,7 +261,7 @@ impl<'a> VelloSceneSink<'a> {
             .font_embolden(vello::FontEmbolden::new(kurbo::Diagonal2::new(
                 embolden.x, embolden.y,
             )))
-            .hint(glyph_run.hint)
+            .hint(glyph_run.pixel_snap.hints())
             .normalized_coords(glyph_run.normalized_coords)
             .brush(&paint);
         let builder = builder.brush_transform(glyph_run.brush_transform);
@@ -270,7 +270,7 @@ impl<'a> VelloSceneSink<'a> {
         let glyphs = glyphs.map(|glyph| VelloGlyph {
             id: glyph.id,
             x: glyph.x,
-            y: glyph.y,
+            y: glyph_run.baseline_y(glyph.y),
         });
         let style = match glyph_run.style {
             GlyphStyle::Fill => peniko::StyleRef::Fill(Fill::NonZero),

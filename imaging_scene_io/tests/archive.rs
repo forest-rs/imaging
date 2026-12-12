@@ -138,7 +138,7 @@ fn preserves_glyph_runs_and_strokes() {
         painter
             .glyphs(&font, Color::BLACK)
             .font_size(18.0)
-            .hint(true)
+            .pixel_snap(imaging::GlyphPixelSnap::Hinted)
             .normalized_coords(&[120, -40])
             .brush_transform(Some(Affine::translate((2.0, 3.0))))
             .font_embolden(Vec2::new(0.9, 1.5))
@@ -146,6 +146,7 @@ fn preserves_glyph_runs_and_strokes() {
         painter
             .glyphs(&font, Color::BLACK)
             .font_size(18.0)
+            .pixel_snap(imaging::GlyphPixelSnap::Baseline)
             .stroke_glyphs(&Stroke::new(1.0), glyphs);
         painter
             .stroke(

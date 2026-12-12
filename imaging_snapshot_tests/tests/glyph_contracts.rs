@@ -11,7 +11,7 @@
     feature = "vello_hybrid"
 ))]
 
-use imaging::{ImageRenderer, Painter, RgbaImage, record::Scene};
+use imaging::{GlyphPixelSnap, ImageRenderer, Painter, RgbaImage, record::Scene};
 use kurbo::{Affine, Vec2};
 use peniko::{Blob, Color, FontData};
 use skrifa::MetadataProvider as _;
@@ -48,7 +48,11 @@ fn render(
     Painter::new(&mut scene)
         .glyphs(font, Color::WHITE)
         .font_size(32.0)
-        .hint(hint)
+        .pixel_snap(if hint {
+            GlyphPixelSnap::Hinted
+        } else {
+            GlyphPixelSnap::None
+        })
         .font_embolden(amount)
         .transform(transform)
         .glyph_transform(glyph_transform)
@@ -181,7 +185,7 @@ fn brush_and_opacity(renderer: &mut dyn ImageRenderer) {
         |p| {
             p.glyphs(font, &image)
                 .font_size(32.0)
-                .hint(true)
+                .pixel_snap(GlyphPixelSnap::Hinted)
                 .font_embolden(Vec2::new(3.0, 2.0))
                 .transform(Affine::translate((24.0, 70.0)))
                 .brush_transform(Some(Affine::scale(16.0)))
@@ -302,6 +306,38 @@ fn opacity_sources(renderer: &mut dyn ImageRenderer) {
     }
 }
 
+fn baseline_snapping(renderer: &mut dyn ImageRenderer) {
+    let mut render = |mode, y| {
+        let mut scene = Scene::new();
+        Painter::new(&mut scene)
+            .glyphs(font(), Color::WHITE)
+            .font_size(23.)
+            .pixel_snap(mode)
+            .transform(Affine::translate((16.25, 51.25)) * Affine::scale(1.5))
+            .fill_glyphs([imaging::record::Glyph { id: 36, x: 0.5, y }]);
+        renderer.render_source(&mut &scene, 128, 128).unwrap()
+    };
+    // 51.25 + 1.5 * 0.25 = 51.625, which snaps to 52 (run-space y=0.5).
+    let aligned = render(GlyphPixelSnap::None, 0.5);
+    let fractional = render(GlyphPixelSnap::None, 0.25);
+    assert!(
+        fractional != aligned,
+        "fractional positions must move glyph coverage"
+    );
+    assert!(
+        render(GlyphPixelSnap::Baseline, 0.25) == aligned,
+        "baseline-only must preserve unhinted outlines and horizontal placement"
+    );
+    assert!(
+        render(GlyphPixelSnap::Hinted, 0.25) == render(GlyphPixelSnap::Hinted, 0.5),
+        "hinted baselines must snap"
+    );
+    assert!(
+        render(GlyphPixelSnap::None, 0.25) == fractional,
+        "snap state must not leak"
+    );
+}
+
 macro_rules! backend_tests {
     ($backend:ident, $renderer:expr) => {
         mod $backend {
@@ -314,6 +350,10 @@ macro_rules! backend_tests {
             #[test]
             fn opacity_sources() {
                 check(super::opacity_sources);
+            }
+            #[test]
+            fn baseline_snapping() {
+                check(super::baseline_snapping);
             }
             #[test]
             fn brush_and_opacity() {
@@ -365,7 +405,7 @@ fn tiny_skia_reuses_only_the_requested_font_instance() {
         Painter::new(&mut scene)
             .glyphs(&font, Color::BLACK)
             .font_size(42.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .normalized_coords(coords)
             .transform(Affine::translate((4.0, 48.0)))
             .fill_glyphs([imaging::record::Glyph {

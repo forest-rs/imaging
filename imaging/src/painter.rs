@@ -5,7 +5,7 @@
 
 use core::borrow::Borrow;
 
-use crate::{AntiAliasing, BrushRef, ImageBrushRef};
+use crate::{AntiAliasing, BrushRef, GlyphPixelSnap, ImageBrushRef};
 use kurbo::{Affine, BezPath, CubicBez, Line, QuadBez, Rect, RoundedRect, Stroke, Vec2};
 
 use crate::{
@@ -208,7 +208,7 @@ where
     /// - per-glyph transform: `None`
     /// - brush transform: `None`
     /// - font size: `16.0`
-    /// - hinting: `false`
+    /// - pixel snapping: [`GlyphPixelSnap::None`]
     /// - normalized variation coordinates: `&[]`
     /// - compositing: [`Composite::default()`]
     pub fn glyphs<'b>(
@@ -225,7 +225,7 @@ where
             anti_aliasing: AntiAliasing::default(),
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
-            hint: false,
+            pixel_snap: GlyphPixelSnap::None,
             normalized_coords: &[],
             brush: brush.into(),
             composite: Composite::default(),
@@ -956,7 +956,7 @@ pub struct GlyphRunBuilder<'a, S: ?Sized> {
     anti_aliasing: AntiAliasing,
     font_size: f32,
     font_embolden: Vec2,
-    hint: bool,
+    pixel_snap: GlyphPixelSnap,
     normalized_coords: &'a [NormalizedCoord],
     brush: BrushRef<'a>,
     composite: Composite,
@@ -1005,9 +1005,9 @@ where
         self
     }
 
-    /// Set whether hinting is enabled.
-    pub fn hint(mut self, hint: bool) -> Self {
-        self.hint = hint;
+    /// Set baseline snapping and outline hinting. Defaults to [`GlyphPixelSnap::None`].
+    pub fn pixel_snap(mut self, pixel_snap: GlyphPixelSnap) -> Self {
+        self.pixel_snap = pixel_snap;
         self
     }
 
@@ -1057,7 +1057,7 @@ where
                 anti_aliasing: self.anti_aliasing,
                 font_size: self.font_size,
                 font_embolden: self.font_embolden,
-                hint: self.hint,
+                pixel_snap: self.pixel_snap,
                 normalized_coords: self.normalized_coords,
                 style,
                 brush: self.brush,

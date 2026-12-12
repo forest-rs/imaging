@@ -468,7 +468,7 @@ fn draw_solid_color_glyphs_into_layer<'a>(
                 .scale_context
                 .builder(font_ref)
                 .size(run.font_size)
-                .hint(run.hint)
+                .hint(run.pixel_snap.hints())
                 .normalized_coords(run.normalized_coords)
                 .build()
                 .scale_outline(glyph_id)
@@ -501,7 +501,7 @@ fn draw_solid_color_glyphs_into_layer<'a>(
             font_size: scaled_font_size,
             x: glyph_x,
             y: glyph_y,
-            hint: run.hint,
+            hint: run.pixel_snap.hints(),
             embolden,
             skew,
         });
@@ -513,7 +513,7 @@ fn draw_solid_color_glyphs_into_layer<'a>(
                 color: brush_color,
                 font_ref,
                 font_size: scaled_font_size,
-                hint: run.hint,
+                hint: run.pixel_snap.hints(),
                 embolden,
                 skew,
                 offset_x: new_x + f32::from(cache_key.x_bin) / 8.0,
@@ -663,7 +663,12 @@ pub(super) fn draw_glyphs_into_layer<'a>(
     run: &GlyphRunRef<'a>,
     glyphs: impl Iterator<Item = imaging::record::Glyph> + 'a,
 ) {
-    let glyphs: Vec<_> = glyphs.collect();
+    let glyphs: Vec<_> = glyphs
+        .map(|mut glyph| {
+            glyph.y = run.baseline_y(glyph.y);
+            glyph
+        })
+        .collect();
     if glyphs.is_empty() {
         return;
     }
