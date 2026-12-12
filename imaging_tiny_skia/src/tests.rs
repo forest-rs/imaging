@@ -756,6 +756,7 @@ fn glyph_cache_key_preserves_subpixel_bins() {
     let (cache_key, x, y) = GlyphCacheKey::new(GlyphKeyInput {
         font_blob_id: 1,
         font_index: 0,
+        normalized_coords: None,
         glyph_id: 7,
         font_size: 13.0,
         x: 12.2,

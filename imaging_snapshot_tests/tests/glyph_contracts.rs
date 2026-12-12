@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Rendered contracts for synthetic glyph emboldening.
+//! Rendered contracts for glyph runs.
 
 #![cfg(any(
     feature = "tiny_skia",
@@ -264,3 +264,42 @@ use imaging_snapshot_tests::gpu;
 backend_tests!(vello, gpu::vello());
 #[cfg(feature = "vello_hybrid")]
 backend_tests!(vello_hybrid, gpu::vello_hybrid());
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn tiny_skia_reuses_only_the_requested_font_instance() {
+    use imaging_tiny_skia::TinySkiaRenderer;
+
+    let collection = include_bytes!("../../test_assets/fonts/NotoSans-RobotoFlex-test.ttc");
+    let font = FontData::new(Blob::from(collection.to_vec()), 1);
+    let draw = |coords: &[i16]| {
+        let mut scene = Scene::new();
+        Painter::new(&mut scene)
+            .glyphs(&font, Color::BLACK)
+            .font_size(42.0)
+            .hint(true)
+            .normalized_coords(coords)
+            .transform(Affine::translate((4.0, 48.0)))
+            .fill_glyphs([imaging::record::Glyph {
+                id: 36,
+                x: 0.0,
+                y: 0.0,
+            }]);
+        scene
+    };
+    // The second axis of Roboto Flex is weight.
+    let regular = draw(&[]);
+    let bold = draw(&[0, 16_384]);
+    let mut renderer = TinySkiaRenderer::new();
+    let first = renderer.render_scene(&regular, 56, 56).unwrap();
+    let expected = TinySkiaRenderer::new().render_scene(&bold, 56, 56).unwrap();
+    assert!(first != expected, "weight must change the glyph");
+    assert!(
+        renderer.render_scene(&bold, 56, 56).unwrap() == expected,
+        "reused renderer must respect weight"
+    );
+    assert!(
+        renderer.render_scene(&regular, 56, 56).unwrap() == first,
+        "switching back must recover the regular glyph"
+    );
+}
