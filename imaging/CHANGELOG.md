@@ -14,6 +14,9 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Use `Painter::replay_transformed` to place recorded content within a painter scope
+  and `GroupRef::opacity` to fade a group as a whole. Existing calls need no changes.
+
 - Backend authors can replace local raster cache keys with
   `render::ImageDataKey::from(&image_data)`. This key does not keep pixels alive.
   Existing callers need no changes.

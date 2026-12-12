@@ -277,6 +277,24 @@ fn check_source_validation(renderer: &mut dyn ImageRenderer) {
 
 fn check_alpha_mask_contract(renderer: &mut dyn ImageRenderer) {
     check_source_validation(renderer);
+
+    // Two placements overlap in the middle. Group opacity must be applied once,
+    // including in the overlap, when streaming directly to the renderer.
+    let mut tile = Scene::new();
+    Painter::new(&mut tile).fill_rect(Rect::new(0., 0., 8., 8.), Color::WHITE);
+    let mut frame = |sink: &mut dyn imaging::PaintSink| {
+        Painter::new(sink).with_group(GroupRef::opacity(0.5), |p| {
+            p.replay_transformed(&tile, Affine::translate((2., 0.)));
+            p.replay_transformed(&tile, Affine::translate((6., 0.)));
+        });
+    };
+    let image = renderer.render_source(&mut frame, 16, 8).unwrap();
+    for (i, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
+        let x = i % 16;
+        let alpha = if (2..14).contains(&x) { 128 } else { 0 };
+        assert!(pixel[3].abs_diff(alpha) <= 1, "pixel {i}: {pixel:?}");
+    }
+
     let mut isolated = Scene::new();
     let mut p = Painter::new(&mut isolated);
     p.fill_rect(SURFACE, Color::from_rgb8(0, 0, 255));

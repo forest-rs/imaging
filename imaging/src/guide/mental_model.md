@@ -29,6 +29,33 @@ Use [`crate::with_context!`] for a labeled scope with a source location, or
 Validation errors and diagnostics can report the active scopes. Context is also preserved
 when you [capture a recording](crate::guide::captures).
 
+## Composite recordings directly
+
+A [`crate::RenderSource`] closure can draw a frame from cached scenes without recording
+a second copy. For example, draw a panel at the window scale and fade its contents as
+one isolated group. In `scale * placement`, placement acts first, so the window
+scale also applies to the layer's translation.
+
+```rust
+use imaging::{GroupRef, PaintSink, Painter, kurbo::Affine, record::Scene};
+
+# let panel = Scene::new();
+let scale = Affine::scale(2.0);
+let placement = Affine::translate((12.0, 8.0));
+let mut frame = |sink: &mut dyn PaintSink| {
+    let mut painter = Painter::new(sink);
+    painter.with_group(GroupRef::opacity(0.6), |p| {
+        p.replay_transformed(&panel, scale * placement);
+    });
+};
+# fn accepts_source(_: &mut dyn imaging::RenderSource) {}
+# accepts_source(&mut frame);
+```
+
+Pass `&mut frame` to the renderer in place of a combined scene. To include a background,
+paint it before the group. An immediate source is checked as it paints. Use a retained
+scene when the complete frame needs validation before drawing starts.
+
 ## Repeat a scene as a brush
 
 Use [`crate::Pattern`] to repeat a tile across a fill, stroke or glyph run.

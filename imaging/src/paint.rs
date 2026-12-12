@@ -291,6 +291,16 @@ impl<'a> GroupRef<'a> {
         }
     }
 
+    /// Create an isolated group that composites its contents at the given opacity.
+    ///
+    /// The default blend mode applies `alpha` once to the combined result, including
+    /// where draws overlap. The group remains isolated even at full opacity.
+    /// Validation rejects nonfinite values and values outside `0..=1`.
+    #[must_use]
+    pub fn opacity(alpha: f32) -> Self {
+        Self::new().with_composite(Composite::new(peniko::BlendMode::default(), alpha))
+    }
+
     /// Set the isolated clip applied to the group result.
     #[must_use]
     pub fn with_clip(mut self, clip: ClipRef<'a>) -> Self {
