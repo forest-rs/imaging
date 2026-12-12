@@ -123,7 +123,7 @@ pub mod validation;
 
 pub use brush::{Brush, BrushRef, ImageBrush, ImageBrushRef, Pattern};
 pub use filter::Filter;
-pub use image::{ExternalImage, Image, ImageRef};
+pub use image::{ExternalImage, Image, ImageFit, ImagePlacement, ImageRef};
 pub use paint::{
     AntiAliasing, AppliedMaskRef, ClipRef, ContextKindRef, ContextRef, ContextValueRef, DrawRef,
     FillRef, GeometryRef, GlyphPixelSnap, GlyphRunRef, GlyphStyle, GroupRef, MaskRef, PaintSink,

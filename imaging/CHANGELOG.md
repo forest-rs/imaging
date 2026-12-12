@@ -46,6 +46,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
   `GroupRef::with_backdrop_filters`. Skia and TinySkia support backdrop chains.
   Unsupported effects return `RenderUnsupportedError::BackdropFilter` through the renderer traits.
 
+- Use `Painter::draw_image_in(&image, bounds)` for a centered, aspect-preserving fit.
+  Pass an `ImagePlacement` for cropping, alignment or other fit modes. Existing
+  `draw_image` calls keep their explicit transforms.
+
 ### Changed
 
 - Recording a group reuses an equal mask definition without first copying the mask scene.

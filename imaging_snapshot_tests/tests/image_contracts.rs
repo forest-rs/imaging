@@ -72,6 +72,48 @@ fn check_raster_contract(mut render: impl FnMut(&Scene) -> RgbaImage) {
     }
 }
 
+// Check the complete output, including untouched margins and both crop edges.
+fn check_image_placement(renderer: &mut dyn imaging::ImageRenderer) {
+    use imaging::{ImageBrush, ImageFit, ImagePlacement};
+    use kurbo::Rect;
+    use peniko::{ImageQuality, ImageSampler};
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    let brush = ImageBrush::new(ImageData {
+        data: Blob::new(Arc::new([RED, BLUE].concat())),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        width: 2,
+        height: 1,
+    })
+    .with_sampler(ImageSampler::new().with_quality(ImageQuality::Low));
+    let mut scene = Scene::new();
+    let mut painter = Painter::new(&mut scene);
+    // Use an opaque background so the uncovered pixels have defined RGB values.
+    painter.fill_rect(Rect::new(0., 0., 14., 6.), peniko::Color::WHITE);
+    painter.draw_image_in(&brush, Rect::new(1., 1., 5., 5.));
+    painter.draw_image_in(
+        &brush,
+        ImagePlacement::new(Rect::new(6., 1., 10., 5.), ImageFit::Cover).align(1., 0.5),
+    );
+    painter.draw_image_in(
+        &brush,
+        ImagePlacement::new(Rect::new(11., 1., 13., 5.), ImageFit::Stretch)
+            .source(Rect::new(0., 0., 1., 1.)),
+    );
+    let image = renderer.render_source(&mut &scene, 14, 6).unwrap();
+    for (index, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
+        let (x, y) = (index % 14, index / 14);
+        let expected = match (x, y) {
+            (1..=2, 2..=3) | (11..=12, 1..=4) => RED,
+            (3..=4, 2..=3) | (6..=9, 1..=4) => BLUE,
+            _ => [255; 4],
+        };
+        assert_eq!(*pixel, expected, "pixel ({x}, {y})");
+    }
+}
+
 #[cfg(any(feature = "tiny_skia", feature = "vello_cpu", feature = "skia"))]
 fn check_external_rejection(renderer: &mut dyn imaging::ImageRenderer) {
     use imaging::render::{ImageRendererError, RenderUnsupportedError};
@@ -115,6 +157,7 @@ fn check_external_rejection(renderer: &mut dyn imaging::ImageRenderer) {
 fn tiny_skia_raster_images() {
     let mut renderer = imaging_tiny_skia::TinySkiaRenderer::new();
     check_raster_contract(|scene| renderer.render_scene(scene, 2, 2).unwrap());
+    check_image_placement(&mut renderer);
     check_external_rejection(&mut renderer);
 }
 
@@ -123,6 +166,7 @@ fn tiny_skia_raster_images() {
 fn vello_cpu_raster_images() {
     let mut renderer = imaging_vello_cpu::VelloCpuRenderer::default();
     check_raster_contract(|scene| renderer.render_scene(scene, 2, 2).unwrap());
+    check_image_placement(&mut renderer);
     check_external_rejection(&mut renderer);
 }
 
@@ -131,6 +175,7 @@ fn vello_cpu_raster_images() {
 fn skia_raster_images() {
     let mut renderer = imaging_skia::SkiaCpuRenderer::new();
     check_raster_contract(|scene| renderer.render_scene(scene, 2, 2).unwrap());
+    check_image_placement(&mut renderer);
     check_external_rejection(&mut renderer);
 }
 
@@ -140,6 +185,7 @@ fn check_gpu_raster_images<R: imaging_wgpu::TextureRenderer>() {
         return;
     };
     check_raster_contract(|mut scene| renderer.render_source(&mut scene, 2, 2).unwrap());
+    check_image_placement(&mut renderer);
 }
 
 #[test]
