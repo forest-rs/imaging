@@ -25,6 +25,7 @@ The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12
 
 ### Changed
 
+- Reuse texture IDs across scenes and avoid scanning previously drawn textures for each image.
 - `VelloHybridRenderer::encode_scene` returns `SceneRenderError<Error>` with authored
   scopes, including those in masks. Match `failure.error` to handle a specific Vello
   Hybrid error.

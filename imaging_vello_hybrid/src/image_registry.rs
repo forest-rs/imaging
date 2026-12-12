@@ -6,11 +6,13 @@ use imaging::render::ImageDataKey;
 use peniko::ImageData;
 use std::collections::VecDeque;
 use std::sync::Arc;
+use vello_common::TextureId;
 use vello_common::paint::ImageSource;
 use vello_common::pixmap::Pixmap;
 
 #[derive(Debug)]
 pub(crate) struct ImageTexture {
+    pub(crate) id: TextureId,
     pub(crate) binding: ImageTextureBinding,
     pub(crate) may_have_transparency: bool,
 }
@@ -27,6 +29,7 @@ pub(crate) enum ImageTextureBinding {
 
 #[derive(Debug)]
 pub(crate) struct HybridImageRegistry {
+    next_id: u64,
     live: VecDeque<RegisteredImage>,
     bytes_used: u64,
     max_bytes: u64,
@@ -41,10 +44,20 @@ impl Default for HybridImageRegistry {
 impl HybridImageRegistry {
     pub(crate) fn new(max_bytes: u64) -> Self {
         Self {
+            next_id: 0,
             live: VecDeque::new(),
             bytes_used: 0,
             max_bytes,
         }
+    }
+
+    // A texture keeps its ID across scenes and draw order changes. Luminance masks
+    // allocate downwards from u64::MAX, so reserve the upper half for them.
+    pub(crate) fn allocate_id(&mut self) -> TextureId {
+        assert!(self.next_id < 1 << 63, "exhausted texture IDs");
+        let id = TextureId(self.next_id);
+        self.next_id += 1;
+        id
     }
 
     pub(crate) fn begin_upload_session<'a>(
@@ -131,6 +144,7 @@ impl HybridImageUploadSession<'_> {
             view_formats: &[],
         });
         let image = Arc::new(ImageTexture {
+            id: self.registry.allocate_id(),
             binding: ImageTextureBinding::View(
                 texture.create_view(&wgpu::TextureViewDescriptor::default()),
             ),

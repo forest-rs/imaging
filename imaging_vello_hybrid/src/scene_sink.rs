@@ -16,6 +16,7 @@ use imaging::{
 };
 use kurbo::{Affine, Shape as _};
 use peniko::{Brush, ImageBrush};
+use std::collections::HashMap;
 use std::sync::Arc;
 use vello_common::TextureId;
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
@@ -26,9 +27,9 @@ pub struct VelloHybridSceneSink<'a> {
     scene: &'a mut vello_gpu::Scene,
     level: vello_gpu::Level,
     masks: &'a mut Vec<LuminanceMask>,
-    external_bindings:
-        Option<&'a std::collections::HashMap<imaging::ExternalImage, Arc<ImageTexture>>>,
-    images: &'a mut Vec<Arc<ImageTexture>>,
+    external_bindings: Option<&'a HashMap<imaging::ExternalImage, Arc<ImageTexture>>>,
+    images: &'a mut HashMap<TextureId, Arc<ImageTexture>>,
+    last_texture: Option<TextureId>,
     scene_renderer: &'a mut Option<Arc<()>>,
     finished: bool,
     resources: SceneSinkResources<'a>,
@@ -161,6 +162,7 @@ impl<'a> VelloHybridSceneSink<'a> {
             masks: &mut scene.masks,
             external_bindings: None,
             images: &mut scene.images,
+            last_texture: None,
             scene_renderer: &mut scene.renderer,
             finished: false,
             resources: SceneSinkResources::Owned(Box::default()),
@@ -200,6 +202,7 @@ impl<'a> VelloHybridSceneSink<'a> {
             masks: &mut scene.masks,
             external_bindings: Some(&state.external_images),
             images: &mut scene.images,
+            last_texture: None,
             scene_renderer: &mut scene.renderer,
             finished: false,
             resources: SceneSinkResources::Borrowed(&mut state.resources),
@@ -339,19 +342,13 @@ impl<'a> VelloHybridSceneSink<'a> {
 
     fn retain_texture(&mut self, binding: Arc<ImageTexture>) -> ImageSource {
         let may_have_transparency = binding.may_have_transparency;
-        let index = self
-            .images
-            .iter()
-            .position(|held| Arc::ptr_eq(held, &binding))
-            .unwrap_or_else(|| {
-                self.images.push(binding);
-                self.images.len() - 1
-            });
-        ImageSource::external_texture(
-            TextureId(index as u64),
-            TextureRegion::Full,
-            may_have_transparency,
-        )
+        let id = binding.id;
+        // Adjacent draws often share a tile or sprite sheet.
+        if self.last_texture != Some(id) {
+            self.images.entry(id).or_insert(binding);
+            self.last_texture = Some(id);
+        }
+        ImageSource::external_texture(id, TextureRegion::Full, may_have_transparency)
     }
 
     fn geometry_to_path(&self, geom: GeometryRef<'_>) -> kurbo::BezPath {

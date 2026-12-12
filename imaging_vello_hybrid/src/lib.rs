@@ -486,6 +486,7 @@ impl VelloHybridRenderer {
         self.state.external_images.insert(
             image.clone(),
             Arc::new(ImageTexture {
+                id: self.state.image_registry.allocate_id(),
                 binding: ImageTextureBinding::External {
                     texture: texture.clone(),
                     width,
@@ -690,8 +691,7 @@ impl VelloHybridRenderer {
             }
         }
         let mut bindings = TextureBindings::new();
-        for (index, image) in scene.images.iter().enumerate() {
-            let id = vello_common::TextureId(index as u64);
+        for (&id, image) in &scene.images {
             match &image.binding {
                 ImageTextureBinding::View(view) => bindings.insert(id, view.clone()),
                 ImageTextureBinding::External {
@@ -1033,6 +1033,7 @@ impl imaging_wgpu::TextureImageRenderer for VelloHybridRenderer {
         self.state.external_images.insert(
             image.clone(),
             Arc::new(ImageTexture {
+                id: self.state.image_registry.allocate_id(),
                 binding: ImageTextureBinding::View(
                     texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 ),
@@ -1504,10 +1505,50 @@ mod tests {
         let second = renderer.encode_scene(&scene, 8, 4).unwrap();
         assert_eq!(first.images.len(), 1);
         assert_eq!(second.images.len(), 1);
-        assert!(Arc::ptr_eq(&first.images[0], &second.images[0]));
+        let (&id, texture) = first.images.iter().next().unwrap();
+        assert!(Arc::ptr_eq(texture, &second.images[&id]));
         let image = renderer.render(&second, 8, 4).unwrap();
         assert_eq!(&image.data[4..8], &[255, 0, 0, 128]);
         assert_eq!(&image.data[20..24], &[255, 0, 0, 64]);
+    }
+
+    #[test]
+    fn texture_ids_follow_uploads_across_draw_order_changes() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let red = [255, 0, 0, 255];
+        let blue = [0, 0, 255, 255];
+        let [a, b] = [red, blue].map(|rgba| ImageData {
+            data: Blob::new(Arc::new(rgba)),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width: 1,
+            height: 1,
+        });
+        let mut encode = |left: &ImageData, right: &ImageData| {
+            let mut scene = Scene::new();
+            let mut painter = Painter::new(&mut scene);
+            painter.draw_image(left, kurbo::Affine::IDENTITY);
+            painter.draw_image(right, kurbo::Affine::translate((1.0, 0.0)));
+            painter.draw_image(left, kurbo::Affine::translate((2.0, 0.0)));
+            renderer.encode_scene(&scene, 3, 1).unwrap()
+        };
+        let first = encode(&a, &b);
+        let second = encode(&b, &a);
+        assert_eq!(first.images.len(), 2);
+        assert_eq!(second.images.len(), 2);
+        for (id, texture) in &first.images {
+            assert!(Arc::ptr_eq(texture, &second.images[id]));
+        }
+        assert_eq!(
+            renderer.render(&second, 3, 1).unwrap().data,
+            [blue, red, blue].concat()
+        );
+        assert_eq!(
+            renderer.render(&first, 3, 1).unwrap().data,
+            [red, blue, red].concat()
+        );
     }
 
     #[test]
@@ -1528,7 +1569,7 @@ mod tests {
             return;
         };
         let mut scene = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
-        let image = Arc::downgrade(&scene.images[0]);
+        let image = Arc::downgrade(scene.images.values().next().unwrap());
         renderer.clear_cached_images();
         assert!(image.upgrade().is_some());
         scene.reset();
@@ -1544,7 +1585,7 @@ mod tests {
         };
         renderer.state.image_registry = HybridImageRegistry::new(0);
         let scene = retained_image_scene(&mut renderer, [255, 0, 0, 255]);
-        let image = Arc::downgrade(&scene.images[0]);
+        let image = Arc::downgrade(scene.images.values().next().unwrap());
         drop(scene);
         let _new = retained_image_scene(&mut renderer, [0, 0, 255, 255]);
         assert!(image.upgrade().is_none());
