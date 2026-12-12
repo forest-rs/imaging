@@ -752,6 +752,171 @@ fn skia_rotated_anisotropic_blur() {
     }
 }
 
+#[cfg(any(feature = "tiny_skia", feature = "skia"))]
+fn check_backdrop(renderer: &mut dyn ImageRenderer) {
+    use imaging::{ClipRef, Filter};
+
+    let red = Color::from_rgb8(255, 0, 0);
+    let blue = Color::from_rgb8(0, 0, 255);
+    let panel = Rect::new(8., 0., 12., 8.);
+    // Read outside the output clip, keep foreground filters separate, and
+    // apply the mask and group opacity to the combined result exactly once.
+    let mask = Painter::<Scene>::record_mask(MaskMode::Alpha, |p| {
+        p.fill_rect(Rect::new(7., 0., 10., 8.), Color::WHITE);
+    });
+    let mut scene = Scene::new();
+    let mut p = Painter::new(&mut scene);
+    p.fill_rect(SURFACE, Color::WHITE);
+    p.with_group(
+        GroupRef::new().with_clip(ClipRef::fill(Rect::new(3., 0., 14., 8.))),
+        |p| {
+            p.fill_rect(Rect::new(4., 0., 8., 8.), red);
+            p.with_group(
+                GroupRef::new()
+                    .with_clip(ClipRef::fill(panel))
+                    .with_mask(mask.as_ref())
+                    .with_filter_transform(Affine::scale(2.))
+                    .with_backdrop_filters(&[Filter::offset(1., 0.), Filter::offset(1., 0.)])
+                    .with_filters(&[Filter::offset(0.5, 0.)])
+                    .with_composite(Composite::new(Compose::SrcOver.into(), 0.5)),
+                |p| p.fill_rect(Rect::new(8., 0., 9., 8.), blue),
+            );
+        },
+    );
+    let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
+    let row = &image.data[4 * 16 * 4..];
+    for (x, expected) in [
+        (7, [255_u8, 0, 0, 255]),
+        (8, [255, 128, 128, 255]),
+        (9, [128, 128, 255, 255]),
+        (10, [255; 4]),
+    ] {
+        let pixel = &row[x * 4..x * 4 + 4];
+        assert!(
+            pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
+            "backdrop x={x} got {pixel:?}, expected {expected:?}"
+        );
+    }
+
+    // The graph crops only its own foreground, leaving the rest of the panel
+    // backed by the filtered parent. A nested group must close inside the graph.
+    let graph = FilterGraph {
+        region: Rect::new(8., 0., 10., 8.),
+        primitives: vec![FilterPrimitive {
+            subregion: None,
+            color_space: FilterColorSpace::Srgb,
+            kind: FilterPrimitiveKind::Offset {
+                input: FilterInput::SourceGraphic,
+                offset: kurbo::Vec2::new(1., 0.),
+            },
+        }],
+        output: FilterInput::Result(FilterId(0)),
+    };
+    let mut scene = Scene::new();
+    let mut p = Painter::new(&mut scene);
+    p.fill_rect(SURFACE, Color::WHITE);
+    p.fill_rect(Rect::new(4., 0., 8., 8.), red);
+    p.with_group(
+        GroupRef::new()
+            .with_clip(ClipRef::fill(panel))
+            .with_backdrop_filters(&[Filter::offset(4., 0.)])
+            .with_filter_graph(&graph),
+        |p| {
+            p.with_group(GroupRef::new(), |p| {
+                p.fill_rect(Rect::new(8., 0., 9., 8.), blue);
+            });
+        },
+    );
+    p.fill_rect(Rect::new(13., 0., 14., 8.), Color::BLACK);
+    let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
+    let row = &image.data[4 * 16 * 4..];
+    assert_eq!(&row[9 * 4..10 * 4], &[0, 0, 255, 255], "graph output");
+    assert_eq!(
+        &row[11 * 4..12 * 4],
+        &[255, 0, 0, 255],
+        "outside graph, inside panel"
+    );
+    assert_eq!(
+        &row[13 * 4..14 * 4],
+        &[0, 0, 0, 255],
+        "later draws reach the parent"
+    );
+
+    // The inner backdrop samples the isolated foreground. Red pixels from the
+    // root are visible through it, but must never enter its filter input.
+    let mut scene = Scene::new();
+    let mut p = Painter::new(&mut scene);
+    p.fill_rect(SURFACE, Color::WHITE);
+    p.fill_rect(Rect::new(4., 0., 8., 8.), red);
+    p.with_group(
+        GroupRef::new().with_backdrop_filters(&[Filter::offset(0., 0.)]),
+        |p| {
+            p.fill_rect(Rect::new(4., 0., 6., 8.), blue);
+            p.with_group(
+                GroupRef::new()
+                    .with_clip(ClipRef::fill(panel))
+                    .with_backdrop_filters(&[Filter::offset(4., 0.)]),
+                |_| {},
+            );
+        },
+    );
+    let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
+    let row = &image.data[4 * 16 * 4..];
+    assert_eq!(&row[8 * 4..9 * 4], &[0, 0, 255, 255], "inner foreground");
+    assert_eq!(&row[10 * 4..11 * 4], &[255; 4], "isolated from the root");
+
+    // An empty foreground can still paint. Source-over composites the
+    // filtered half-opaque red over the unchanged half-opaque parent.
+    let mut scene = Scene::new();
+    let mut p = Painter::new(&mut scene);
+    p.fill_rect(SURFACE, Color::from_rgba8(255, 0, 0, 128));
+    p.with_group(
+        GroupRef::new()
+            .with_clip(ClipRef::fill(panel))
+            .with_backdrop_filters(&[Filter::offset(1., 0.)]),
+        |_| {},
+    );
+    let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
+    assert_eq!(image.data[7 * 4 + 3], 128, "outside the panel");
+    assert_eq!(
+        image.data[8 * 4 + 3],
+        192,
+        "composite filtered alpha over parent"
+    );
+
+    // A clear in the foreground must leave the filtered parent visible.
+    let mut scene = Scene::new();
+    let mut p = Painter::new(&mut scene);
+    p.fill_rect(SURFACE, Color::WHITE);
+    p.fill_rect(Rect::new(0., 0., 8., 8.), red);
+    p.with_group(
+        GroupRef::new()
+            .with_clip(ClipRef::fill(panel))
+            .with_backdrop_filters(&[Filter::blur(1.)]),
+        |p| {
+            p.fill(panel, blue)
+                .composite(Composite::new(Compose::Clear.into(), 1.))
+                .draw();
+        },
+    );
+    let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
+    let row = &image.data[4 * 16 * 4..];
+    assert_eq!(&row[7 * 4..8 * 4], &[255, 0, 0, 255], "isolated clip");
+    assert!((1..255).contains(&row[8 * 4 + 1]), "blur crosses clip edge");
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn tiny_skia_backdrop() {
+    check_backdrop(&mut imaging_tiny_skia::TinySkiaRenderer::new());
+}
+
+#[cfg(feature = "skia")]
+#[test]
+fn skia_backdrop() {
+    check_backdrop(&mut imaging_skia::SkiaCpuRenderer::new());
+}
+
 #[test]
 #[cfg(feature = "tiny_skia")]
 fn tiny_skia_alpha_masks() {

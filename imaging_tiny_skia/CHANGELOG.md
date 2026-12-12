@@ -15,6 +15,10 @@ The latest release notes for `imaging_tiny_skia` are for [0.0.2](#002-2026-12-01
 ### Added
 
 - Render scene patterns as repeating images with up to 4096 pixels per tile axis.
+- Support isolated group backdrop chains on both `std` and `libm` targets.
+  Offsets, floods, transparent-edge blurs and drop shadows sample the immediate
+  parent before group masking, clipping and compositing.
+
 - Evaluate group filter graphs with Filtra on standard-library targets, including branching,
   per-primitive crops and color spaces, and recorded filter images. The linear filter-chain
   path remains available on alloc-only targets.

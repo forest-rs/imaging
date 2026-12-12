@@ -524,6 +524,8 @@ impl Layer<'_> {
 pub(super) enum GroupFrame {
     Empty,
     Isolated,
+    // Below the foreground frame (or active graph) of a single authored group.
+    Backdrop,
 }
 
 pub(super) fn to_fill_rule(rule: peniko::Fill) -> FillRule {
@@ -662,6 +664,43 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         child.filters = filters.to_vec();
         child.clip_applied_in_content = !omitted_non_simple;
         Some(child)
+    }
+
+    pub(super) fn build_backdrop_layer(
+        &self,
+        composite: Composite,
+        filters: &[Filter],
+        mask: Option<PendingGroupMask>,
+        clip: ClipPath,
+    ) -> Result<Layer<'static>> {
+        let parent = self.current_layer();
+        // Start with the immediate parent, including pixels beyond the output clip.
+        // Nested parents can be cropped and have a nonzero origin in the root.
+        let mut layer = self
+            .build_group_child_layer(composite, filters, mask, clip)
+            .ok_or(Error::Internal("unable to allocate backdrop layer"))?;
+        layer.pixmap.draw_pixmap(
+            round_to_i32(parent.origin.x),
+            round_to_i32(parent.origin.y),
+            parent.pixmap.as_ref(),
+            &tiny_skia::PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        // The copy may include pixels supplied by the caller. Filter the full
+        // surface, then let the output clip and mask constrain the composite.
+        apply_group_filters(&mut layer);
+        layer.filters.clear();
+        layer.draw_bounds = Some(self.canvas_size().to_rect());
+        Ok(layer)
+    }
+
+    pub(super) fn finish_backdrop(&mut self) {
+        if self.group_frames.last() == Some(&GroupFrame::Backdrop) {
+            self.group_frames.pop();
+            let layer = self.layers.pop().expect("backdrop layer");
+            self.finish_popped_group(layer);
+        }
     }
 
     pub(super) fn finish_popped_group(&mut self, mut child: Layer<'_>) {

@@ -590,6 +590,50 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
     }
 }
 
+fn device_filters(filters: &[Filter], transform: Affine) -> Option<Vec<Filter>> {
+    let supports_blur = |sx, sy| {
+        // The box blur's window widths must fit in i32.
+        let max_sigma = f64::from(i32::MAX - 2) / 2.0;
+        [sx, sy].into_iter().all(|sigma| {
+            (0.0..=max_sigma).contains(&sigma)
+                && (sigma == 0.0 || gaussian_box_radii(f64_to_f32(sigma)).is_some())
+        })
+    };
+    let supports_offset = |dx: f64, dy: f64| {
+        [dx.round(), dy.round()]
+            .into_iter()
+            .all(|value| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value))
+    };
+    filters
+        .iter()
+        .copied()
+        .map(|filter| {
+            let filter = filter.in_device_space(transform)?;
+            let supported = match filter {
+                Filter::Blur {
+                    std_deviation_x,
+                    std_deviation_y,
+                    edge_mode,
+                } => {
+                    edge_mode == imaging::filter::EdgeMode::None
+                        && supports_blur(std_deviation_x, std_deviation_y)
+                }
+                Filter::DropShadow {
+                    dx,
+                    dy,
+                    std_deviation_x,
+                    std_deviation_y,
+                    ..
+                } => supports_blur(std_deviation_x, std_deviation_y) && supports_offset(dx, dy),
+                Filter::Offset { dx, dy } => supports_offset(dx, dy),
+                Filter::Flood { .. } => true,
+                Filter::ColorMatrix { .. } => false,
+            };
+            supported.then_some(filter)
+        })
+        .collect::<Option<Vec<_>>>()
+}
+
 impl PaintSink for TinySkiaRender<'_, '_> {
     fn push_clip(&mut self, clip: ClipRef<'_>) {
         #[cfg(feature = "std")]
@@ -627,16 +671,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         }
     }
 
-    fn push_group(&mut self, group: GroupRef<'_>) {
+    fn push_group(&mut self, mut group: GroupRef<'_>) {
         #[cfg(feature = "std")]
         if let Some(active) = &mut self.graph_group {
             PaintSink::push_group(&mut active.content, group);
             active.depth += 1;
-            return;
-        }
-        if !group.backdrop_filters.is_empty() {
-            self.error.get_or_insert(Error::UnsupportedBackdropFilter);
-            self.group_frames.push(GroupFrame::Empty);
             return;
         }
         let mask_scene = group.mask.as_ref().map(|mask| mask.mask.scene);
@@ -646,6 +685,33 @@ impl PaintSink for TinySkiaRender<'_, '_> {
         if self.discarding_group() {
             self.group_frames.push(GroupFrame::Empty);
             return;
+        }
+        if !group.backdrop_filters.is_empty() {
+            let Some(filters) = device_filters(group.backdrop_filters, group.filter_transform)
+            else {
+                self.error.get_or_insert(Error::UnsupportedBackdropFilter);
+                self.group_frames.push(GroupFrame::Empty);
+                return;
+            };
+            let Some(clip) = self.group_clip_path(group.clip.take()) else {
+                self.group_frames.push(GroupFrame::Empty);
+                return;
+            };
+            let mask = self.pending_group_mask(group.mask.take());
+            let composite = core::mem::take(&mut group.composite);
+            match self.build_backdrop_layer(composite, &filters, mask, clip) {
+                Ok(layer) => {
+                    // The ordinary foreground group draws into this filtered copy.
+                    // Its own filters and blends still see an isolated transparent source.
+                    self.layers.push(layer);
+                    self.group_frames.push(GroupFrame::Backdrop);
+                }
+                Err(error) => {
+                    self.error.get_or_insert(error);
+                    self.group_frames.push(GroupFrame::Empty);
+                    return;
+                }
+            }
         }
         let filters = match group.filters {
             FilterEffectsRef::Chain(filters) => filters,
@@ -674,48 +740,7 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             }
         };
 
-        let supports_blur = |sx, sy| {
-            // The box blur's window widths must fit in i32.
-            let max_sigma = f64::from(i32::MAX - 2) / 2.0;
-            [sx, sy].into_iter().all(|sigma| {
-                (0.0..=max_sigma).contains(&sigma)
-                    && (sigma == 0.0 || gaussian_box_radii(f64_to_f32(sigma)).is_some())
-            })
-        };
-        let supports_offset = |dx: f64, dy: f64| {
-            [dx.round(), dy.round()]
-                .into_iter()
-                .all(|value| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value))
-        };
-        let filters = filters
-            .iter()
-            .copied()
-            .map(|filter| {
-                let filter = filter.in_device_space(group.filter_transform)?;
-                let supported = match filter {
-                    Filter::Blur {
-                        std_deviation_x,
-                        std_deviation_y,
-                        edge_mode,
-                    } => {
-                        edge_mode == imaging::filter::EdgeMode::None
-                            && supports_blur(std_deviation_x, std_deviation_y)
-                    }
-                    Filter::DropShadow {
-                        dx,
-                        dy,
-                        std_deviation_x,
-                        std_deviation_y,
-                        ..
-                    } => supports_blur(std_deviation_x, std_deviation_y) && supports_offset(dx, dy),
-                    Filter::Offset { dx, dy } => supports_offset(dx, dy),
-                    Filter::Flood { .. } => true,
-                    Filter::ColorMatrix { .. } => false,
-                };
-                supported.then_some(filter)
-            })
-            .collect::<Option<Vec<_>>>();
-        let Some(filters) = filters else {
+        let Some(filters) = device_filters(filters, group.filter_transform) else {
             self.error = Some(Error::UnsupportedFilter);
             self.group_frames.push(GroupFrame::Empty);
             return;
@@ -738,30 +763,26 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     fn pop_group(&mut self) {
         #[cfg(feature = "std")]
         if let Some(active) = &mut self.graph_group {
-            if active.depth == 0 {
-                let active = self.graph_group.take().expect("checked graph group");
-                if let Err(error) = self.finish_graph_group(active) {
-                    self.error.get_or_insert(error);
-                }
-            } else {
+            if active.depth != 0 {
                 active.content.pop_group();
                 active.depth -= 1;
+                return;
             }
+            let active = self.graph_group.take().expect("checked graph group");
+            if let Err(error) = self.finish_graph_group(active) {
+                self.error.get_or_insert(error);
+            }
+            self.finish_backdrop();
             return;
         }
         let Some(frame) = self.group_frames.pop() else {
             return;
         };
-        match frame {
-            GroupFrame::Empty => {}
-            GroupFrame::Isolated => {
-                if self.layers.len() <= 1 {
-                    return;
-                }
-                let child = self.layers.pop().expect("checked layer depth");
-                self.finish_popped_group(child);
-            }
+        if frame == GroupFrame::Isolated {
+            let child = self.layers.pop().expect("isolated foreground");
+            self.finish_popped_group(child);
         }
+        self.finish_backdrop();
     }
 
     fn fill(&mut self, mut draw: FillRef<'_>) {
