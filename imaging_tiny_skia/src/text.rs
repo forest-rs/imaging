@@ -9,7 +9,7 @@ use super::geometry::{
     affine_scale_components, f32_to_i32, f64_to_f32, integer_translation, rect_to_int_rect,
 };
 use super::layers::{Layer, apply_alpha_mask_from_pixmap, clone_pixmap_region};
-use super::pixels::LayerPixmap;
+use super::pixels::{LayerPixmap, mul_div_255};
 use super::renderer::{CacheColor, RendererCaches};
 use crate::FxHashMap;
 use alloc::sync::Arc;
@@ -295,7 +295,7 @@ fn cache_glyph_miss(
                     let dst_row = (row_idx + pad_usize) * padded_width + pad_usize;
                     for (col_idx, &alpha) in row.iter().enumerate() {
                         pixels[dst_row + col_idx] =
-                            tiny_skia::Color::from_rgba8(c.r, c.g, c.b, alpha)
+                            tiny_skia::Color::from_rgba8(c.r, c.g, c.b, mul_div_255(c.a, alpha))
                                 .premultiply()
                                 .to_color_u8();
                     }

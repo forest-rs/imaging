@@ -272,7 +272,16 @@ impl Layer<'_> {
         );
         let composite_transform = transform * local_transform;
 
-        if self.try_draw_pixmap_translate_only(pixmap, 0.0, 0.0, composite_transform, paint.quality)
+        // The translation fast path always draws fully opaque source-over.
+        if paint.opacity == 1.0
+            && paint.blend_mode == TinyBlendMode::SourceOver
+            && self.try_draw_pixmap_translate_only(
+                pixmap,
+                0.0,
+                0.0,
+                composite_transform,
+                paint.quality,
+            )
         {
             return;
         }

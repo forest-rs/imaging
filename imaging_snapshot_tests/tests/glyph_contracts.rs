@@ -218,6 +218,90 @@ fn brush_and_opacity(renderer: &mut dyn ImageRenderer) {
     );
 }
 
+fn opacity_sources(renderer: &mut dyn ImageRenderer) {
+    use imaging::{Composite, GroupRef};
+    use kurbo::{Line, Rect, Stroke};
+    let id = skrifa::FontRef::new(font().data.data())
+        .unwrap()
+        .charmap()
+        .map('H')
+        .unwrap()
+        .to_u32();
+
+    // Disjoint strips contain a fill, stroke, image, filled glyph and stroked glyph.
+    // Reuse one renderer so a cached glyph also has to respect changes of alpha.
+    for (alpha, draw, group, expected) in [
+        (255, 1., 1., 255_u8),
+        (0, 1., 1., 0),
+        (128, 1., 1., 128),
+        (128, 0.5, 1., 64),
+        (128, 0.5, 0.5, 32),
+        (255, 1., 1., 255),
+    ] {
+        let mut scene = Scene::new();
+        let color = Color::from_rgba8(240, 80, 40, alpha);
+        let composite = Composite {
+            alpha: draw,
+            ..Composite::default()
+        };
+        let image = imaging::ImageBrush::new(peniko::ImageData {
+            data: Blob::new(Arc::new([240, 80, 40, alpha])),
+            width: 1,
+            height: 1,
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+        });
+        Painter::new(&mut scene).with_group(
+            GroupRef::new().with_composite(Composite {
+                alpha: group,
+                ..Composite::default()
+            }),
+            |p| {
+                p.fill(Rect::new(2., 2., 22., 36.), color)
+                    .composite(composite)
+                    .draw();
+                p.stroke(Line::new((36., 4.), (36., 36.)), &Stroke::new(8.), color)
+                    .composite(composite)
+                    .draw();
+                p.fill(Rect::new(50., 2., 70., 36.), &image)
+                    .composite(composite)
+                    .draw();
+                let glyph = [imaging::record::Glyph { id, x: 0., y: 36. }];
+                p.glyphs(font(), color)
+                    .font_size(26.)
+                    .transform(Affine::translate((74., 0.)))
+                    .composite(composite)
+                    .fill_glyphs(glyph);
+                p.glyphs(font(), color)
+                    .font_size(26.)
+                    .transform(Affine::translate((99., 0.)))
+                    .composite(composite)
+                    .stroke_glyphs(&Stroke::new(2.), glyph);
+            },
+        );
+        let pixels = renderer.render_source(&mut &scene, 128, 128).unwrap();
+        for (i, name) in ["fill", "stroke", "image", "glyph", "glyph stroke"]
+            .iter()
+            .enumerate()
+        {
+            let peak = pixels
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| index % 128 / 24 == i)
+                .map(|(_, pixel)| pixel[3])
+                .max()
+                .unwrap();
+            assert!(
+                peak.abs_diff(expected) <= 1,
+                "{name} peak {peak}, expected {expected} at brush {alpha}, draw {draw}, group {group}"
+            );
+        }
+    }
+}
+
 macro_rules! backend_tests {
     ($backend:ident, $renderer:expr) => {
         mod $backend {
@@ -226,6 +310,10 @@ macro_rules! backend_tests {
                 if let Some(mut renderer) = $renderer {
                     contract(&mut renderer);
                 }
+            }
+            #[test]
+            fn opacity_sources() {
+                check(super::opacity_sources);
             }
             #[test]
             fn brush_and_opacity() {
