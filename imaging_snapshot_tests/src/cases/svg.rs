@@ -54,6 +54,30 @@ const SVG_LAYERED_CARD: &[u8] = br#"
     </svg>
 "#;
 
+const SVG_PATTERNS: &[u8] = br#"
+    <svg xmlns='http://www.w3.org/2000/svg' width='256' height='256'>
+        <defs>
+            <pattern id='stripes' width='8' height='8' patternUnits='userSpaceOnUse'>
+                <rect width='8' height='5' fill='#ed5243'/>
+            </pattern>
+            <pattern id='sun' width='1' height='1' viewBox='0 0 128 128'>
+                <rect width='128' height='128' fill='#ffbd4b'/>
+                <rect y='64' width='128' height='64' fill='url(#stripes)'/>
+            </pattern>
+            <pattern id='sea' width='32' height='16' patternUnits='userSpaceOnUse'
+                     patternTransform='translate(8 8)'>
+                <path d='M-16 8 Q-8 16 0 8 T16 8 T32 8 T48 8' fill='none' stroke='#9adbc7' stroke-width='3'/>
+            </pattern>
+        </defs>
+        <rect width='256' height='256' fill='#fff1d7'/>
+        <circle cx='144' cy='96' r='80' fill='url(#sun)'/>
+        <path d='M0 104 L40 76 L144 152 H0Z' fill='#268583'/>
+        <path d='M96 152 L216 92 L256 108 V152Z' fill='#105363'/>
+        <rect y='152' width='256' height='104' fill='#0d3349'/>
+        <rect y='152' width='256' height='104' fill='url(#sea)' fill-opacity='.8'/>
+    </svg>
+"#;
+
 const SVG_TEXT_BANNER: &[u8] = br#"
     <svg xmlns='http://www.w3.org/2000/svg' width='256' height='256' viewBox='0 0 256 256'>
         <rect x='0' y='0' width='256' height='256' fill='#0e141b'/>
@@ -166,6 +190,23 @@ impl SnapshotCase for GmSvgLayeredCard {
             "unexpected unsupported SVG features: {:?}",
             report.unsupported_features
         );
+    }
+}
+
+pub(crate) struct GmSvgPatterns;
+
+impl SnapshotCase for GmSvgPatterns {
+    fn name(&self) -> &'static str {
+        "gm_svg_patterns"
+    }
+
+    fn run(&self, sink: &mut dyn PaintSink, _width: f64, _height: f64) {
+        let document =
+            SvgDocument::from_data(SVG_PATTERNS, &ParseOptions::default()).expect("parse svg");
+        let report = document
+            .render(&mut Painter::new(sink), &RenderOptions::default())
+            .expect("render svg");
+        assert!(report.is_fully_supported(), "{report:?}");
     }
 }
 
