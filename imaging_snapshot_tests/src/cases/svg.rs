@@ -247,10 +247,6 @@ impl SnapshotCase for GmSvgLuminanceMask {
         10
     }
 
-    fn supports_backend(&self, backend: &str) -> bool {
-        backend != "vello_hybrid"
-    }
-
     fn run(&self, sink: &mut dyn PaintSink, _width: f64, _height: f64) {
         let document = SvgDocument::from_data(SVG_LUMINANCE_MASK, &ParseOptions::default())
             .expect("parse svg");

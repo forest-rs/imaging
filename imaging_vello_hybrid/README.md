@@ -40,7 +40,9 @@ when recording directly into a native [`VelloHybridScene`] and you want the same
 support.
 
 Alpha masks render the mask scene into an isolated `DestIn` layer, preserving its paint,
-blending, and image bindings. Luminance masks remain unsupported by this backend.
+blending, and image bindings. Luminance masks first composite the mask on the GPU,
+then convert its pixels to coverage in sRGB or linear sRGB. Each render uses one
+shared color surface and one RGBA8 coverage texture per luminance mask at scene size.
 
 Filter chains use nested single-primitive layers. Gaussian blurs support independent
 X/Y standard deviations in destination coordinates. Drop shadows require equal
