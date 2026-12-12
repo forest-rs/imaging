@@ -632,6 +632,11 @@ fn check_filter_coordinates(renderer: &mut dyn ImageRenderer) {
         });
         let mut scene = Scene::new();
         imaging::record::replay_transformed(&source, &mut scene, Affine::scale(2.0));
+        assert_eq!(
+            scene.paint_bounds().unwrap(),
+            imaging::record::PaintBounds::Bounded(Rect::new(4., 0., 8., 8.)),
+            "the transformed offset must predict the rendered strip, masked={masked}"
+        );
         let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
         let (pixels, _) = image.data.as_chunks::<4>();
         for (index, pixel) in pixels.iter().enumerate() {

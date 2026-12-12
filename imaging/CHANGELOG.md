@@ -15,6 +15,7 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 ### Added
 
 - `record::Scene::paint_bounds` reports conservative geometric output bounds on demand.
+  Filter chains account for offsets, sharp shadows and alpha-preserving color transforms.
   Handle `record::PaintBounds::Unknown` by retaining the scene for further analysis.
 
 - Use `.anti_aliasing(AntiAliasing::Disabled)` on a fill, stroke or glyph builder for binary
