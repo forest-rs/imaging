@@ -6,6 +6,10 @@
 //! This module contains the retained representation for imaging command streams. Use [`Scene`] when
 //! you need an owned semantic recording you can retain, validate, and replay.
 
+mod bounds;
+
+pub use bounds::PaintBounds;
+
 use alloc::{boxed::Box, string::String, vec::Vec};
 
 use crate::validation::ValidationError;
