@@ -30,11 +30,12 @@ use swash::zeno::Format;
 use tiny_skia::{FillRule, FilterQuality, Pixmap};
 
 /// Identifies a rasterized glyph by font face, glyph ID, size, subpixel position,
-/// hinting, and synthetic style.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// hinting, variation coordinates, and synthetic style.
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct GlyphCacheKey {
     font_blob_id: u64,
     font_index: u32,
+    normalized_coords: Option<Arc<[i16]>>,
     glyph_id: u16,
     font_size_bits: u32,
     pub(super) x_bin: u8,
@@ -48,6 +49,7 @@ pub(super) struct GlyphCacheKey {
 pub(super) struct GlyphKeyInput {
     pub(super) font_blob_id: u64,
     pub(super) font_index: u32,
+    pub(super) normalized_coords: Option<Arc<[i16]>>,
     pub(super) glyph_id: u16,
     pub(super) font_size: f32,
     pub(super) x: f32,
@@ -89,6 +91,7 @@ impl GlyphCacheKey {
             Self {
                 font_blob_id: input.font_blob_id,
                 font_index: input.font_index,
+                normalized_coords: input.normalized_coords,
                 glyph_id: input.glyph_id,
                 font_size_bits,
                 x_bin,
@@ -115,7 +118,6 @@ struct GlyphRasterRequest<'a> {
     font_ref: FontRef<'a>,
     font_size: f32,
     hint: bool,
-    normalized_coords: &'a [i16],
     embolden: Vec2,
     skew: Option<f32>,
     offset_x: f32,
@@ -127,7 +129,10 @@ fn cache_glyph(caches: &mut RendererCaches, request: GlyphRasterRequest<'_>) -> 
     #[cfg(feature = "std")]
     let now = Instant::now();
 
-    if let Some(entry) = caches.glyph_cache.get_mut(&(request.cache_key, c.to_u32())) {
+    if let Some(entry) = caches
+        .glyph_cache
+        .get_mut(&(request.cache_key.clone(), c.to_u32()))
+    {
         entry.cache_color = request.cache_color;
         #[cfg(feature = "std")]
         {
@@ -222,7 +227,13 @@ fn cache_glyph_miss(
         .builder(request.font_ref)
         .size(request.font_size)
         .hint(request.hint)
-        .normalized_coords(request.normalized_coords)
+        .normalized_coords(
+            request
+                .cache_key
+                .normalized_coords
+                .as_deref()
+                .unwrap_or_default(),
+        )
         .build();
 
     let sources: &[Source] = if request.embolden == Vec2::ZERO {
@@ -435,6 +446,8 @@ fn draw_solid_color_glyphs_into_layer<'a>(
     let scaled_font_size = run.font_size * f64_to_f32(outline_scale);
     let embolden = run.font_embolden * outline_scale;
 
+    // Share one coordinate slice across the run. The default instance needs no allocation.
+    let coords = (!run.normalized_coords.is_empty()).then(|| Arc::from(run.normalized_coords));
     for glyph in glyphs {
         let glyph_x = f64_to_f32(raster_origin.x + glyph.x as f64 * effective_raster_scale);
         let glyph_y = f64_to_f32(raster_origin.y + glyph.y as f64 * effective_raster_scale);
@@ -445,6 +458,7 @@ fn draw_solid_color_glyphs_into_layer<'a>(
         let (cache_key, new_x, new_y) = GlyphCacheKey::new(GlyphKeyInput {
             font_blob_id,
             font_index: font.index,
+            normalized_coords: coords.clone(),
             glyph_id,
             font_size: scaled_font_size,
             x: glyph_x,
@@ -458,16 +472,15 @@ fn draw_solid_color_glyphs_into_layer<'a>(
             caches,
             GlyphRasterRequest {
                 cache_color,
-                cache_key,
                 color: brush_color,
                 font_ref,
                 font_size: scaled_font_size,
                 hint: run.hint,
-                normalized_coords: run.normalized_coords,
                 embolden,
                 skew,
                 offset_x: new_x + f32::from(cache_key.x_bin) / 8.0,
                 offset_y: new_y + f32::from(cache_key.y_bin) / 8.0,
+                cache_key,
             },
         );
 
