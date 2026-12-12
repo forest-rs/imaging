@@ -30,7 +30,7 @@ fn benchmark(c: &mut Criterion, path: &Path) {
     let [width, height] = archive
         .frame_size()
         .expect("capture must contain a frame size");
-    let (w, h) = replay_dimensions(width, height).expect("supported frame dimensions");
+    replay_dimensions(width, height).expect("supported frame dimensions");
     let scene = archive.to_scene().expect("rebuild capture");
     let mut group = c.benchmark_group(path.file_stem().unwrap().to_string_lossy());
 
@@ -58,7 +58,7 @@ fn benchmark(c: &mut Criterion, path: &Path) {
         });
     };
     measure("tiny-skia", &mut TinySkiaRenderer::new());
-    measure("vello-cpu", &mut VelloCpuRenderer::new(w, h));
+    measure("vello-cpu", &mut VelloCpuRenderer::default());
     group.finish();
 }
 

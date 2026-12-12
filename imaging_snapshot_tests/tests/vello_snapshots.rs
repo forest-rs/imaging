@@ -13,8 +13,8 @@ use imaging_snapshot_tests::gpu;
 
 #[test]
 fn snapshots() {
-    let width = DEFAULT_WIDTH;
-    let height = DEFAULT_HEIGHT;
+    let width = u32::from(DEFAULT_WIDTH);
+    let height = u32::from(DEFAULT_HEIGHT);
     let w = f64::from(width);
     let h = f64::from(height);
 
@@ -28,7 +28,7 @@ fn snapshots() {
         |case| {
             let scene = build_scene(case, w, h);
             let native = renderer
-                .encode_scene(&scene, u32::from(width), u32::from(height))
+                .encode_scene(&scene, width, height)
                 .expect("encode scene");
             renderer
                 .render(&native, width, height)

@@ -121,7 +121,7 @@ fn tiny_skia_raster_images() {
 #[test]
 #[cfg(feature = "vello_cpu")]
 fn vello_cpu_raster_images() {
-    let mut renderer = imaging_vello_cpu::VelloCpuRenderer::new(2, 2);
+    let mut renderer = imaging_vello_cpu::VelloCpuRenderer::default();
     check_raster_contract(|scene| renderer.render_scene(scene, 2, 2).unwrap());
     check_external_rejection(&mut renderer);
 }

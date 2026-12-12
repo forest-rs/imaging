@@ -232,7 +232,7 @@ fn captures_a_hinted_variable_font_from_a_nonzero_collection_face() {
         "the weight axis must affect rasterization in Skia"
     );
     let render = |scene| {
-        VelloCpuRenderer::new(56, 56)
+        VelloCpuRenderer::default()
             .render_scene(scene, 56, 56)
             .unwrap()
     };
@@ -272,7 +272,7 @@ fn replays_and_recaptures_an_overstory_dashboard() {
             .unwrap()
     };
     let vello = |scene| {
-        VelloCpuRenderer::new(960, 720)
+        VelloCpuRenderer::default()
             .render_scene(scene, 960, 720)
             .unwrap()
     };

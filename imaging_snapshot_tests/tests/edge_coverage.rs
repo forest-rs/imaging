@@ -132,7 +132,7 @@ fn skia() {
 #[cfg(feature = "vello_cpu")]
 #[test]
 fn vello_cpu() {
-    check(&mut imaging_vello_cpu::VelloCpuRenderer::new(128, 128));
+    check(&mut imaging_vello_cpu::VelloCpuRenderer::default());
 }
 #[cfg(feature = "vello_gpu")]
 #[test]

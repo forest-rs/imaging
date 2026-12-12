@@ -20,6 +20,9 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
 
 ### Changed
 
+- Pass `u32` dimensions to the renderer. Use `VelloCpuRenderer::default()` for
+  automatic sizing, or propagate `new(width, height)?` and `new_with_hint_cache_config(...)?`
+  when streaming to a fixed initial target. Oversized targets return `Error::DimensionsTooLarge`.
 - `VelloCpuRenderer::render_scene` and `render_scene_into` return `SceneRenderError` with
   authored scopes, including those in applied masks. Match `failure.error` to handle
   a specific Vello CPU error. Use `render_scene` in place of `render_scene_with_context`.

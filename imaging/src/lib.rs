@@ -219,11 +219,15 @@ impl RgbaImage {
 }
 
 fn rgba_image_len(width: u32, height: u32) -> usize {
+    checked_rgba_image_len(width, height).expect("RGBA image dimensions should fit in memory")
+}
+
+fn checked_rgba_image_len(width: u32, height: u32) -> Option<usize> {
     width
-        .checked_mul(height)
-        .and_then(|pixels| pixels.checked_mul(4))
+        .checked_mul(4)
+        .and_then(|stride| stride.checked_mul(height))
         .and_then(|bytes| usize::try_from(bytes).ok())
-        .expect("RGBA image dimensions should fit in memory")
+        .filter(|&bytes| bytes <= isize::MAX as usize)
 }
 
 /// Normalized variable-font coordinate value.

@@ -53,7 +53,7 @@ fn main() -> Result<(), imaging_vello_cpu::SceneRenderError> {
         painter.fill_rect(Rect::new(0.0, 0.0, 128.0, 128.0), &paint);
     }
 
-    let mut renderer = VelloCpuRenderer::new(128, 128);
+    let mut renderer = VelloCpuRenderer::default();
     let image = renderer.render_scene(&scene, 128, 128)?;
     assert_eq!(image.data.len(), 128 * 128 * 4);
     Ok(())
@@ -73,7 +73,7 @@ use peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello_cpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
-    let mut renderer = VelloCpuRenderer::new(128, 128);
+    let mut renderer = VelloCpuRenderer::new(128, 128)?;
 
     {
         let mut painter = Painter::new(&mut renderer);

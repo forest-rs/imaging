@@ -19,8 +19,8 @@ use imaging_snapshot_tests::gpu;
 
 #[test]
 fn snapshots() {
-    let width = DEFAULT_WIDTH;
-    let height = DEFAULT_HEIGHT;
+    let width = u32::from(DEFAULT_WIDTH);
+    let height = u32::from(DEFAULT_HEIGHT);
     let w = f64::from(width);
     let h = f64::from(height);
 
@@ -52,7 +52,7 @@ fn native_scene_sink_supports_image_brushes_with_renderer() {
         return;
     };
 
-    let mut scene = VelloGpuScene::new(32, 32);
+    let mut scene = VelloGpuScene::new(32, 32).unwrap();
     scene.reset();
     {
         let brush = Brush::Image(ImageBrush::new(ImageData {

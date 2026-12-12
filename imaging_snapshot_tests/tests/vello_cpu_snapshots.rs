@@ -11,13 +11,13 @@ use imaging_vello_cpu::VelloCpuRenderer;
 mod common;
 
 fn render_case(case: &dyn imaging_snapshot_tests::cases::SnapshotCase) -> imaging::RgbaImage {
-    let width = DEFAULT_WIDTH;
-    let height = DEFAULT_HEIGHT;
+    let width = u32::from(DEFAULT_WIDTH);
+    let height = u32::from(DEFAULT_HEIGHT);
     let w = f64::from(width);
     let h = f64::from(height);
 
     let scene = build_scene(case, w, h);
-    let mut renderer = VelloCpuRenderer::new(width, height);
+    let mut renderer = VelloCpuRenderer::default();
     renderer
         .render_scene(&scene, width, height)
         .expect("render image")

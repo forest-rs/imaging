@@ -66,8 +66,8 @@ impl Backend {
             Self::TinySkia => TinySkiaRenderer::new()
                 .render_scene(scene, width.into(), height.into())
                 .map_err(|error| format!("TinySkia failed to render scene: {error}")),
-            Self::VelloCpu => VelloCpuRenderer::new(width, height)
-                .render_scene(scene, width, height)
+            Self::VelloCpu => VelloCpuRenderer::default()
+                .render_scene(scene, width.into(), height.into())
                 .map_err(|error| format!("Vello CPU failed to render scene: {error}")),
             Self::VelloGpu => {
                 let gpu = pollster::block_on(imaging_wgpu::request_headless_device())

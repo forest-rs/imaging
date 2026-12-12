@@ -74,7 +74,7 @@ fn render_tiles(c: &mut Criterion) {
             }
         }
 
-        let mut renderer = VelloCpuRenderer::new(512, 512);
+        let mut renderer = VelloCpuRenderer::default();
         let mut image = RgbaImage::new(512, 512);
         c.bench_function(&format!("vello-cpu/repeated-{name}"), |b| {
             b.iter(|| {

@@ -14,6 +14,8 @@ The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12
 
 ### Changed
 
+- The aliases also take `u32` dimensions. Add `?` to `VelloHybridScene::new`,
+  `new_with_level` and `reset_and_resize` to propagate size errors.
 - The backend has moved to [`imaging_vello_gpu`](https://github.com/forest-rs/imaging/tree/main/imaging_vello_gpu).
   This crate re-exports it and keeps the previous type names as aliases.
   To migrate, update the Cargo dependency and imports and replace the `VelloHybrid`

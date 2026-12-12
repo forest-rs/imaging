@@ -27,6 +27,10 @@ This is the first release under the `imaging_vello_gpu` name. To migrate from
 
 ### Changed
 
+- Pass `u32` dimensions to the renderer and scene. Scene dimensions are also
+  returned as `u32`. Use `?` on `VelloGpuScene::new`, `new_with_level` and
+  `reset_and_resize`. Sizes outside Vello's 16-bit range return `Error::Target`.
+  A failed resize preserves the previous scene.
 - Reuse texture IDs across scenes and avoid scanning previously drawn textures for each image.
 - `VelloGpuRenderer::encode_scene` returns `SceneRenderError<Error>` with authored
   scopes, including those in masks. Match `failure.error` to handle a specific Vello GPU error.

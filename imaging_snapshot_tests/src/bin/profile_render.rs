@@ -90,11 +90,11 @@ fn main() {
         "vello_cpu" => {
             #[cfg(feature = "vello_cpu")]
             {
-                let mut renderer = VelloCpuRenderer::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
+                let mut renderer = VelloCpuRenderer::default();
                 let mut checksum = 0_u64;
                 for _ in 0..loops {
                     let image = renderer
-                        .render_scene(&scene, DEFAULT_WIDTH, DEFAULT_HEIGHT)
+                        .render_scene(&scene, u32::from(DEFAULT_WIDTH), u32::from(DEFAULT_HEIGHT))
                         .expect("render image");
                     checksum = checksum.wrapping_add(image_checksum(&image.data));
                 }

@@ -303,12 +303,10 @@ impl<'a> VelloGpuSceneSink<'a> {
         }
         let brush = self
             .brushes
-            .resolve(
-                brush,
-                transform,
-                brush_transform,
-                imaging_vello_cpu::VelloCpuRenderer::new,
-            )
+            .resolve(brush, transform, brush_transform, |w, h| {
+                imaging_vello_cpu::VelloCpuRenderer::new(w.into(), h.into())
+                    .expect("pattern tiles are limited to 4096 pixels per axis")
+            })
             .map_err(|error| self.set_error_once(Error::Pattern(error)))
             .ok()?
             .multiply_alpha(composite.alpha);
@@ -946,7 +944,7 @@ mod tests {
         drawing.pop_group();
         drawing.pop_context();
 
-        let mut native = VelloGpuScene::new(8, 8);
+        let mut native = VelloGpuScene::new(8, 8).unwrap();
         let mut sink = VelloGpuSceneSink::new(&mut native);
         sink.enable_context_trace();
         replay(&drawing, &mut sink);
@@ -963,7 +961,7 @@ mod tests {
 
     #[test]
     fn scene_sink_reports_clip_underflow() {
-        let mut scene = VelloGpuScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32).unwrap();
         scene.reset();
         let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.pop_clip();
@@ -975,7 +973,7 @@ mod tests {
 
     #[test]
     fn scene_sink_rejects_crossed_clip_and_group_stacks() {
-        let mut scene = VelloGpuScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32).unwrap();
         let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.push_group(GroupRef::new());
         sink.push_clip(ClipRef::fill(kurbo::Rect::new(0.0, 0.0, 16.0, 16.0)));
@@ -1003,7 +1001,7 @@ mod tests {
             ),
             (Filter::offset(f64::from(f32::MAX), 0.0), Affine::scale(2.0)),
         ] {
-            let mut scene = VelloGpuScene::new(32, 32);
+            let mut scene = VelloGpuScene::new(32, 32).unwrap();
             let mut sink = VelloGpuSceneSink::new(&mut scene);
             sink.push_group(
                 GroupRef::new()
@@ -1017,7 +1015,7 @@ mod tests {
 
     #[test]
     fn scene_sink_rejects_unrepresentable_blur_parameters() {
-        let mut scene = VelloGpuScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32).unwrap();
         let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.blurred_rounded_rect(BlurredRoundedRect {
             transform: Affine::IDENTITY,
@@ -1035,7 +1033,7 @@ mod tests {
 
     #[test]
     fn scene_sink_rejects_image_brushes_without_resolver() {
-        let mut scene = VelloGpuScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32).unwrap();
         scene.reset();
         let mut sink = VelloGpuSceneSink::new(&mut scene);
         let image = Brush::Image(ImageBrush::new(ImageData {
@@ -1057,7 +1055,7 @@ mod tests {
             ))),
             0,
         );
-        let mut scene = VelloGpuScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32).unwrap();
         let mut sink = VelloGpuSceneSink::new(&mut scene);
         imaging::Painter::new(&mut sink)
             .glyphs(&font, peniko::Color::BLACK)
@@ -1075,7 +1073,7 @@ mod tests {
     #[test]
     fn scene_sink_rejects_destructive_glyph_blends() {
         let font = peniko::FontData::new(Blob::new(Arc::new([0_u8; 4])), 0);
-        let mut scene = VelloGpuScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32).unwrap();
         let mut sink = VelloGpuSceneSink::new(&mut scene);
         imaging::Painter::new(&mut sink)
             .glyphs(&font, peniko::Color::BLACK)
@@ -1091,7 +1089,7 @@ mod tests {
             kurbo::Rect::new(0.0, 0.0, 8.0, 8.0),
             peniko::Color::WHITE,
         ));
-        let mut scene = VelloGpuScene::new(32, 32);
+        let mut scene = VelloGpuScene::new(32, 32).unwrap();
         scene.reset();
         let mut sink = VelloGpuSceneSink::new(&mut scene);
         sink.push_group(GroupRef::new().with_mask(MaskRef::new(

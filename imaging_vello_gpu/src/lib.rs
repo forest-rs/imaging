@@ -95,7 +95,7 @@
 //!
 //! fn main() -> Result<(), imaging_vello_gpu::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x1d, 0x4e, 0x89));
-//!     let mut scene = VelloGpuScene::new(128, 128);
+//!     let mut scene = VelloGpuScene::new(128, 128)?;
 //!     scene.reset();
 //!
 //!     {
@@ -141,7 +141,7 @@
 //!     # let device: imaging_vello_gpu::wgpu::Device = todo!();
 //!     # let queue: imaging_vello_gpu::wgpu::Queue = todo!();
 //!     let mut renderer = VelloGpuRenderer::new(device, queue);
-//!     let mut scene = VelloGpuScene::new(128, 128);
+//!     let mut scene = VelloGpuScene::new(128, 128)?;
 //!     scene.reset();
 //!
 //!     {
@@ -169,7 +169,7 @@
 //!
 //! fn main() -> Result<(), imaging_vello_gpu::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
-//!     let mut scene = VelloGpuScene::new(128, 128);
+//!     let mut scene = VelloGpuScene::new(128, 128)?;
 //!     scene.reset();
 //!
 //!     {
@@ -253,6 +253,8 @@ pub use scene_sink::VelloGpuSceneSink;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
+    /// The requested render dimensions are incompatible with the target.
+    Target(TextureTargetError),
     /// The encoded scene belongs to a different renderer.
     WrongRenderer,
     /// An external image has no binding on this renderer.
@@ -316,6 +318,7 @@ impl core::fmt::Display for Error {
                 f.write_str("Vello GPU cannot represent these blurred rounded rectangle parameters")
             }
             Self::Render(err) => write!(f, "Vello GPU rendering failed: {err}"),
+            Self::Target(error) => core::fmt::Display::fmt(error, f),
             Self::Internal(message) => write!(f, "Vello GPU renderer error: {message}"),
         }
     }
@@ -325,6 +328,7 @@ impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::InvalidSource(error) => Some(error),
+            Self::Target(error) => Some(error),
             Self::Pattern(error) => Some(error),
             Self::Render(error) => Some(error),
             _ => None,
@@ -357,11 +361,21 @@ pub struct VelloGpuRenderer {
 }
 /// [`VelloGpuRenderer`] implements [`TextureRenderer`] with [`TextureViewTarget`].
 impl VelloGpuRendererState {
-    fn checked_size(width: u32, height: u32) -> Result<(u16, u16), Error> {
-        let width = u16::try_from(width).map_err(|_| Error::Internal("render width too large"))?;
-        let height =
-            u16::try_from(height).map_err(|_| Error::Internal("render height too large"))?;
-        Ok((width, height))
+    fn check_target_size(&self, width: u32, height: u32) -> Result<(), Error> {
+        let limit = self
+            .device
+            .limits()
+            .max_texture_dimension_2d
+            .min(u32::from(u16::MAX));
+        if width.min(height) == 0 {
+            return Err(Error::Target(TextureTargetError::InvalidTarget(
+                "texture dimensions must be nonzero",
+            )));
+        }
+        if width.max(height) > limit {
+            return Err(Error::Target(TextureTargetError::DimensionsTooLarge));
+        }
+        Ok(())
     }
 
     fn new(device: wgpu::Device, queue: wgpu::Queue, settings: RenderSettings) -> Self {
@@ -518,17 +532,12 @@ impl VelloGpuRenderer {
     pub fn encode_scene(
         &mut self,
         mut scene: &Scene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
     ) -> Result<VelloGpuScene, SceneRenderError<Error>> {
         let mut contexts = Vec::new();
-        self.encode_source(
-            &mut scene,
-            u32::from(width),
-            u32::from(height),
-            Some(&mut contexts),
-        )
-        .map_err(|error| SceneRenderError { error, contexts })
+        self.encode_source(&mut scene, width, height, Some(&mut contexts))
+            .map_err(|error| SceneRenderError { error, contexts })
     }
 
     fn encode_source<S: RenderSource + ?Sized>(
@@ -539,9 +548,7 @@ impl VelloGpuRenderer {
         error_contexts: Option<&mut Vec<ContextNote>>,
     ) -> Result<VelloGpuScene, Error> {
         source.validate().map_err(Error::InvalidSource)?;
-        let (width, height) = VelloGpuRendererState::checked_size(width, height)?;
-        let mut native = VelloGpuScene::new_with_level(width, height, self.state.level);
-        native.reset();
+        let mut native = VelloGpuScene::new_with_level(width, height, self.state.level)?;
         let tolerance = self.state.tolerance;
         {
             let mut sink = VelloGpuSceneSink::with_renderer(&mut native, self);
@@ -661,7 +668,8 @@ impl VelloGpuRenderer {
             return Err(Error::WrongRenderer);
         }
         let color = target.view.texture();
-        VelloGpuRendererState::checked_size(color.width(), color.height())?;
+        self.state
+            .check_target_size(color.width(), color.height())?;
         // wgpu exposes the backing format, not the view's. An sRGB texture
         // can legitimately have an Rgba8Unorm view.
         if color.sample_count() != 1
@@ -716,11 +724,11 @@ impl VelloGpuRenderer {
             .map_err(Error::Render)
     }
 
-    fn ensure_target(&mut self, width: u16, height: u16) -> &OffscreenTarget {
-        let target = self.target.get_or_insert_with(|| {
-            OffscreenTarget::new(&self.state.device, u32::from(width), u32::from(height))
-        });
-        target.resize(&self.state.device, u32::from(width), u32::from(height));
+    fn ensure_target(&mut self, width: u32, height: u32) -> &OffscreenTarget {
+        let target = self
+            .target
+            .get_or_insert_with(|| OffscreenTarget::new(&self.state.device, width, height));
+        target.resize(&self.state.device, width, height);
         target
     }
 }
@@ -766,24 +774,16 @@ impl TextureRenderer for VelloGpuRenderer {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, TextureRendererError> {
+        self.state
+            .check_target_size(width, height)
+            .map_err(map_texture_renderer_error)?;
         let native = self
             .encode_source(source, width, height, None)
             .map_err(map_texture_renderer_error)?;
-        let (target_width, target_height) = VelloGpuRendererState::checked_size(width, height)
-            .map_err(map_texture_renderer_error)?;
-        let texture = create_texture(
-            &self.state.device,
-            u32::from(target_width),
-            u32::from(target_height),
-        );
+        let texture = create_texture(&self.state.device, width, height);
         let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.render_to_texture_view(
-            &native,
-            &texture_view,
-            u32::from(target_width),
-            u32::from(target_height),
-        )
-        .map_err(map_texture_renderer_error)?;
+        self.render_to_texture_view(&native, &texture_view, width, height)
+            .map_err(map_texture_renderer_error)?;
         Ok(texture)
     }
 }
@@ -793,10 +793,11 @@ impl VelloGpuRenderer {
     pub fn render_into(
         &mut self,
         scene: &VelloGpuScene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
         image: &mut RgbaImage,
     ) -> Result<(), Error> {
+        self.state.check_target_size(width, height)?;
         let target = self.ensure_target(width, height);
         let texture_view = target.texture_view().clone();
         let target_texture = target.texture().clone();
@@ -817,10 +818,10 @@ impl VelloGpuRenderer {
     pub fn render(
         &mut self,
         scene: &VelloGpuScene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
     ) -> Result<RgbaImage, Error> {
-        let mut image = RgbaImage::new(u32::from(width), u32::from(height));
+        let mut image = RgbaImage::new(0, 0);
         self.render_into(scene, width, height, &mut image)?;
         Ok(image)
     }
@@ -936,9 +937,7 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         Error::UnsupportedBlurredRoundedRect => {
             TextureRendererError::Unsupported(RenderUnsupportedError::BlurredRoundedRect)
         }
-        Error::Internal("render width too large" | "render height too large") => {
-            TextureRendererError::Target(TextureTargetError::DimensionsTooLarge)
-        }
+        Error::Target(error) => TextureRendererError::Target(error),
         other => TextureRendererError::backend(other),
     }
 }
@@ -1076,6 +1075,32 @@ mod tests {
         for (index, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(*pixel, expected, "pixel {index} did not match");
         }
+    }
+
+    #[test]
+    fn rejects_invalid_texture_sizes_before_allocation() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let limit = renderer.state.device.limits().max_texture_dimension_2d;
+        let scene = Scene::new();
+        let native = renderer.encode_scene(&scene, 2_u32, 2_u32).unwrap();
+        assert!(matches!(
+            renderer.render(&native, u32::MAX, 1),
+            Err(Error::Target(TextureTargetError::DimensionsTooLarge))
+        ));
+        assert!(matches!(
+            renderer.render_source_texture(&mut &scene, 1, limit + 1),
+            Err(TextureRendererError::Target(
+                TextureTargetError::DimensionsTooLarge
+            ))
+        ));
+        assert!(matches!(
+            renderer.render_source_texture(&mut &scene, 0, 1),
+            Err(TextureRendererError::Target(
+                TextureTargetError::InvalidTarget(_)
+            ))
+        ));
     }
 
     fn try_init_device_and_queue() -> Result<(wgpu::Device, wgpu::Queue), HeadlessInitError> {
@@ -1685,7 +1710,7 @@ mod tests {
         let Some(mut renderer) = test_renderer() else {
             return;
         };
-        let (width, height) = (4800_u16, 8_u16);
+        let (width, height) = (4800_u32, 8_u32);
         let bounds = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
         let mut scene = Scene::new();
         let group = imaging::GroupRef::new()
@@ -1754,7 +1779,7 @@ mod tests {
             GlyphStyle::Fill,
             GlyphStyle::Stroke(kurbo::Stroke::new(1.5)),
         ] {
-            let mut scene = VelloGpuScene::new(64, 64);
+            let mut scene = VelloGpuScene::new(64, 64).unwrap();
             {
                 let mut sink = VelloGpuSceneSink::new(&mut scene);
                 Painter::new(&mut sink)
@@ -2057,7 +2082,7 @@ mod tests {
             return;
         };
         let device = renderer.state.device.clone();
-        let scene = VelloGpuScene::new(8, 8);
+        let scene = VelloGpuScene::new(8, 8).unwrap();
         let view =
             create_texture(&device, 8, 8).create_view(&wgpu::TextureViewDescriptor::default());
         let depth = renderer

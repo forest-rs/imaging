@@ -14,8 +14,8 @@ use imaging::{
 };
 use imaging_vello_cpu::VelloCpuRenderer;
 
-const WIDTH: u16 = 320;
-const HEIGHT: u16 = 180;
+const WIDTH: u32 = 320;
+const HEIGHT: u32 = 180;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = std::env::args_os()
@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     scene.validate()?;
 
-    let mut renderer = VelloCpuRenderer::new(WIDTH, HEIGHT);
+    let mut renderer = VelloCpuRenderer::default();
     let image = renderer.render_scene(&scene, WIDTH, HEIGHT)?;
 
     let file = File::create(&output)?;

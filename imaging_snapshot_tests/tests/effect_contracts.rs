@@ -929,7 +929,7 @@ fn tiny_skia_alpha_masks() {
 #[test]
 #[cfg(feature = "vello_cpu")]
 fn vello_cpu_alpha_masks() {
-    let mut renderer = imaging_vello_cpu::VelloCpuRenderer::new(16, 8);
+    let mut renderer = imaging_vello_cpu::VelloCpuRenderer::default();
     check_alpha_mask_contract(&mut renderer);
     check_filter_contract(&mut renderer);
     check_filter_graph_rejection(&mut renderer, RenderUnsupportedError::Filter);
