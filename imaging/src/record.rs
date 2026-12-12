@@ -699,6 +699,16 @@ impl Scene {
         &self.groups[id.0 as usize]
     }
 
+    /// Borrow the draws recorded directly in this scene, in paint order.
+    ///
+    /// Includes draws inside groups but does not descend into masks, pattern tiles
+    /// or filter inputs. Use [`Self::commands`] and [`Self::draw_op`] instead when
+    /// the surrounding clips, groups or context annotations matter.
+    #[inline]
+    pub fn draws(&self) -> &[Draw] {
+        &self.draws
+    }
+
     /// Resolve a draw payload by ID.
     #[inline]
     pub fn draw_op(&self, id: DrawId) -> &Draw {
@@ -944,6 +954,28 @@ mod tests {
     use crate::validation::ValidationErrorKind;
     use alloc::sync::Arc;
     use alloc::vec;
+
+    #[test]
+    fn draws_follow_paint_order_without_descending_into_masks() {
+        use crate::{MaskMode, Painter};
+        let rect = Rect::new(0., 0., 4., 4.);
+        let mut scene = Scene::new();
+        let mut painter = Painter::new(&mut scene);
+        painter.fill_rect(rect, peniko::Color::BLACK);
+        painter.with_masked_group(
+            MaskMode::Alpha,
+            |mask| mask.fill_rect(rect, peniko::Color::WHITE),
+            |group| group.fill_rect(rect, peniko::Color::TRANSPARENT),
+        );
+        let expected = scene.commands().iter().filter_map(|cmd| match cmd {
+            Command::Draw(id) => Some(scene.draw_op(*id)),
+            _ => None,
+        });
+        assert_eq!(scene.draws().len(), 2);
+        assert!(scene.draws().iter().eq(expected));
+        scene.clear();
+        assert!(scene.draws().is_empty());
+    }
 
     #[test]
     fn filter_graph_replay_preserves_local_coordinates_and_external_resources() {
