@@ -1480,6 +1480,10 @@ dependencies = [
  "imaging_scene_io",
  "imaging_tiny_skia",
  "imaging_vello_cpu",
+ "imaging_vello_hybrid",
+ "imaging_wgpu",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]

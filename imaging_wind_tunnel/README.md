@@ -29,3 +29,17 @@ The recording case replays 250 groups sharing a 32-path mask into a cleared scen
 The Vello CPU cases fill 1,024 rectangles with either a repeating 64 × 64 raster
 image or a scene pattern of the same size. Each iteration renders a complete
 512 × 512 frame into a reused buffer.
+
+## Vello Hybrid encoding
+
+Run `cargo bench -p imaging_wind_tunnel --bench hybrid` on a machine with a GPU
+adapter. Each case warms its own renderer and reuses one native scene. Timings
+cover resetting the scene, replaying a recording into the Hybrid sink and
+finishing the sink. Initial texture uploads, GPU drawing and readback are
+outside the measurement.
+
+- `one-image` and `distinct` draw 251 tiles from one image or 251 distinct images.
+- `scroll` and `scroll-large` alternate between two views of a grid, shifting by
+  one tile and keeping 250 or 1,023 images in common.
+- `text` draws 32 rows of 64 hinted glyphs from the bundled Noto Sans font.
+- `overstory-dashboard` replays the bundled dashboard capture at its recorded size.
