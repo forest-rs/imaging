@@ -257,12 +257,11 @@ fn replays_and_recaptures_an_overstory_dashboard() {
     assert_eq!(archive.frame_size(), Some([960, 720]));
     let initial = archive.to_scene().unwrap();
     assert!(!initial.has_external_images());
-    let glyph_count = initial.commands().iter().filter(|command| {
-        matches!(
-            command,
-            record::Command::Draw(id) if matches!(initial.draw_op(*id), record::Draw::GlyphRun(_))
-        )
-    }).count();
+    let glyph_count = initial
+        .draws()
+        .iter()
+        .filter(|draw| matches!(draw, record::Draw::GlyphRun(_)))
+        .count();
     assert_eq!(glyph_count, 88);
     let recapture = SceneArchive::capture(&initial, 960, 720).unwrap();
     let restored = archive_roundtrip(&recapture).to_scene().unwrap();
