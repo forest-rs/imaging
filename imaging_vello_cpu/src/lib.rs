@@ -72,6 +72,7 @@
 extern crate alloc;
 
 use alloc::collections::VecDeque;
+use alloc::sync::{Arc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
 use imaging::{
@@ -80,12 +81,12 @@ use imaging::{
     filter::FilterEffectsRef,
     record::{ContextNote, Scene, ValidateError, replay, replay_transformed},
     render::{
-        ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError, ImageTargetError,
-        RenderContentError, RenderSource, RenderUnsupportedError,
+        ImageBufferFormat, ImageBufferTarget, ImageDataKey, ImageRenderer, ImageRendererError,
+        ImageTargetError, RenderContentError, RenderSource, RenderUnsupportedError,
     },
 };
 use kurbo::{Affine, Shape as _};
-use peniko::{BlendMode, Brush, Fill};
+use peniko::{BlendMode, Brush, Fill, ImageData};
 use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource};
 pub use vello_cpu::HintCacheConfig;
@@ -170,6 +171,8 @@ pub struct VelloCpuRenderer {
     tolerance: f64,
     error: Option<Error>,
     brushes: imaging::render::RasterBrushCache,
+    // Reuse a conversion while a paint owns the pixmap, without retaining either buffer.
+    last_image: Option<(ImageDataKey, Weak<Pixmap>)>,
     context_trace: Option<ContextTrace>,
     clip_depth: u32,
     group_layers: Vec<usize>,
@@ -221,6 +224,7 @@ impl VelloCpuRenderer {
             tolerance: 0.1,
             error: None,
             brushes: imaging::render::RasterBrushCache::default(),
+            last_image: None,
             context_trace: None,
             clip_depth: 0,
             group_layers: Vec::new(),
@@ -272,6 +276,7 @@ impl VelloCpuRenderer {
             self.clear_cached_masks();
         }
         self.brushes = imaging::render::RasterBrushCache::default();
+        self.last_image = None;
         self.ctx.reset_with(options);
         (self.width, self.height) = size;
         self.error = None;
@@ -401,6 +406,21 @@ impl VelloCpuRenderer {
         }
     }
 
+    fn image_source(&mut self, image: &ImageData) -> ImageSource {
+        let key = ImageDataKey::from(image);
+        if let Some((last, pixmap)) = &self.last_image
+            && *last == key
+            && let Some(pixmap) = pixmap.upgrade()
+        {
+            return ImageSource::Pixmap(pixmap);
+        }
+        let source = ImageSource::from_peniko_image_data(image);
+        if let ImageSource::Pixmap(pixmap) = &source {
+            self.last_image = Some((key, Arc::downgrade(pixmap)));
+        }
+        source
+    }
+
     fn brush_to_paint(
         &mut self,
         brush: imaging::BrushRef<'_>,
@@ -422,7 +442,7 @@ impl VelloCpuRenderer {
             Brush::Solid(c) => Brush::Solid(c),
             Brush::Gradient(g) => Brush::Gradient(g),
             Brush::Image(image) => Brush::Image(VelloImage {
-                image: ImageSource::from_peniko_image_data(&image.image),
+                image: self.image_source(&image.image),
                 sampler: image.sampler,
             }),
         };
@@ -1041,7 +1061,6 @@ impl PaintSink for VelloCpuRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::sync::Arc;
     use imaging::{
         Painter,
         render::{ImageBufferTarget, ImageTargetError},
@@ -1255,6 +1274,37 @@ mod tests {
         let mut renderer = VelloCpuRenderer::new(64, 64);
         let image = renderer.render_scene(&scene, 64, 64).unwrap();
         assert_eq!(image.data.len(), 64 * 64 * 4);
+    }
+
+    #[test]
+    fn reuses_only_live_pixmaps_in_the_current_frame() {
+        use peniko::{ImageAlphaType, ImageFormat};
+
+        let mut renderer = VelloCpuRenderer::new(2, 2);
+        let mut image = ImageData {
+            data: [12, 34, 56, 128].repeat(2).into(),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width: 2,
+            height: 1,
+        };
+        let pixmap = |renderer: &mut VelloCpuRenderer, image: &ImageData| {
+            let ImageSource::Pixmap(pixmap) = renderer.image_source(image) else {
+                panic!("expected a pixmap");
+            };
+            pixmap
+        };
+        let first = pixmap(&mut renderer, &image);
+        assert!(Arc::ptr_eq(&first, &pixmap(&mut renderer, &image)));
+        image.format = ImageFormat::Bgra8;
+        let fresh = pixmap(&mut renderer, &image);
+        assert!(!Arc::ptr_eq(&first, &fresh));
+        let weak = Arc::downgrade(&fresh);
+        drop(fresh);
+        assert!(weak.upgrade().is_none());
+        let live = pixmap(&mut renderer, &image);
+        renderer.reset();
+        assert!(!Arc::ptr_eq(&live, &pixmap(&mut renderer, &image)));
     }
 
     #[test]
