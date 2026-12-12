@@ -226,12 +226,40 @@ pub(crate) struct GlyphRunDto {
     pub(crate) aliased: bool,
     pub(crate) font_embolden: Vec2,
     pub(crate) font_size: f32,
-    pub(crate) hint: bool,
+    pub(crate) pixel_snap: GlyphPixelSnapDto,
     pub(crate) normalized_coords: Vec<imaging::NormalizedCoord>,
     pub(crate) style: GlyphStyleDto,
     pub(crate) glyphs: Vec<GlyphDto>,
     pub(crate) brush: SerializableBrush,
     pub(crate) composite: CompositeDto,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum GlyphPixelSnapDto {
+    None,
+    Baseline,
+    Hinted,
+}
+
+impl From<imaging::GlyphPixelSnap> for GlyphPixelSnapDto {
+    fn from(value: imaging::GlyphPixelSnap) -> Self {
+        match value {
+            imaging::GlyphPixelSnap::None => Self::None,
+            imaging::GlyphPixelSnap::Baseline => Self::Baseline,
+            imaging::GlyphPixelSnap::Hinted => Self::Hinted,
+        }
+    }
+}
+
+impl From<GlyphPixelSnapDto> for imaging::GlyphPixelSnap {
+    fn from(value: GlyphPixelSnapDto) -> Self {
+        match value {
+            GlyphPixelSnapDto::None => Self::None,
+            GlyphPixelSnapDto::Baseline => Self::Baseline,
+            GlyphPixelSnapDto::Hinted => Self::Hinted,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

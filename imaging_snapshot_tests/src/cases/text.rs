@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use imaging::{PaintSink, Painter, record::Glyph};
+use imaging::{GlyphPixelSnap, PaintSink, Painter, record::Glyph};
 use kurbo::{Affine, Rect, Stroke};
 use peniko::{Brush, Color};
 use skrifa::{FontRef, MetadataProvider};
@@ -32,7 +32,7 @@ impl SnapshotCase for GmGlyphRuns {
             .glyphs(&font, &fill_paint)
             .transform(Affine::translate((18.0, 88.0)))
             .font_size(42.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&fill_glyphs);
 
         let stroke_glyphs = glyphs_for_text(&font, 34.0, "glyph run");
@@ -74,7 +74,7 @@ impl SnapshotCase for GmGlyphRunsGradientFill {
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, 112.0)))
             .font_size(44.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&glyphs);
     }
 }
@@ -117,14 +117,14 @@ impl SnapshotCase for GmGlyphRunsGradientBrushTransform {
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, height * 0.42)))
             .font_size(42.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&glyphs);
         painter
             .glyphs(&font, &brush)
             .transform(Affine::translate((18.0, height * 0.72)))
             .brush_transform(Some(Affine::translate((-200.0, 0.0))))
             .font_size(42.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&glyphs);
     }
 }
@@ -152,7 +152,7 @@ impl SnapshotCase for GmGlyphRunsEmbolden {
             .glyphs(&font, &Brush::Solid(Color::from_rgba8(39, 44, 52, 255)))
             .transform(Affine::translate((20.0, height * 0.38)))
             .font_size(36.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&base_glyphs);
 
         painter
@@ -160,7 +160,7 @@ impl SnapshotCase for GmGlyphRunsEmbolden {
             .transform(Affine::translate((20.0, height * 0.7)))
             .font_size(36.0)
             .font_embolden(kurbo::Vec2::new(1.5, 0.5))
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&emboldened_glyphs);
     }
 }
@@ -225,7 +225,7 @@ impl SnapshotCase for GmGlyphRunsImageFill {
             .glyphs(&font, &brush)
             .transform(Affine::translate((14.0, 116.0)))
             .font_size(42.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&glyphs);
     }
 }
@@ -394,7 +394,7 @@ impl SnapshotCase for GmTextEditorLorem {
             .glyphs(&font, &ui_brush)
             .transform(Affine::translate((14.0, 14.0)))
             .font_size(8.0)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&tab_glyphs);
 
         let status_glyphs = glyphs_for_text(&font, 7.5, STATUS_TEXT);
@@ -402,7 +402,7 @@ impl SnapshotCase for GmTextEditorLorem {
             .glyphs(&font, &status_brush)
             .transform(Affine::translate((11.0, height - 4.6)))
             .font_size(7.5)
-            .hint(true)
+            .pixel_snap(GlyphPixelSnap::Hinted)
             .fill_glyphs(&status_glyphs);
 
         for (index, text) in LINE_TEXTS.iter().enumerate() {
@@ -418,7 +418,7 @@ impl SnapshotCase for GmTextEditorLorem {
                 .glyphs(&font, line_no_paint)
                 .transform(Affine::translate((11.0, baseline_y)))
                 .font_size(7.5)
-                .hint(true)
+                .pixel_snap(GlyphPixelSnap::Hinted)
                 .fill_glyphs(&line_no_glyphs);
 
             let text_glyphs = glyphs_for_text(&font, 8.5, text);
@@ -426,7 +426,7 @@ impl SnapshotCase for GmTextEditorLorem {
                 .glyphs(&font, &text_brush)
                 .transform(Affine::translate((gutter_width + 13.0, baseline_y)))
                 .font_size(8.5)
-                .hint(true)
+                .pixel_snap(GlyphPixelSnap::Hinted)
                 .fill_glyphs(&text_glyphs);
         }
     }

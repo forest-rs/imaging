@@ -686,8 +686,8 @@ pub struct GlyphRunRef<'a> {
     /// Components must be finite and nonnegative. Expansion precedes the glyph and run
     /// transforms; zero leaves that axis unchanged. Bitmap and color glyphs are unaffected.
     pub font_embolden: Vec2,
-    /// Whether glyph hinting is enabled.
-    pub hint: bool,
+    /// Vertical pixel alignment and outline hinting.
+    pub pixel_snap: GlyphPixelSnap,
     /// Normalized variation coordinates for a variable font instance.
     pub normalized_coords: &'a [NormalizedCoord],
     /// Fill or stroke style for the glyphs.
@@ -698,7 +698,58 @@ pub struct GlyphRunRef<'a> {
     pub composite: Composite,
 }
 
+/// Vertical pixel alignment of positioned text. Horizontal positions stay fractional.
+///
+/// Snapping applies to glyph origins in device space for axis-aligned runs.
+/// It leaves the glyph-local transform and the brush transform alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GlyphPixelSnap {
+    /// Keep fractional origins and unhinted outlines, for example during animation.
+    #[default]
+    None,
+    /// Round each baseline to the nearest device pixel without hinting outlines.
+    Baseline,
+    /// Snap baselines and request hinted outlines where the font and backend support it.
+    Hinted,
+}
+
+impl GlyphPixelSnap {
+    /// Whether the renderer should request hinted glyph outlines.
+    #[must_use]
+    pub const fn hints(self) -> bool {
+        matches!(self, Self::Hinted)
+    }
+}
+
 impl<'a> GlyphRunRef<'a> {
+    /// Resolve a glyph's run-space Y position when rendering at the final transform.
+    ///
+    /// Recorders should preserve the authored position. Backends should call this
+    /// after any replay transform has been applied, before drawing the glyph.
+    #[must_use]
+    pub fn baseline_y(&self, y: f32) -> f32 {
+        if self.pixel_snap == GlyphPixelSnap::None {
+            return y;
+        }
+        let [_, b, c, d, _, ty] = self.transform.as_coeffs();
+        if b != 0.0 || c != 0.0 || d == 0.0 {
+            return y;
+        }
+        let device_y = d * f64::from(y) + ty;
+        let snapped = kurbo::Point::new(0.0, device_y).round().y;
+        let offset = (snapped - ty) / d;
+        if offset.abs() > f64::from(f32::MAX) || !offset.is_finite() {
+            return y;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "glyph positions are stored as f32"
+        )]
+        {
+            offset as f32
+        }
+    }
+
     /// Create a glyph run with default state.
     ///
     /// Defaults:
@@ -706,7 +757,7 @@ impl<'a> GlyphRunRef<'a> {
     /// - per-glyph transform: `None`
     /// - brush transform: `None`
     /// - font size: `16.0`
-    /// - hinting: `false`
+    /// - pixel snapping: [`GlyphPixelSnap::None`]
     /// - normalized variation coordinates: `&[]`
     /// - compositing: [`Composite::default()`]
     #[must_use]
@@ -723,7 +774,7 @@ impl<'a> GlyphRunRef<'a> {
             anti_aliasing: AntiAliasing::default(),
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
-            hint: false,
+            pixel_snap: GlyphPixelSnap::None,
             normalized_coords: &[],
             style,
             brush: brush.into(),
@@ -756,7 +807,7 @@ impl<'a> GlyphRunRef<'a> {
             anti_aliasing: self.anti_aliasing,
             font_size: self.font_size,
             font_embolden: self.font_embolden,
-            hint: self.hint,
+            pixel_snap: self.pixel_snap,
             normalized_coords: self.normalized_coords.to_vec(),
             style: self.style.to_owned(),
             glyphs: glyphs.into_iter().collect(),
@@ -1216,7 +1267,7 @@ impl GlyphRun {
             anti_aliasing: self.anti_aliasing,
             font_size: self.font_size,
             font_embolden: self.font_embolden,
-            hint: self.hint,
+            pixel_snap: self.pixel_snap,
             normalized_coords: &self.normalized_coords,
             style: self.style.as_ref(),
             brush: (&self.brush).into(),
@@ -1499,6 +1550,23 @@ mod tests {
     }
 
     #[test]
+    fn baseline_snapping_uses_the_final_axis_aligned_transform() {
+        let font = FontData::new(peniko::Blob::from(alloc::vec![0_u8]), 0);
+        let mut run = GlyphRunRef::new(&font, GlyphStyle::Fill, peniko::Color::BLACK);
+        run.pixel_snap = GlyphPixelSnap::Baseline;
+        run.transform = Affine::translate((0., 0.25)) * Affine::scale(2.);
+        assert_eq!(run.baseline_y(0.25), 0.375);
+        for transform in [
+            Affine::rotate(0.1),
+            Affine::skew(0.5, 0.),
+            Affine::scale(0.),
+        ] {
+            run.transform = transform;
+            assert_eq!(run.baseline_y(0.25), 0.25);
+        }
+    }
+
+    #[test]
     fn glyph_run_ref_prepend_transform_only_prefixes_run_transform() {
         let font = FontData::new(peniko::Blob::new(Arc::new([0_u8, 1_u8, 2_u8, 3_u8])), 0);
         let draw = GlyphRunRef::new(&font, GlyphStyle::Fill, peniko::Color::BLACK);
@@ -1570,7 +1638,7 @@ mod tests {
             anti_aliasing: AntiAliasing::default(),
             font_size: 12.0,
             font_embolden: Vec2::new(1.0, 2.0),
-            hint: false,
+            pixel_snap: GlyphPixelSnap::None,
             normalized_coords: vec![],
             style: GlyphStyle::Fill,
             glyphs: vec![Glyph {

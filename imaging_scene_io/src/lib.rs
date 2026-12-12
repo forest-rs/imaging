@@ -819,7 +819,7 @@ impl PaintSink for EncodingSink<'_, '_> {
                 aliased: !draw.anti_aliasing.is_enabled(),
                 font_embolden: draw.font_embolden,
                 font_size: draw.font_size,
-                hint: draw.hint,
+                pixel_snap: draw.pixel_snap.into(),
                 normalized_coords: draw.normalized_coords.to_vec(),
                 style: draw.style.into(),
                 glyphs,
@@ -1112,7 +1112,7 @@ fn decode_draw(
             anti_aliasing: decode_anti_aliasing(run.aliased),
             font_embolden: run.font_embolden,
             font_size: run.font_size,
-            hint: run.hint,
+            pixel_snap: run.pixel_snap.into(),
             normalized_coords: run.normalized_coords.clone(),
             style: (&run.style).into(),
             glyphs: run.glyphs.iter().copied().map(Into::into).collect(),
@@ -1444,7 +1444,7 @@ mod tests {
         painter
             .glyphs(&font, Color::BLACK)
             .font_size(14.0)
-            .hint(true)
+            .pixel_snap(imaging::GlyphPixelSnap::Hinted)
             .normalized_coords(&[100])
             .fill_glyphs(glyphs);
 
@@ -1626,7 +1626,7 @@ mod tests {
             painter
                 .glyphs(&font, Color::BLACK)
                 .font_size(18.0)
-                .hint(true)
+                .pixel_snap(imaging::GlyphPixelSnap::Hinted)
                 .fill_glyphs(glyphs);
         }
 

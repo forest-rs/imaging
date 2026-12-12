@@ -1373,7 +1373,7 @@ mod tests {
                 anti_aliasing: crate::AntiAliasing::Enabled,
                 font_size: -1.0,
                 font_embolden: Vec2::ZERO,
-                hint: false,
+                pixel_snap: crate::GlyphPixelSnap::None,
                 normalized_coords: &[],
                 style: GlyphStyle::Fill,
                 brush: (&paint).into(),

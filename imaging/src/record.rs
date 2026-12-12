@@ -19,8 +19,8 @@ use peniko::{Fill, FontData};
 
 use crate::{
     AntiAliasing, BlurredRoundedRect, ClipRef, Composite, ContextKindRef, ContextRef,
-    ContextValueRef, FillRef, GlyphRunRef, GlyphStyle, GroupRef, MaskMode, NormalizedCoord,
-    PaintSink, SourceLocationRef, StrokeRef,
+    ContextValueRef, FillRef, GlyphPixelSnap, GlyphRunRef, GlyphStyle, GroupRef, MaskMode,
+    NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
     filter::{FilterEffects, FilterPrimitiveKind},
 };
 
@@ -420,8 +420,8 @@ pub struct GlyphRun {
     /// Components must be finite and nonnegative. Expansion precedes the glyph and run
     /// transforms; zero leaves that axis unchanged. Bitmap and color glyphs are unaffected.
     pub font_embolden: Vec2,
-    /// Whether glyph hinting is enabled.
-    pub hint: bool,
+    /// Vertical pixel alignment and outline hinting.
+    pub pixel_snap: GlyphPixelSnap,
     /// Normalized variation coordinates for variable fonts.
     pub normalized_coords: Vec<NormalizedCoord>,
     /// Fill or stroke style for the glyphs.
@@ -446,7 +446,7 @@ impl GlyphRun {
             anti_aliasing: AntiAliasing::default(),
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
-            hint: false,
+            pixel_snap: GlyphPixelSnap::None,
             normalized_coords: Vec::new(),
             style: GlyphStyle::Fill,
             glyphs: Vec::new(),
@@ -1044,7 +1044,7 @@ mod tests {
             anti_aliasing: AntiAliasing::default(),
             font_size: 12.0,
             font_embolden: Vec2::ZERO,
-            hint: false,
+            pixel_snap: GlyphPixelSnap::None,
             normalized_coords: Vec::new(),
             style: GlyphStyle::Fill,
             glyphs: vec![Glyph {

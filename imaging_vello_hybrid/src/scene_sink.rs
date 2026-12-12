@@ -383,7 +383,7 @@ impl<'a> VelloHybridSceneSink<'a> {
             .map(|glyph| VelloGlyph {
                 id: glyph.id,
                 x: glyph.x,
-                y: glyph.y,
+                y: glyph_run.baseline_y(glyph.y),
             })
             .collect::<Vec<_>>();
 
@@ -401,7 +401,7 @@ impl<'a> VelloHybridSceneSink<'a> {
                         glyph_run.font_embolden.x,
                         glyph_run.font_embolden.y,
                     )))
-                    .hint(glyph_run.hint)
+                    .hint(glyph_run.pixel_snap.hints())
                     .normalized_coords(glyph_run.normalized_coords);
                 let builder = if let Some(transform) = glyph_run.glyph_transform {
                     builder.glyph_transform(transform)
@@ -428,7 +428,7 @@ impl<'a> VelloHybridSceneSink<'a> {
                     glyph_run.font_embolden.x,
                     glyph_run.font_embolden.y,
                 )))
-                .hint(glyph_run.hint)
+                .hint(glyph_run.pixel_snap.hints())
                 .normalized_coords(glyph_run.normalized_coords);
                 let builder = if let Some(transform) = glyph_run.glyph_transform {
                     builder.glyph_transform(transform)

@@ -185,7 +185,7 @@ fn captures_a_hinted_variable_font_from_a_nonzero_collection_face() {
         Painter::new(&mut scene)
             .glyphs(&font, peniko::Color::BLACK)
             .font_size(42.0)
-            .hint(true)
+            .pixel_snap(imaging::GlyphPixelSnap::Hinted)
             .normalized_coords(coords)
             .transform(Affine::translate((4.0, 48.0)))
             .fill_glyphs([record::Glyph {

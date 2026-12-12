@@ -23,6 +23,11 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Changed
 
+- Glyph runs now use `GlyphPixelSnap`. Replace `.hint(true)` with
+  `.pixel_snap(GlyphPixelSnap::Hinted)`, and `.hint(false)` with the default
+  `GlyphPixelSnap::None`. Use `GlyphPixelSnap::Baseline` for pixel-aligned text
+  without outline hinting. Direct run literals use `pixel_snap` in place of `hint`.
+
 - Validation now rejects crossed clips and groups. Close them in reverse order of opening
   or use `Painter::with_clip` and `Painter::with_group`. Handle the new
   `ValidationErrorKind::PopClipInsideGroup` and `PopGroupInsideClip` variants in exhaustive

@@ -132,7 +132,7 @@ impl FontCache {
         let font_key = FontKey {
             typeface: typeface_key.clone(),
             font_size_bits: glyph_run.font_size.to_bits(),
-            hint: glyph_run.hint,
+            hint: glyph_run.pixel_snap.hints(),
         };
 
         if let Some(font) = self.fonts.get(&font_key) {
@@ -140,7 +140,7 @@ impl FontCache {
         } else {
             let typeface = self.typeface_for_key(&typeface_key, glyph_run.font)?;
             let mut font = sk::Font::from_typeface(typeface, glyph_run.font_size);
-            font.set_hinting(if glyph_run.hint {
+            font.set_hinting(if glyph_run.pixel_snap.hints() {
                 sk::FontHinting::Slight
             } else {
                 sk::FontHinting::None
@@ -333,10 +333,10 @@ pub(super) fn draw_glyph_run(
             return Err(Error::InvalidGlyphId);
         };
         glyph_ids.push(glyph_id);
-        positions.push(sk::Point::new(glyph.x, glyph.y));
+        positions.push(sk::Point::new(glyph.x, glyph_run.baseline_y(glyph.y)));
     }
 
-    font.set_subpixel(true);
+    font.set_subpixel(true).set_baseline_snap(false);
     if glyph_run.font_embolden != kurbo::Vec2::ZERO {
         for (&id, position) in glyph_ids.iter().zip(&positions) {
             if let Some(path) = font.get_path(id) {
