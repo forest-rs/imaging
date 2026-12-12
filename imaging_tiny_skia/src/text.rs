@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "libm")]
 #[allow(unused_imports, reason = "std provides inherent float methods")]
 use core_maths::CoreFloat as _;
-use imaging::GlyphRunRef;
+use imaging::{GlyphRunRef, GlyphStyle};
 use kurbo::{Affine, BezPath, Join, Point, Rect, Vec2};
 use peniko::Color;
 use peniko::kurbo::{PathEl, Size};
@@ -148,11 +148,8 @@ fn cache_glyph(caches: &mut RendererCaches, request: GlyphRasterRequest<'_>) -> 
 
 // Swash's faux bold shifts contours and uses a different strength convention.
 // Expand with Kurbo instead, matching the Vello adapters before rasterization.
-fn raster_emboldened_outline(
-    outline: &swash::scale::outline::Outline,
-    request: &GlyphRasterRequest<'_>,
-) -> swash::scale::image::Image {
-    use swash::zeno::{Command, Origin, PathData as _};
+fn outline_path(outline: &swash::scale::outline::Outline, embolden: Vec2) -> BezPath {
+    use swash::zeno::{Command, PathData as _};
     let point = |p: swash::zeno::Point| Point::new(f64::from(p.x), f64::from(p.y));
     let path: BezPath = outline
         .path()
@@ -165,13 +162,24 @@ fn raster_emboldened_outline(
             Command::Close => PathEl::ClosePath,
         })
         .collect();
-    let expanded = kurbo::expand_path(
+    if embolden == Vec2::ZERO {
+        return path;
+    }
+    kurbo::expand_path(
         &path,
-        kurbo::Diagonal2::new(request.embolden.x, request.embolden.y),
+        kurbo::Diagonal2::new(embolden.x, embolden.y),
         Join::Miter,
         4.0,
         0.1,
-    );
+    )
+}
+
+fn raster_emboldened_outline(
+    outline: &swash::scale::outline::Outline,
+    request: &GlyphRasterRequest<'_>,
+) -> swash::scale::image::Image {
+    use swash::zeno::{Command, Origin};
+    let expanded = outline_path(outline, request.embolden);
     let point = |p: Point| swash::zeno::Point::new(f64_to_f32(p.x), f64_to_f32(p.y));
     let commands: Vec<_> = expanded
         .elements()
@@ -442,6 +450,30 @@ fn draw_solid_color_glyphs_into_layer<'a>(
             Ok(value) => value,
             Err(_) => continue,
         };
+        if let GlyphStyle::Stroke(stroke) = run.style
+            && let Some(outline) = caches
+                .scale_context
+                .builder(font_ref)
+                .size(run.font_size)
+                .hint(run.hint)
+                .normalized_coords(run.normalized_coords)
+                .build()
+                .scale_outline(glyph_id)
+        {
+            // Swash outlines are y-up. Stroke in run space so a glyph-local
+            // transform changes the outline but leaves the pen width alone.
+            let position = origin + Vec2::new(f64::from(glyph.x), f64::from(glyph.y));
+            let path = Affine::translate(position.to_vec2())
+                * run.glyph_transform.unwrap_or(Affine::IDENTITY)
+                * Affine::FLIP_Y
+                * outline_path(&outline, run.font_embolden);
+            let coverage = kurbo::stroke(path.iter(), stroke, &kurbo::StrokeOpts::default(), 0.1);
+            let previous = layer.transform;
+            layer.transform = text_transform;
+            layer.fill(&coverage, brush_color);
+            layer.transform = previous;
+            continue;
+        }
         let (cache_key, new_x, new_y) = GlyphCacheKey::new(GlyphKeyInput {
             font_blob_id,
             font_index: font.index,
@@ -478,6 +510,20 @@ fn draw_solid_color_glyphs_into_layer<'a>(
                 draw_x / f64_to_f32(glyph_scale_x)
             } else {
                 draw_x
+            };
+            // Apply transforms outside the rasterizer's scale/skew subset
+            // around the positioned glyph, including bitmap-only glyphs.
+            let draw_transform = match (run.glyph_transform, glyph_transform) {
+                (Some(local), None) if effective_raster_scale > 0.0 => {
+                    let anchor = Vec2::new(f64::from(glyph_x), f64::from(glyph_y));
+                    draw_transform
+                        * Affine::translate(anchor)
+                        * Affine::scale(effective_raster_scale)
+                        * local
+                        * Affine::scale(1.0 / effective_raster_scale)
+                        * Affine::translate(-anchor)
+                }
+                _ => draw_transform,
             };
             let quality = if integer_translation(
                 draw_transform,
