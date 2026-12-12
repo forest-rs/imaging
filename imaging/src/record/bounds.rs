@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use alloc::vec::Vec;
-use kurbo::{Affine, Cap, Join, Rect, Stroke};
+use kurbo::{Affine, Cap, Join, Rect, Stroke, Vec2};
 use peniko::Compose;
 
 use super::{Clip, Command, Draw, Geometry, Group, Scene, ValidationError};
-use crate::filter::FilterEffects;
+use crate::{Filter, filter::FilterEffects};
 
 /// Conservative geometric extent of a recording in scene coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +26,8 @@ impl Scene {
     /// Uses path control points and expands strokes for caps and joins before transforming
     /// them. Clips can bound otherwise unknown content, including text, hairlines, blurs
     /// and backdrop effects. Masks are ignored because they can only reduce coverage.
+    /// Offsets and sharp shadows include possible pixel rounding at each filter.
+    /// A flood or a color matrix that creates alpha can paint beyond the source.
     ///
     /// These bounds describe the output only. Filters can sample outside the result.
     /// The bounds exclude rasterization effects such as antialiasing and rounding.
@@ -77,6 +79,43 @@ impl PaintBounds {
         }
     }
 
+    fn filtered(self, filter: Filter, transform: Affine) -> Self {
+        if filter.can_paint_transparent_black() {
+            return Self::Unknown;
+        }
+        let Self::Bounded(rect) = self else {
+            return self;
+        };
+        let [a, b, c, d, ..] = transform.as_coeffs();
+        let offset = |dx, dy| {
+            let delta = Vec2::new(a * dx + c * dy, b * dx + d * dy);
+            // A renderer may quantize each offset independently.
+            let moved = (rect + delta.floor()).union(rect + delta.ceil());
+            if moved.is_finite() {
+                Self::Bounded(moved)
+            } else {
+                Self::Unknown
+            }
+        };
+        match filter {
+            Filter::Offset { dx, dy } => offset(dx, dy),
+            Filter::Blur {
+                std_deviation_x: 0.,
+                std_deviation_y: 0.,
+                ..
+            }
+            | Filter::ColorMatrix { .. } => self,
+            Filter::DropShadow {
+                dx,
+                dy,
+                std_deviation_x: 0.,
+                std_deviation_y: 0.,
+                ..
+            } => self.union(offset(dx, dy)),
+            Filter::Blur { .. } | Filter::DropShadow { .. } | Filter::Flood { .. } => Self::Unknown,
+        }
+    }
+
     fn transformed(rect: Rect, transform: Affine) -> Self {
         let bounds = transform.transform_rect_bbox(rect);
         if rect.is_finite() && bounds.is_finite() {
@@ -94,8 +133,9 @@ fn group_bounds(group: &Group, content: PaintBounds) -> PaintBounds {
     }
     let output = if group.backdrop_filters.is_empty() {
         match &group.filters {
-            FilterEffects::Chain(chain) if chain.is_empty() => content,
-            FilterEffects::Chain(_) => PaintBounds::Unknown,
+            FilterEffects::Chain(chain) => chain.iter().fold(content, |bounds, filter| {
+                bounds.filtered(*filter, group.filter_transform)
+            }),
             FilterEffects::Graph(graph) => {
                 PaintBounds::transformed(graph.region, group.filter_transform)
             }
@@ -127,6 +167,11 @@ fn draw_bounds(draw: &Draw) -> PaintBounds {
             ..
         } if composite.blend.compose == Compose::SrcOver => {
             geometry_bounds(shape, *transform, Some(stroke))
+        }
+        Draw::BlurredRoundedRect(draw)
+            if draw.composite.blend.compose == Compose::SrcOver && draw.std_dev == 0.0 =>
+        {
+            PaintBounds::transformed(draw.rect, draw.transform)
         }
         Draw::Fill { .. }
         | Draw::Stroke { .. }
@@ -176,7 +221,7 @@ fn geometry_bounds(shape: &Geometry, transform: Affine, stroke: Option<&Stroke>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ClipRef, Composite, Filter, GroupRef, Painter};
+    use crate::{ClipRef, Composite, GroupRef, Painter};
     use kurbo::{BezPath, Line};
     use peniko::{BlendMode, Color, Mix};
 
@@ -259,6 +304,96 @@ mod tests {
         assert_eq!(
             scene.paint_bounds(),
             Ok(PaintBounds::Bounded(Rect::new(3., 6., 9., 12.)))
+        );
+    }
+
+    fn filtered(chain: &[Filter], transform: Affine, source: Option<Rect>) -> Scene {
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).with_group(
+            GroupRef::new()
+                .with_filters(chain)
+                .with_filter_transform(transform),
+            |p| {
+                if let Some(rect) = source {
+                    p.fill_rect(rect, Color::BLACK);
+                }
+            },
+        );
+        scene
+    }
+
+    #[test]
+    fn filter_chain_maps_vectors_in_order_and_keeps_the_shadow_source() {
+        let source = Rect::new(0., 1., 10., 11.);
+        let transform = Affine::new([0., 2., -3., 0., 100., 200.]);
+        let scene = filtered(
+            &[
+                Filter::offset(2., 1.),
+                Filter::DropShadow {
+                    dx: -1.,
+                    dy: -2.,
+                    std_deviation_x: 0.,
+                    std_deviation_y: 0.,
+                    color: Color::BLACK,
+                },
+                Filter::blur(0.),
+            ],
+            transform,
+            Some(source),
+        );
+        // Offset by (-3, 4), then union with a shadow at (6, -2) relative to that result.
+        assert_eq!(
+            scene.paint_bounds(),
+            Ok(PaintBounds::Bounded(Rect::new(-3., 3., 13., 15.)))
+        );
+    }
+
+    #[test]
+    fn fractional_offsets_allow_rounding_at_each_step() {
+        let scene = filtered(
+            &[Filter::offset(0.6, -0.6); 3],
+            Affine::IDENTITY,
+            Some(Rect::new(0., 0., 4., 4.)),
+        );
+        let PaintBounds::Bounded(rect) = scene.paint_bounds().unwrap() else {
+            panic!()
+        };
+        assert!(rect.contains_rect(Rect::new(1.8, -3., 7., 2.2)));
+    }
+
+    #[test]
+    fn filters_that_create_pixels_need_an_output_limit() {
+        let mut matrix = [0.; 20];
+        matrix[18] = 1.;
+        let source = Rect::new(2., 4., 6., 8.);
+        let scene = filtered(
+            &[Filter::ColorMatrix {
+                coefficients: matrix,
+            }],
+            Affine::IDENTITY,
+            Some(source),
+        );
+        assert_eq!(scene.paint_bounds(), Ok(PaintBounds::Bounded(source)));
+        matrix[19] = 0.5;
+        for filter in [
+            Filter::ColorMatrix {
+                coefficients: matrix,
+            },
+            Filter::flood(Color::BLACK),
+        ] {
+            let scene = filtered(&[filter], Affine::IDENTITY, None);
+            assert_eq!(scene.paint_bounds(), Ok(PaintBounds::Unknown));
+            let mut clipped = Scene::new();
+            Painter::new(&mut clipped).with_fill_clip(source, |p| p.replay(&scene));
+            assert_eq!(clipped.paint_bounds(), Ok(PaintBounds::Bounded(source)));
+        }
+        assert_eq!(
+            filtered(&[Filter::blur(2.)], Affine::IDENTITY, None).paint_bounds(),
+            Ok(PaintBounds::Empty)
+        );
+        assert_eq!(
+            filtered(&[Filter::blur(2.)], Affine::IDENTITY, Some(source)).paint_bounds(),
+            Ok(PaintBounds::Unknown)
         );
     }
 

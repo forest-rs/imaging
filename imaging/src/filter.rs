@@ -70,6 +70,18 @@ pub enum Filter {
 }
 
 impl Filter {
+    /// Whether the effect can produce coverage from a fully transparent input.
+    pub(crate) fn can_paint_transparent_black(&self) -> bool {
+        match self {
+            Self::Flood { .. } => true,
+            // For transparent black, all four input channels are zero. Only the
+            // alpha row's constant term (index 19) can make pixels visible
+            // outside the source bounds.
+            Self::ColorMatrix { coefficients } => coefficients[19] > 0.0,
+            Self::Offset { .. } | Self::Blur { .. } | Self::DropShadow { .. } => false,
+        }
+    }
+
     /// Create a flood filter.
     #[inline]
     pub const fn flood(color: peniko::Color) -> Self {
