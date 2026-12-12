@@ -115,7 +115,11 @@ pub(super) fn apply_stroke_style(paint: &mut sk::Paint, style: &kurbo::Stroke) {
     };
     paint.set_stroke_cap(cap);
     if !style.dash_pattern.is_empty() {
-        let intervals: Vec<f32> = style.dash_pattern.iter().map(|v| f64_to_f32(*v)).collect();
+        let mut intervals: Vec<f32> = style.dash_pattern.iter().map(|v| f64_to_f32(*v)).collect();
+        // An odd pattern swaps dashes and gaps on the second traversal.
+        if intervals.len() % 2 == 1 {
+            intervals.extend_from_within(..);
+        }
         if let Some(effect) =
             sk::PathEffect::dash(intervals.as_slice(), f64_to_f32(style.dash_offset))
         {

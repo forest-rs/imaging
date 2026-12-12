@@ -851,6 +851,20 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
                 shape,
                 stroke,
             } => {
+                // PathStroker ignores dashes and accepts only one cap.
+                if stroke.start_cap != stroke.end_cap || !stroke.dash_pattern.is_empty() {
+                    let outline = kurbo::stroke(
+                        shape.to_path(0.1).iter(),
+                        stroke,
+                        &kurbo::StrokeOpts::default(),
+                        0.1,
+                    );
+                    return self.clip_path_for_geometry(
+                        outline.into(),
+                        transform,
+                        FillRule::Winding,
+                    );
+                }
                 let origin = self.current_layer().origin;
                 let transform = Affine::translate((-origin.x, -origin.y)) * transform;
                 let shape_path = match shape {
