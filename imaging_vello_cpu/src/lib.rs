@@ -104,6 +104,8 @@ pub enum Error {
     UnsupportedExternalImage,
     /// A filter configuration could not be translated.
     UnsupportedFilter,
+    /// The tile exceeded the raster budget or its contents could not be rendered.
+    Pattern(ImageRendererError),
     /// The requested backdrop filters cannot be rendered.
     UnsupportedBackdropFilter,
     /// An internal invariant was violated.
@@ -117,6 +119,7 @@ impl core::fmt::Display for Error {
             Self::UnsupportedExternalImage => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::ExternalImage, f)
             }
+            Self::Pattern(err) => write!(f, "cannot render pattern tile: {err}"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
             Self::UnsupportedBackdropFilter => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
@@ -130,6 +133,7 @@ impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::InvalidSource(error) => Some(error),
+            Self::Pattern(error) => Some(error),
             _ => None,
         }
     }
@@ -165,6 +169,7 @@ pub struct VelloCpuRenderer {
     height: u16,
     tolerance: f64,
     error: Option<Error>,
+    brushes: imaging::render::RasterBrushCache,
     context_trace: Option<ContextTrace>,
     clip_depth: u32,
     group_layers: Vec<usize>,
@@ -215,6 +220,7 @@ impl VelloCpuRenderer {
             height,
             tolerance: 0.1,
             error: None,
+            brushes: imaging::render::RasterBrushCache::default(),
             context_trace: None,
             clip_depth: 0,
             group_layers: Vec::new(),
@@ -265,6 +271,7 @@ impl VelloCpuRenderer {
         } else if size != (self.width, self.height) {
             self.clear_cached_masks();
         }
+        self.brushes = imaging::render::RasterBrushCache::default();
         self.ctx.reset_with(options);
         (self.width, self.height) = size;
         self.error = None;
@@ -397,13 +404,20 @@ impl VelloCpuRenderer {
     fn brush_to_paint(
         &mut self,
         brush: imaging::BrushRef<'_>,
+        transform: Affine,
+        brush_transform: &mut Option<Affine>,
         composite: Composite,
     ) -> Option<vello_cpu::PaintType> {
-        let Some(brush) = brush.as_raster() else {
+        if matches!(brush, imaging::BrushRef::Image(image) if image.as_raster().is_none()) {
             self.set_error_once(Error::UnsupportedExternalImage);
             return None;
-        };
-        let brush = brush.to_owned().multiply_alpha(composite.alpha);
+        }
+        let brush = self
+            .brushes
+            .resolve(brush, transform, brush_transform, Self::new)
+            .map_err(|error| self.set_error_once(Error::Pattern(error)))
+            .ok()?
+            .multiply_alpha(composite.alpha);
         let paint: vello_cpu::PaintType = match brush {
             Brush::Solid(c) => Brush::Solid(c),
             Brush::Gradient(g) => Brush::Gradient(g),
@@ -445,10 +459,15 @@ impl VelloCpuRenderer {
 
     fn draw_glyph_run(
         &mut self,
-        glyph_run: GlyphRunRef<'_>,
+        mut glyph_run: GlyphRunRef<'_>,
         glyphs: &mut dyn Iterator<Item = imaging::record::Glyph>,
     ) {
-        let Some(paint) = self.brush_to_paint(glyph_run.brush, glyph_run.composite) else {
+        let Some(paint) = self.brush_to_paint(
+            glyph_run.brush,
+            glyph_run.transform,
+            &mut glyph_run.brush_transform,
+            glyph_run.composite,
+        ) else {
             return;
         };
         self.ctx.set_transform(glyph_run.transform);
@@ -669,6 +688,7 @@ fn map_image_renderer_error(error: Error) -> ImageRendererError {
         Error::UnsupportedExternalImage => {
             ImageRendererError::Unsupported(RenderUnsupportedError::ExternalImage)
         }
+        Error::Pattern(error) => error,
         Error::UnsupportedBackdropFilter => {
             ImageRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
         }
@@ -928,12 +948,17 @@ impl PaintSink for VelloCpuRenderer {
         self.ctx.pop_layer();
     }
 
-    fn fill(&mut self, draw: FillRef<'_>) {
+    fn fill(&mut self, mut draw: FillRef<'_>) {
         if self.error.is_some() {
             return;
         }
 
-        let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
+        let Some(paint) = self.brush_to_paint(
+            draw.brush,
+            draw.transform,
+            &mut draw.brush_transform,
+            draw.composite,
+        ) else {
             return;
         };
         self.ctx
@@ -957,12 +982,17 @@ impl PaintSink for VelloCpuRenderer {
         self.ctx.set_aliasing_threshold(None);
     }
 
-    fn stroke(&mut self, draw: StrokeRef<'_>) {
+    fn stroke(&mut self, mut draw: StrokeRef<'_>) {
         if self.error.is_some() {
             return;
         }
 
-        let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
+        let Some(paint) = self.brush_to_paint(
+            draw.brush,
+            draw.transform,
+            &mut draw.brush_transform,
+            draw.composite,
+        ) else {
             return;
         };
         self.ctx

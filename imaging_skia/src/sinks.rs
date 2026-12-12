@@ -42,18 +42,17 @@ fn paint_sink_fill(
     }
 
     set_matrix(canvas, draw.transform);
-    if draw.brush.as_raster().is_none() {
-        state.set_error_once(Error::UnsupportedExternalImage);
-        return;
-    }
-    let Some(mut sk_paint) = brush_to_paint(
+    let mut sk_paint = match brush_to_paint(
         draw.brush,
         draw.composite.alpha,
         draw.brush_transform.unwrap_or(Affine::IDENTITY),
         image_cache,
-    ) else {
-        state.set_error_once(Error::Internal("invalid image brush"));
-        return;
+    ) {
+        Ok(paint) => paint,
+        Err(error) => {
+            state.set_error_once(error);
+            return;
+        }
     };
     sk_paint.set_anti_alias(draw.anti_aliasing.is_enabled());
     sk_paint.set_blend_mode(map_blend_mode(&draw.composite.blend));
@@ -119,18 +118,17 @@ fn paint_sink_stroke(
         return;
     }
     set_matrix(canvas, draw.transform);
-    if draw.brush.as_raster().is_none() {
-        state.set_error_once(Error::UnsupportedExternalImage);
-        return;
-    }
-    let Some(mut sk_paint) = brush_to_paint(
+    let mut sk_paint = match brush_to_paint(
         draw.brush,
         draw.composite.alpha,
         draw.brush_transform.unwrap_or(Affine::IDENTITY),
         image_cache,
-    ) else {
-        state.set_error_once(Error::Internal("invalid image brush"));
-        return;
+    ) {
+        Ok(paint) => paint,
+        Err(error) => {
+            state.set_error_once(error);
+            return;
+        }
     };
     sk_paint.set_anti_alias(draw.anti_aliasing.is_enabled());
     sk_paint.set_blend_mode(map_blend_mode(&draw.composite.blend));

@@ -14,6 +14,8 @@ The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12
 
 ### Added
 
+- Render scene patterns using one Vello CPU tile of up to 4096 pixels per axis.
+  Tile content must be renderable by Vello CPU, which excludes live GPU images.
 - Bind `wgpu::ExternalTexture` input, including video frames, on devices with external-texture support.
 
 ### Changed

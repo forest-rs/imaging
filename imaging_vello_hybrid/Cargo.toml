@@ -13,6 +13,7 @@ categories = ["graphics", "rendering"]
 [dependencies]
 glifo.workspace = true
 imaging = { features = ["std"], workspace = true }
+imaging_vello_cpu = { features = ["std"], workspace = true }
 imaging_wgpu = { default-features = false, workspace = true }
 kurbo = { default-features = true, workspace = true }
 peniko = { default-features = true, workspace = true }

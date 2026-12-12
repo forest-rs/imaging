@@ -302,17 +302,12 @@ pub(super) fn draw_glyph_run(
 
     set_matrix(canvas, glyph_run.transform);
 
-    if glyph_run.brush.as_raster().is_none() {
-        return Err(Error::UnsupportedExternalImage);
-    }
-    let Some(mut sk_paint) = brush_to_paint(
+    let mut sk_paint = brush_to_paint(
         glyph_run.brush,
         glyph_run.composite.alpha,
         glyph_run.brush_transform.unwrap_or(Affine::IDENTITY),
         image_cache,
-    ) else {
-        return Err(Error::Internal("invalid image brush"));
-    };
+    )?;
     if !glyph_run.anti_aliasing.is_enabled() {
         sk_paint.set_anti_alias(false);
         font.set_edging(sk::font::Edging::Alias);

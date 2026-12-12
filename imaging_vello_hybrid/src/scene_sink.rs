@@ -32,6 +32,7 @@ pub struct VelloHybridSceneSink<'a> {
     image_upload: Option<HybridImageUploadSession<'a>>,
     tolerance: f64,
     error: Option<Error>,
+    brushes: imaging::render::RasterBrushCache,
     context_trace: Option<ContextTrace>,
     layer_stack: Vec<LayerFrame>,
 }
@@ -154,6 +155,7 @@ impl<'a> VelloHybridSceneSink<'a> {
             image_upload: None,
             tolerance: 0.1,
             error: None,
+            brushes: imaging::render::RasterBrushCache::default(),
             context_trace: None,
             layer_stack: Vec::new(),
         }
@@ -190,6 +192,7 @@ impl<'a> VelloHybridSceneSink<'a> {
             image_upload: Some(image_upload),
             tolerance: 0.1,
             error: None,
+            brushes: imaging::render::RasterBrushCache::default(),
             context_trace: None,
             layer_stack: Vec::new(),
         }
@@ -261,6 +264,8 @@ impl<'a> VelloHybridSceneSink<'a> {
     fn brush_to_paint(
         &mut self,
         brush: imaging::BrushRef<'_>,
+        transform: Affine,
+        brush_transform: &mut Option<Affine>,
         composite: Composite,
     ) -> Option<PaintType> {
         if let imaging::BrushRef::Image(imaging::ImageBrushRef {
@@ -281,10 +286,17 @@ impl<'a> VelloHybridSceneSink<'a> {
                 sampler,
             }));
         }
-        let brush = brush
-            .as_raster()
-            .expect("external images were resolved above");
-        let brush = brush.to_owned().multiply_alpha(composite.alpha);
+        let brush = self
+            .brushes
+            .resolve(
+                brush,
+                transform,
+                brush_transform,
+                imaging_vello_cpu::VelloCpuRenderer::new,
+            )
+            .map_err(|error| self.set_error_once(Error::Pattern(error)))
+            .ok()?
+            .multiply_alpha(composite.alpha);
         match brush {
             Brush::Solid(color) => Some(Brush::Solid(color)),
             Brush::Gradient(gradient) => Some(Brush::Gradient(gradient)),
@@ -362,14 +374,19 @@ impl<'a> VelloHybridSceneSink<'a> {
 
     fn draw_glyph_run(
         &mut self,
-        glyph_run: GlyphRunRef<'_>,
+        mut glyph_run: GlyphRunRef<'_>,
         glyphs: &mut dyn Iterator<Item = imaging::record::Glyph>,
     ) {
         if glyph_run.composite.blend.is_destructive() {
             self.set_error_once(Error::UnsupportedGlyphBlend);
             return;
         }
-        let Some(paint) = self.brush_to_paint(glyph_run.brush, glyph_run.composite) else {
+        let Some(paint) = self.brush_to_paint(
+            glyph_run.brush,
+            glyph_run.transform,
+            &mut glyph_run.brush_transform,
+            glyph_run.composite,
+        ) else {
             return;
         };
         self.scene.set_transform(glyph_run.transform);
@@ -719,12 +736,17 @@ impl PaintSink for VelloHybridSceneSink<'_> {
         self.scene.pop_layer();
     }
 
-    fn fill(&mut self, draw: FillRef<'_>) {
+    fn fill(&mut self, mut draw: FillRef<'_>) {
         if self.error.is_some() {
             return;
         }
 
-        let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
+        let Some(paint) = self.brush_to_paint(
+            draw.brush,
+            draw.transform,
+            &mut draw.brush_transform,
+            draw.composite,
+        ) else {
             return;
         };
         self.scene
@@ -771,12 +793,17 @@ impl PaintSink for VelloHybridSceneSink<'_> {
         self.scene.set_aliasing_threshold(None);
     }
 
-    fn stroke(&mut self, draw: StrokeRef<'_>) {
+    fn stroke(&mut self, mut draw: StrokeRef<'_>) {
         if self.error.is_some() {
             return;
         }
 
-        let Some(paint) = self.brush_to_paint(draw.brush, draw.composite) else {
+        let Some(paint) = self.brush_to_paint(
+            draw.brush,
+            draw.transform,
+            &mut draw.brush_transform,
+            draw.composite,
+        ) else {
             return;
         };
         self.scene

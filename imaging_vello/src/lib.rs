@@ -183,6 +183,8 @@ pub enum Error {
     WrongRenderer,
     /// A filter configuration could not be translated.
     UnsupportedFilter,
+    /// The tile exceeded the raster budget or its contents could not be rendered.
+    Pattern(ImageRendererError),
     /// The requested backdrop filters cannot be rendered.
     UnsupportedBackdropFilter,
     /// A masking primitive is not supported by this backend.
@@ -212,6 +214,7 @@ impl core::fmt::Display for Error {
                 image.height()
             ),
             Self::WrongRenderer => f.write_str("encoded scene belongs to a different renderer"),
+            Self::Pattern(err) => write!(f, "cannot render pattern tile: {err}"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
             Self::UnsupportedBackdropFilter => {
                 core::fmt::Display::fmt(&RenderUnsupportedError::BackdropFilter, f)
@@ -239,6 +242,7 @@ impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::InvalidSource(error) => Some(error),
+            Self::Pattern(error) => Some(error),
             Self::Render(error) => Some(error),
             _ => None,
         }
@@ -597,6 +601,11 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         Error::InvalidSource(error) => {
             TextureRendererError::Content(RenderContentError::InvalidSource(error))
         }
+        Error::Pattern(ImageRendererError::Unsupported(error)) => {
+            TextureRendererError::Unsupported(error)
+        }
+        Error::Pattern(ImageRendererError::Content(error)) => TextureRendererError::Content(error),
+        Error::Pattern(error) => TextureRendererError::backend(error),
         Error::UnsupportedBackdropFilter => {
             TextureRendererError::Unsupported(RenderUnsupportedError::BackdropFilter)
         }

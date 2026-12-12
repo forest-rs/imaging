@@ -14,6 +14,7 @@ The latest release notes for `imaging_skia` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Render scene patterns with a native repeating picture shader.
 - Isolated groups can filter pixels already drawn in their immediate parent. The filtered
   backdrop combines with the isolated foreground before masking, clipping and compositing.
 
