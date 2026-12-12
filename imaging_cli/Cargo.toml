@@ -22,9 +22,13 @@ imaging_scene_io.workspace = true
 imaging_skia.workspace = true
 imaging_tiny_skia.workspace = true
 imaging_vello_cpu.workspace = true
+imaging_vello_hybrid.workspace = true
+imaging_wgpu.workspace = true
+pollster.workspace = true
 serde_json = "1.0"
 svg_imaging.workspace = true
 usvg = { features = ["system-fonts"], workspace = true }
+wgpu = { features = ["dx12", "metal", "vulkan"], workspace = true }
 
 [lints]
 workspace = true

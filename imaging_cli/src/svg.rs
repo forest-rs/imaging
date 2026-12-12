@@ -14,7 +14,7 @@ use svg_imaging::{ParseOptions, RenderOptions, SvgDocument};
 use crate::render::Backend;
 
 pub(super) const HELP: &str = "\
-Usage: imaging render-svg [--backend skia|tiny-skia|vello-cpu] [--font <file>] [--capture <file.imgscene>] <input.svg> <output.png>
+Usage: imaging render-svg [--backend skia|tiny-skia|vello-cpu|vello-hybrid] [--font <file>] [--capture <file.imgscene>] <input.svg> <output.png>
 
 Render an SVG or SVGZ at its intrinsic size. The default backend is Skia CPU.
 Use system fonts by default or supply a font file for reproducible outlines.

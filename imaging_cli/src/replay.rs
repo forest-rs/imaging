@@ -11,7 +11,7 @@ use imaging_scene_io::replay_dimensions;
 use crate::{archive, render::Backend};
 
 pub(super) const HELP: &str = "\
-Usage: imaging replay [--backend skia|tiny-skia|vello-cpu] <archive.imgscene> [<width> <height>] <output.png>
+Usage: imaging replay [--backend skia|tiny-skia|vello-cpu|vello-hybrid] <archive.imgscene> [<width> <height>] <output.png>
 
 Render a scene archive to PNG. The default backend is Skia CPU.
 Supply dimensions to override the recorded size or to replay a drawing-only archive.";

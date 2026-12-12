@@ -56,8 +56,14 @@ cargo run -p imaging_cli -- replay test_assets/archives/overstory-dashboard.imgs
 ```
 
 Replay defaults to Skia CPU. Use `--backend tiny-skia` or `--backend vello-cpu` to reproduce
-behavior on another CPU backend. Validation errors, advisory diagnostics and backend errors
-go to stderr.
+behavior on another CPU backend. For GPU rendering, use `--backend vello-hybrid` with
+either `replay` or `render-svg`. This requests a headless wgpu device using Metal,
+Vulkan or Direct3D 12. If device creation or rendering fails, the command reports
+the error on stderr and exits without falling back to a CPU renderer.
+
+```sh
+imaging replay --backend vello-hybrid test_assets/archives/overstory-dashboard.imgscene gpu.png
+```
 
 To override the recorded dimensions or open a drawing-only archive, supply the size before the output path.
 

@@ -50,8 +50,9 @@ cargo run -p imaging_cli -- replay test_assets/archives/overstory-dashboard.imgs
 - `validate` checks archive integrity and reconstructs and validates the drawing without
   running a renderer. Advisory diagnostics do not fail this check.
 - `replay` renders to PNG with Skia CPU by default. It prints advisory diagnostics and reports
-  backend failures. Use `--backend vello-cpu` to reproduce Vello CPU behavior. That path includes
-  the active authored context when the renderer rejects a command.
+  backend failures. Select `--backend tiny-skia`, `--backend vello-cpu` or
+  `--backend vello-hybrid` to reproduce a particular renderer's behavior. Hybrid requires
+  a wgpu device. Both Vello paths include authored context when rejecting a command.
 
 To reproduce a backend-specific problem, share the capture and name the backend used for the
 failing frame. Captures written with `SceneArchive::from_scene` have no frame size. Supply the
