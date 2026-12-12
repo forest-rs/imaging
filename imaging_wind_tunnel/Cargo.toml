@@ -7,5 +7,16 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[[bench]]
+name = "captures"
+harness = false
+
+[dev-dependencies]
+criterion = { default-features = false, features = ["cargo_bench_support"], version = "0.8" }
+imaging = { features = ["std"], workspace = true }
+imaging_scene_io.workspace = true
+imaging_tiny_skia.workspace = true
+imaging_vello_cpu.workspace = true
+
 [lints]
 workspace = true
