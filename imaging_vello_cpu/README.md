@@ -26,6 +26,9 @@ Vello CPU backend for `imaging`.
 This crate provides a CPU renderer that consumes `imaging::record::Scene` (or accepts commands
 directly via `imaging::PaintSink`) and produces an RGBA8 image buffer using `vello_cpu`.
 
+The renderer uses Vello CPU's single-threaded dispatcher because it supports
+filter layers. Enabling `vello_cpu/multithreading` elsewhere does not change this.
+
 Filter chains and sequential graphs use nested single-primitive layers. Graph
 crops apply before sampling and between effects. Branching graphs and
 linear-light blurs return [`Error::UnsupportedFilter`]. Gaussian blurs support independent
