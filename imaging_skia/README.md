@@ -40,8 +40,8 @@ Record commands into [`imaging::record::Scene`], then hand the scene to [`SkiaCp
 ```rust
 use imaging::{Painter, record};
 use imaging_skia::SkiaCpuRenderer;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_skia::SceneRenderError> {
     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
@@ -62,12 +62,13 @@ fn main() -> Result<(), imaging_skia::SceneRenderError> {
 # Draw Into An Existing `Canvas`
 
 If you already have a Skia canvas, wrap it with [`SkCanvasSink`] and stream commands directly.
+This example uses `skia-safe = "0.158"` to create the canvas.
 
 ```rust
 use imaging::Painter;
 use imaging_skia::SkCanvasSink;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 use skia_safe::surfaces;
 
 fn main() -> Result<(), imaging_skia::Error> {
@@ -92,8 +93,8 @@ Use [`SkPictureRecorderSink`] when you want Skia's native retained recording for
 ```rust
 use imaging::Painter;
 use imaging_skia::SkPictureRecorderSink;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_skia::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0x7c, 0x3a, 0xed));
@@ -117,8 +118,8 @@ If you already have a recorded picture, hand it directly to [`SkiaCpuRenderer`].
 ```rust
 use imaging::Painter;
 use imaging_skia::{SkPictureRecorderSink, SkiaCpuRenderer};
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_skia::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
@@ -147,8 +148,8 @@ supporting RGBA8 image output.
 ```rust
 use imaging::{Painter, record};
 use imaging_skia::SkiaRenderer;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 let mut scene = record::Scene::new();
 {
@@ -165,6 +166,9 @@ renderer.render_picture_to_texture(&picture, &texture)?;
 ```
 
 <!-- cargo-rdme end -->
+
+[`Error::UnsupportedBackdropFilter`]: https://docs.rs/imaging_skia/latest/imaging_skia/enum.Error.html#variant.UnsupportedBackdropFilter
+[`Error::UnsupportedFilter`]: https://docs.rs/imaging_skia/latest/imaging_skia/enum.Error.html#variant.UnsupportedFilter
 
 [`Error::UnsupportedFilter`]: https://docs.rs/imaging_skia/latest/imaging_skia/enum.Error.html#variant.UnsupportedFilter
 

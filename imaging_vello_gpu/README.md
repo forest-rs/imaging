@@ -82,8 +82,8 @@ Record commands into [`imaging::record::Scene`], then render them with
 ```rust
 use imaging::{Painter, record};
 use imaging_vello_gpu::VelloGpuRenderer;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
@@ -110,8 +110,8 @@ If you want a backend-native retained scene without owning a full renderer, wrap
 ```rust
 use imaging::Painter;
 use imaging_vello_gpu::{VelloGpuScene, VelloGpuSceneSink};
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello_gpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0x1d, 0x4e, 0x89));
@@ -142,8 +142,8 @@ use std::sync::Arc;
 
 use imaging::Painter;
 use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, VelloGpuSceneSink};
-use kurbo::Rect;
-use peniko::{Blob, Brush, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Blob, Brush, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
 fn main() -> Result<(), imaging_vello_gpu::Error> {
     let image = ImageData {
@@ -182,8 +182,8 @@ If you already have a [`VelloGpuScene`], pass it directly to [`VelloGpuRenderer`
 ```rust
 use imaging::Painter;
 use imaging_vello_gpu::{VelloGpuRenderer, VelloGpuScene, VelloGpuSceneSink};
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello_gpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
@@ -213,12 +213,12 @@ implementation below for format, usage, and alpha requirements.
 ```rust
 use imaging::{ExternalImage, Painter, record};
 use imaging_wgpu::TextureImageRenderer;
-use peniko::ImageAlphaType;
+use imaging::peniko::ImageAlphaType;
 
 let image = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
 renderer.bind_image(&image, &texture)?;
 let mut scene = record::Scene::new();
-Painter::new(&mut scene).draw_image(&image, kurbo::Affine::IDENTITY);
+Painter::new(&mut scene).draw_image(&image, imaging::kurbo::Affine::IDENTITY);
 let encoded = renderer.encode_scene(&scene, 2, 2)?;
 renderer.unbind_image(&image);
 let output = renderer.render(&encoded, 2, 2)?;

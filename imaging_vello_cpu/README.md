@@ -46,8 +46,8 @@ Record commands into [`imaging::record::Scene`], then render them with [`VelloCp
 ```rust
 use imaging::{Painter, record};
 use imaging_vello_cpu::VelloCpuRenderer;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello_cpu::SceneRenderError> {
     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
@@ -73,8 +73,8 @@ directly and call [`VelloCpuRenderer::finish`] when the frame is complete.
 ```rust
 use imaging::Painter;
 use imaging_vello_cpu::VelloCpuRenderer;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello_cpu::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
@@ -92,6 +92,8 @@ fn main() -> Result<(), imaging_vello_cpu::Error> {
 ```
 
 <!-- cargo-rdme end -->
+
+[`Error::UnsupportedFilter`]: https://docs.rs/imaging_vello_cpu/latest/imaging_vello_cpu/enum.Error.html#variant.UnsupportedFilter
 
 [`imaging::PaintSink`]: https://docs.rs/imaging/latest/imaging/trait.PaintSink.html
 [`imaging::record::Scene`]: https://docs.rs/imaging/latest/imaging/record/struct.Scene.html

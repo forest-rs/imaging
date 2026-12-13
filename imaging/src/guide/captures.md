@@ -59,18 +59,22 @@ include sensitive information in images, labels and other resources.
 
 ## Inspect, validate, and replay
 
-Run these commands from a workspace checkout. The Overstory fixture contains a dashboard
-drawing and a frozen viewport.
+Install the CLI with `cargo install imaging_cli --locked`. Try it on the capture
+above, or use `test_assets/archives/overstory-dashboard.imgscene` from a checkout
+to inspect a drawing with a frozen viewport.
 
 ```sh
-cargo run -p imaging_cli -- inspect test_assets/archives/overstory-dashboard.imgscene
-cargo run -p imaging_cli -- validate test_assets/archives/overstory-dashboard.imgscene
-cargo run -p imaging_cli -- replay test_assets/archives/overstory-dashboard.imgscene out.png
+imaging inspect --draws --resources --bounds --json frame.imgscene
+imaging validate frame.imgscene
+imaging replay frame.imgscene out.png
+imaging export-svg frame.imgscene out.svg
 ```
 
 - `inspect` reads the archive and reports its frame size, counts of stored commands and
   resources, and authored context. It can inspect a readable archive even when its drawing is
-  invalid.
+  invalid. Adding `--bounds` requires a valid scene. Omit `--json` for a text report.
+- `export-svg` outlines glyphs and embeds raster images. Supplied source text appears
+  in outline labels. A drawing with unsupported effects fails export.
 - `validate` checks archive integrity and reconstructs and validates the drawing without
   running a renderer. Advisory diagnostics do not fail this check.
 - `replay` renders to PNG with Skia CPU by default. It prints advisory diagnostics and reports

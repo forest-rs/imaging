@@ -25,8 +25,8 @@
 //! ```no_run
 //! use imaging::{Painter, record};
 //! use imaging_skia::SkiaCpuRenderer;
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), imaging_skia::SceneRenderError> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
@@ -47,12 +47,13 @@
 //! # Draw Into An Existing `Canvas`
 //!
 //! If you already have a Skia canvas, wrap it with [`SkCanvasSink`] and stream commands directly.
+//! This example uses `skia-safe = "0.158"` to create the canvas.
 //!
 //! ```no_run
 //! use imaging::Painter;
 //! use imaging_skia::SkCanvasSink;
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //! use skia_safe::surfaces;
 //!
 //! fn main() -> Result<(), imaging_skia::Error> {
@@ -77,8 +78,8 @@
 //! ```no_run
 //! use imaging::Painter;
 //! use imaging_skia::SkPictureRecorderSink;
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), imaging_skia::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x7c, 0x3a, 0xed));
@@ -102,8 +103,8 @@
 //! ```no_run
 //! use imaging::Painter;
 //! use imaging_skia::{SkPictureRecorderSink, SkiaCpuRenderer};
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), imaging_skia::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
@@ -134,8 +135,8 @@
 //! # {
 //! use imaging::{Painter, record};
 //! use imaging_skia::SkiaRenderer;
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! # let adapter: imaging_skia::wgpu::Adapter = todo!();
 //! # let device: imaging_skia::wgpu::Device = todo!();

@@ -26,8 +26,8 @@
 //! ```no_run
 //! use imaging::{Painter, record};
 //! use imaging_vello_cpu::VelloCpuRenderer;
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), imaging_vello_cpu::SceneRenderError> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
@@ -53,8 +53,8 @@
 //! ```no_run
 //! use imaging::Painter;
 //! use imaging_vello_cpu::VelloCpuRenderer;
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), imaging_vello_cpu::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));

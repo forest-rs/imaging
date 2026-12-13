@@ -13,6 +13,8 @@ categories = ["graphics", "rendering"]
 [[bin]]
 name = "imaging"
 path = "src/main.rs"
+# Keep the binary from overwriting the imaging library's rustdoc.
+doc = false
 
 [dependencies]
 image = { default-features = false, features = ["png"], workspace = true }

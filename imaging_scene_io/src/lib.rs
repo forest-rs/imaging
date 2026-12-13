@@ -24,8 +24,8 @@
 //! ```rust
 //! use imaging::{Painter, record};
 //! use imaging_scene_io::SceneArchive;
-//! use kurbo::Rect;
-//! use peniko::Color;
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::Color;
 //!
 //! let mut scene = record::Scene::new();
 //! {
@@ -44,8 +44,8 @@
 //! ```rust
 //! use imaging::{Painter, record};
 //! use imaging_scene_io::SceneArchive;
-//! use kurbo::Rect;
-//! use peniko::Color;
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::Color;
 //!
 //! let mut scene = record::Scene::new();
 //! {

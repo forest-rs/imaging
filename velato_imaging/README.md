@@ -29,7 +29,7 @@ recorder, or use [`RendererExt`] when you want convenience helpers on [`velato::
 
 ```rust
 use imaging::record::Scene;
-use kurbo::Affine;
+use imaging::kurbo::Affine;
 use velato::Composition;
 use velato_imaging::{RendererExt, velato};
 

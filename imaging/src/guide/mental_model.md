@@ -90,20 +90,27 @@ Check the [backend map](crate::guide::backends) when choosing a renderer.
 A clip limits where its contents can draw. Use [`crate::Painter::with_group`] with a
 [`crate::GroupRef`] when opacity, blending, or a filter should apply to the combined result.
 Use [`crate::GroupRef::with_filters`] for a sequence of effects or
-[`crate::GroupRef::with_filter_graph`] for effects with branching inputs. To mask combined
+[`crate::GroupRef::with_filter_graph`] for effects with branching inputs.
+A primitive's `working_region` limits the pixels it can read and write.
+Its `output_region` crops only the result. For example, to blur an image and
+show just the middle, crop the output. Restricting the input as well can
+change pixels near the crop edges.
+
+To mask combined
 content, use [`crate::Painter::with_masked_group`] with a drawing that supplies alpha or
 luminance. Check backend support before relying on a particular effect or mask mode.
 
 To blur the drawing behind a panel and keep the panel's contents sharp, use
-[`crate::GroupRef::with_backdrop_filters`]. Skia and TinySkia sample the immediate
+[`crate::GroupRef::with_backdrop_filters`]. For branching effects, use
+[`crate::GroupRef::with_backdrop_filter_graph`]. Skia and tiny-skia with `std` sample the immediate
 parent layer when the group opens. The group's isolated clip limits where the result
 appears. When culling earlier draws, keep pixels outside the panel that the blur
 can sample, even if the panel fills the viewport.
 
 ```rust
 use imaging::{ClipRef, Filter, GroupRef, Painter, record::Scene};
-use kurbo::Rect;
-use peniko::Color;
+use imaging::kurbo::Rect;
+use imaging::peniko::Color;
 
 let mut scene = Scene::new();
 let mut painter = Painter::new(&mut scene);
