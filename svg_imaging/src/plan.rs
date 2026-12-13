@@ -3,8 +3,11 @@
 
 //! Crate-local SVG render plan.
 
-use imaging::{Brush, Composite, Filter, MaskMode, filter::FilterGraph};
-use kurbo::{Affine, BezPath, Rect, Stroke};
+use imaging::{
+    Brush, Composite, MaskMode,
+    filter::{FilterGraph, LinearFilterChain},
+};
+use kurbo::{Affine, BezPath, Stroke};
 use peniko::{Fill, ImageBrush};
 
 use crate::RenderReport;
@@ -43,20 +46,9 @@ pub(crate) enum PlanNode {
 #[derive(Clone, Debug)]
 pub(crate) enum PlanFilterChain {
     /// Effects expressible as a linear chain with a crop between stages.
-    Linear {
-        /// Crop applied to the incoming `SourceGraphic`.
-        source_region: Rect,
-        steps: Vec<PlanFilterStep>,
-    },
+    Linear(LinearFilterChain),
     /// One graph per SVG filter definition.
     Graphs(Vec<FilterGraph>),
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct PlanFilterStep {
-    pub(crate) effect: Filter,
-    /// Crop applied before passing the effect's result to the next step.
-    pub(crate) output_region: Rect,
 }
 
 /// Lowered isolated group.

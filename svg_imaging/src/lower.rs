@@ -7,12 +7,7 @@ mod filter;
 
 use hashbrown::HashMap;
 
-use imaging::{
-    Brush, Filter, MaskColorSpace, MaskMode, Pattern,
-    filter::{
-        FilterColorSpace, FilterGraph, FilterId, FilterInput, FilterPrimitive, FilterPrimitiveKind,
-    },
-};
+use imaging::{Brush, MaskColorSpace, MaskMode, Pattern, filter::LinearFilterChain};
 use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape as _, Stroke};
 use peniko::{
     BlendMode, Blob, ColorStop, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
@@ -24,8 +19,8 @@ use crate::{
     RenderOptions,
     diagnostics::{RenderReport, UnsupportedFeatureKind},
     plan::{
-        PlanAppliedMask, PlanClip, PlanFill, PlanFilterChain, PlanFilterStep, PlanGroup, PlanImage,
-        PlanMask, PlanMaskId, PlanNode, PlanStroke,
+        PlanAppliedMask, PlanClip, PlanFill, PlanFilterChain, PlanGroup, PlanImage, PlanMask,
+        PlanMaskId, PlanNode, PlanStroke,
     },
 };
 
@@ -102,8 +97,11 @@ impl LowerCx {
         if group.filters().is_empty() {
             return None;
         }
-        let chain = filter::lower_graphs(group)
-            .map(|graphs| lower_linear_filters(&graphs).unwrap_or(PlanFilterChain::Graphs(graphs)));
+        let chain = filter::lower_graphs(group).map(|graphs| {
+            LinearFilterChain::from_graphs(&graphs)
+                .map(PlanFilterChain::Linear)
+                .unwrap_or(PlanFilterChain::Graphs(graphs))
+        });
         if chain.is_none() {
             self.unsupported(UnsupportedFeatureKind::Filter, group.id());
         }
@@ -481,58 +479,6 @@ impl LowerCx {
             },
         );
     }
-}
-
-fn lower_linear_filters(graphs: &[FilterGraph]) -> Option<PlanFilterChain> {
-    let source_region = graphs.first()?.region;
-    let mut steps: Vec<PlanFilterStep> = Vec::new();
-    for graph in graphs {
-        // Each filter sees the previous filter's output cropped to its region.
-        if let Some(step) = steps.last_mut() {
-            step.output_region = step.output_region.intersect(graph.region);
-        }
-        let mut previous = FilterInput::SourceGraphic;
-        for (index, primitive) in graph.primitives.iter().enumerate() {
-            let effect = lower_linear_primitive(primitive, previous)?;
-            steps.push(PlanFilterStep {
-                effect,
-                output_region: primitive.subregion.unwrap_or(graph.region),
-            });
-            previous = FilterInput::Result(FilterId(index));
-        }
-    }
-    Some(PlanFilterChain::Linear {
-        source_region,
-        steps,
-    })
-}
-
-fn lower_linear_primitive(primitive: &FilterPrimitive, previous: FilterInput) -> Option<Filter> {
-    let srgb = primitive.color_space == FilterColorSpace::Srgb;
-    Some(match primitive.kind {
-        FilterPrimitiveKind::Flood { color } => Filter::flood(color),
-        FilterPrimitiveKind::Offset { input, offset } if input == previous => {
-            Filter::offset(offset.x, offset.y)
-        }
-        FilterPrimitiveKind::GaussianBlur {
-            edge_mode: imaging::filter::EdgeMode::None,
-            input,
-            std_deviation,
-        } if srgb && input == previous => Filter::blur_xy(std_deviation.x, std_deviation.y),
-        FilterPrimitiveKind::DropShadow {
-            input,
-            offset,
-            std_deviation,
-            color,
-        } if srgb && input == previous => Filter::DropShadow {
-            dx: offset.x,
-            dy: offset.y,
-            std_deviation_x: std_deviation.x,
-            std_deviation_y: std_deviation.y,
-            color,
-        },
-        _ => return None,
-    })
 }
 
 fn convert_rect(rect: usvg::NonZeroRect) -> Rect {

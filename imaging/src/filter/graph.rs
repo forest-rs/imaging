@@ -116,6 +116,93 @@ pub struct FilterGraph {
     pub output: FilterInput,
 }
 
+/// A sequential realization of one or more filter graphs, in filter-local coordinates.
+/// Clip the incoming image once, then apply and crop each effect in order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinearFilterChain {
+    /// Crop the source graphic to this region before the first effect.
+    pub source_region: Rect,
+    /// Effects in execution order.
+    pub steps: Vec<FilterStep>,
+}
+
+/// One effect and the crop to apply before the next effect reads its pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FilterStep {
+    /// Operation applied to the previous result.
+    pub effect: Filter,
+    /// Clip the resulting image to this rectangle.
+    pub output_region: Rect,
+}
+
+impl LinearFilterChain {
+    /// Lower validated graphs that consume the preceding result in sequence.
+    ///
+    /// Returns `None` for branching inputs, unsupported working spaces or effects,
+    /// and outputs other than the last result. Backends still check their own
+    /// ability to execute the selected effects and clips.
+    #[must_use]
+    pub fn from_graphs(graphs: &[FilterGraph]) -> Option<Self> {
+        let mut source_region = graphs.first()?.region;
+        let mut steps: Vec<FilterStep> = Vec::new();
+        for graph in graphs {
+            let mut previous = FilterInput::SourceGraphic;
+            for (index, primitive) in graph.primitives.iter().enumerate() {
+                let effect = lower_linear_primitive(primitive, previous)?;
+                let region = primitive
+                    .region
+                    .unwrap_or(graph.region)
+                    .intersect(graph.region);
+                if let Some(step) = steps.last_mut() {
+                    step.output_region = step.output_region.intersect(region);
+                } else {
+                    source_region = source_region.intersect(region);
+                }
+                steps.push(FilterStep {
+                    effect,
+                    output_region: primitive.subregion.unwrap_or(region).intersect(region),
+                });
+                previous = FilterInput::Result(FilterId(index));
+            }
+            if graph.output != previous || graph.primitives.is_empty() {
+                return None;
+            }
+        }
+        Some(Self {
+            source_region,
+            steps,
+        })
+    }
+}
+
+fn lower_linear_primitive(primitive: &FilterPrimitive, previous: FilterInput) -> Option<Filter> {
+    let srgb = primitive.color_space == FilterColorSpace::Srgb;
+    Some(match primitive.kind {
+        FilterPrimitiveKind::Flood { color } => Filter::flood(color),
+        FilterPrimitiveKind::Offset { input, offset } if input == previous => {
+            Filter::offset(offset.x, offset.y)
+        }
+        FilterPrimitiveKind::GaussianBlur {
+            edge_mode: EdgeMode::None,
+            input,
+            std_deviation,
+        } if srgb && input == previous => Filter::blur_xy(std_deviation.x, std_deviation.y),
+        FilterPrimitiveKind::DropShadow {
+            input,
+            offset,
+            std_deviation,
+            color,
+        } if srgb && input == previous => Filter::DropShadow {
+            dx: offset.x,
+            dy: offset.y,
+            std_deviation_x: std_deviation.x,
+            std_deviation_y: std_deviation.y,
+            color,
+        },
+        _ => return None,
+    })
+}
+
 /// The graph-local index of a primitive's result.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -503,4 +590,65 @@ pub enum TurbulenceKind {
     FractalNoise,
     /// Turbulence noise.
     Turbulence,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blur(input: FilterInput, edge_mode: EdgeMode) -> FilterPrimitive {
+        FilterPrimitive {
+            region: None,
+            subregion: None,
+            color_space: FilterColorSpace::Srgb,
+            kind: FilterPrimitiveKind::GaussianBlur {
+                input,
+                edge_mode,
+                std_deviation: Vec2::new(2., 2.),
+            },
+        }
+    }
+
+    fn two_blurs() -> FilterGraph {
+        FilterGraph {
+            region: Rect::new(0., 0., 100., 100.),
+            primitives: alloc::vec![
+                blur(FilterInput::SourceGraphic, EdgeMode::None),
+                blur(FilterInput::Result(FilterId(0)), EdgeMode::None),
+            ],
+            output: FilterInput::Result(FilterId(1)),
+        }
+    }
+
+    #[test]
+    fn linear_crops_intersect_at_each_read() {
+        let mut graph = two_blurs();
+        graph.primitives[0].region = Some(Rect::new(-10., 0., 60., 100.));
+        graph.primitives[0].subregion = Some(Rect::new(0., 10., 80., 90.));
+        graph.primitives[1].region = Some(Rect::new(30., 0., 100., 100.));
+        let chain = LinearFilterChain::from_graphs(&[graph]).unwrap();
+        assert_eq!(chain.source_region, Rect::new(0., 0., 60., 100.));
+        assert_eq!(chain.steps[0].output_region, Rect::new(30., 10., 60., 90.));
+        assert_eq!(chain.steps[1].output_region, Rect::new(30., 0., 100., 100.));
+    }
+
+    #[test]
+    fn linear_lowering_rejects_changes_to_inputs_output_and_sampling() {
+        for input in [FilterInput::SourceGraphic, FilterInput::SourceAlpha] {
+            let mut graph = two_blurs();
+            graph.primitives[1] = blur(input, EdgeMode::None);
+            assert!(LinearFilterChain::from_graphs(&[graph]).is_none());
+        }
+        let mut graph = two_blurs();
+        graph.output = FilterInput::Result(FilterId(0));
+        assert!(LinearFilterChain::from_graphs(&[graph]).is_none());
+
+        let mut graph = two_blurs();
+        graph.primitives[0].color_space = FilterColorSpace::LinearRgb;
+        assert!(LinearFilterChain::from_graphs(&[graph]).is_none());
+
+        let mut graph = two_blurs();
+        graph.primitives[0] = blur(FilterInput::SourceGraphic, EdgeMode::Duplicate);
+        assert!(LinearFilterChain::from_graphs(&[graph]).is_none());
+    }
 }

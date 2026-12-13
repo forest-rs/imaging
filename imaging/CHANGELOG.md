@@ -14,6 +14,8 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Use `LinearFilterChain::from_graphs` to recognize sequential effects and their
+  input and output clips. Existing graph callers need no changes.
 - Graph blurs carry an edge mode, and blends can omit source-over compositing.
   Add `edge_mode: EdgeMode::None` to `FilterPrimitiveKind::GaussianBlur` literals and
   `composite: true` to `FilterPrimitiveKind::Blend` literals for previous behavior.

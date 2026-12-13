@@ -6,7 +6,9 @@
 //! This crate provides a CPU renderer that consumes `imaging::record::Scene` (or accepts commands
 //! directly via `imaging::PaintSink`) and produces an RGBA8 image buffer using `vello_cpu`.
 //!
-//! Filter chains use nested single-primitive layers. Gaussian blurs support independent
+//! Filter chains and sequential graphs use nested single-primitive layers. Graph
+//! crops apply before sampling and between effects. Branching graphs and
+//! linear-light blurs return [`Error::UnsupportedFilter`]. Gaussian blurs support independent
 //! X/Y standard deviations in destination coordinates. Drop shadows require equal
 //! deviations. Filters that require a non-axis-aligned blur kernel return
 //! [`Error::UnsupportedFilter`].
@@ -78,7 +80,7 @@ use alloc::vec::Vec;
 use imaging::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, Filter, GeometryRef, GlyphRunRef,
     GlyphStyle, GroupRef, MaskColorSpace, MaskMode, PaintSink, RgbaImage, StrokeRef,
-    filter::FilterEffectsRef,
+    filter::{FilterEffectsRef, LinearFilterChain},
     record::{ContextNote, Scene, ValidateError, replay, replay_transformed},
     render::{
         ImageBufferFormat, ImageBufferTarget, ImageDataKey, ImageRenderer, ImageRendererError,
@@ -794,11 +796,47 @@ fn unpremultiply_channel(channel: u8, alpha: u8) -> u8 {
     u8::try_from(value.min(u32::from(u8::MAX))).expect("unpremultiplied channel must fit in u8")
 }
 
+/// One native layer in the Vello CPU and GPU realization of group filters.
+#[derive(Debug)]
+pub enum FilterLayer {
+    /// Clip the current image in the group's filter-local coordinates.
+    Clip(kurbo::Rect),
+    /// Apply a native effect in destination coordinates.
+    Effect(FilterPrimitive),
+}
+
+/// Prepare the complete layer sequence for either Vello sparse-strips backend.
+///
+/// The returned layers are in execution order. Push them in reverse, with the
+/// group transform on clips and an identity transform on effects. Returns
+/// `None` if any part of the chain or graph cannot be represented.
+#[must_use]
+pub fn filter_layers(effects: FilterEffectsRef<'_>, transform: Affine) -> Option<Vec<FilterLayer>> {
+    let prepare = |filter: Filter| {
+        Some(FilterLayer::Effect(filter_to_vello(
+            filter.in_device_space(transform)?,
+        )?))
+    };
+    match effects {
+        FilterEffectsRef::Chain(filters) => filters.iter().copied().map(prepare).collect(),
+        FilterEffectsRef::Graph(graph) => {
+            let chain = LinearFilterChain::from_graphs(core::slice::from_ref(graph))?;
+            let mut layers = Vec::with_capacity(1 + 2 * chain.steps.len());
+            layers.push(FilterLayer::Clip(chain.source_region));
+            for step in chain.steps {
+                layers.push(prepare(step.effect)?);
+                layers.push(FilterLayer::Clip(step.output_region));
+            }
+            Some(layers)
+        }
+    }
+}
+
 #[expect(
     clippy::cast_possible_truncation,
     reason = "native filter parameters use f32"
 )]
-fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
+fn filter_to_vello(filter: Filter) -> Option<FilterPrimitive> {
     let primitive = match filter {
         Filter::Flood { color } => FilterPrimitive::Flood { color },
         Filter::Blur {
@@ -809,7 +847,7 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
             let (sigma_x, sigma_y) = (std_deviation_x as f32, std_deviation_y as f32);
             // Native blur planning computes its variance in f32.
             if !(sigma_x * sigma_x).is_finite() || !(sigma_y * sigma_y).is_finite() {
-                return Err(Error::UnsupportedFilter);
+                return None;
             }
             FilterPrimitive::GaussianBlur {
                 std_deviation_x: sigma_x,
@@ -832,11 +870,11 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
             let (sigma_x, sigma_y) = (std_deviation_x as f32, std_deviation_y as f32);
             // Native blur planning computes its variance in f32.
             if sigma_x != sigma_y || !(sigma_x * sigma_x).is_finite() {
-                return Err(Error::UnsupportedFilter);
+                return None;
             }
             let (dx, dy) = (dx as f32, dy as f32);
             if !dx.is_finite() || !dy.is_finite() {
-                return Err(Error::UnsupportedFilter);
+                return None;
             }
             FilterPrimitive::DropShadow {
                 dx,
@@ -849,13 +887,13 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
         Filter::Offset { dx, dy } => {
             let (dx, dy) = (dx as f32, dy as f32);
             if !dx.is_finite() || !dy.is_finite() {
-                return Err(Error::UnsupportedFilter);
+                return None;
             }
             FilterPrimitive::Offset { dx, dy }
         }
-        Filter::ColorMatrix { .. } => return Err(Error::UnsupportedFilter),
+        Filter::ColorMatrix { .. } => return None,
     };
-    Ok(VelloFilter::from_primitive(primitive))
+    Some(primitive)
 }
 
 impl PaintSink for VelloCpuRenderer {
@@ -920,26 +958,10 @@ impl PaintSink for VelloCpuRenderer {
             self.set_error_once(Error::UnsupportedBackdropFilter);
             return;
         }
-        let FilterEffectsRef::Chain(filters) = group.filters else {
+        let transform = group.filter_transform;
+        let Some(filters) = filter_layers(group.filters, transform) else {
             self.set_error_once(Error::UnsupportedFilter);
             return;
-        };
-        let filters = match filters
-            .iter()
-            .copied()
-            .map(|filter| {
-                filter
-                    .in_device_space(group.filter_transform)
-                    .ok_or(Error::UnsupportedFilter)
-                    .and_then(filter_to_vello)
-            })
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(filters) => filters,
-            Err(error) => {
-                self.set_error_once(error);
-                return;
-            }
         };
         let (clip_path, clip_transform) = match group.clip {
             None => (None, Affine::IDENTITY),
@@ -961,10 +983,21 @@ impl PaintSink for VelloCpuRenderer {
             .push_layer(clip_path.as_ref(), blend, opacity, mask, None);
         self.ctx.set_transform(Affine::IDENTITY);
         let filter_layers = filters.len();
-        // Nest the filter layers in reverse so the first filter runs first.
-        for filter in filters.into_iter().rev() {
-            let flood = matches!(filter.graph.primitives()[0], FilterPrimitive::Flood { .. });
-            self.ctx.push_filter_layer(filter);
+        // Nest in reverse so the innermost source crop runs first.
+        for layer in filters.into_iter().rev() {
+            let primitive = match layer {
+                FilterLayer::Clip(region) => {
+                    self.ctx.set_transform(transform);
+                    self.ctx.set_fill_rule(Fill::NonZero);
+                    self.ctx.push_clip_layer(&region.to_path(0.1));
+                    self.ctx.set_transform(Affine::IDENTITY);
+                    continue;
+                }
+                FilterLayer::Effect(primitive) => primitive,
+            };
+            let flood = matches!(primitive, FilterPrimitive::Flood { .. });
+            self.ctx
+                .push_filter_layer(VelloFilter::from_primitive(primitive));
             if flood {
                 // Flood has no source dependency. Seed full-surface bounds even for empty content.
                 self.ctx.set_fill_rule(Fill::NonZero);
