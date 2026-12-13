@@ -26,7 +26,9 @@ Vello CPU backend for `imaging`.
 This crate provides a CPU renderer that consumes `imaging::record::Scene` (or accepts commands
 directly via `imaging::PaintSink`) and produces an RGBA8 image buffer using `vello_cpu`.
 
-Filter chains use nested single-primitive layers. Gaussian blurs support independent
+Filter chains and sequential graphs use nested single-primitive layers. Graph
+crops apply before sampling and between effects. Branching graphs and
+linear-light blurs return [`Error::UnsupportedFilter`]. Gaussian blurs support independent
 X/Y standard deviations in destination coordinates. Drop shadows require equal
 deviations. Filters that require a non-axis-aligned blur kernel return
 [`Error::UnsupportedFilter`].

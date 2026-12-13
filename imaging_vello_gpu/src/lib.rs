@@ -24,7 +24,9 @@
 //! then convert its pixels to coverage in sRGB or linear sRGB. Each render uses one
 //! shared color surface and one RGBA8 coverage texture per luminance mask at scene size.
 //!
-//! Filter chains use nested single-primitive layers. Gaussian blurs support independent
+//! Filter chains and sequential graphs use nested single-primitive layers. Graph
+//! crops apply before sampling and between effects. Branching graphs and
+//! linear-light blurs return [`Error::UnsupportedFilter`]. Gaussian blurs support independent
 //! X/Y standard deviations in destination coordinates. Drop shadows require equal
 //! deviations. Filters that require a non-axis-aligned blur kernel return
 //! [`Error::UnsupportedFilter`].

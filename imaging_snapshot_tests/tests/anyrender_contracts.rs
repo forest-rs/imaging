@@ -1,12 +1,17 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Verify `AnyRender` recording, capture and CPU replay.
+//! Verify `AnyRender` recording, capture and replay.
 
-#![cfg(any(feature = "skia", feature = "tiny_skia", feature = "vello_cpu"))]
+#![cfg(any(
+    feature = "skia",
+    feature = "tiny_skia",
+    feature = "vello_cpu",
+    feature = "vello_gpu"
+))]
 
 use anyrender_imaging::{
-    anyrender::{AntiAliasing, MaskMode, PaintScene, Scene},
+    anyrender::{AntiAliasing, PaintScene, Scene},
     from_scene,
 };
 use imaging::ImageRenderer;
@@ -62,7 +67,6 @@ fn convolution_and_transfer_survive_capture() {
     });
 }
 
-#[cfg(any(feature = "tiny_skia", feature = "skia"))]
 #[test]
 fn changing_regions_crops_inputs_before_sampling() {
     use anyrender_imaging::anyrender::{
@@ -86,7 +90,11 @@ fn changing_regions_crops_inputs_before_sampling() {
         1.,
         Affine::IDENTITY,
         &area,
-        Some(graph.into()),
+        Some(
+            graph
+                .with_color_space(anyrender_imaging::anyrender::filters::FilterColorSpace::Srgb)
+                .into(),
+        ),
         None,
     );
     for rect in [Rect::new(0., 0., 12., 16.), Rect::new(22., 0., 26., 16.)] {
@@ -100,14 +108,29 @@ fn changing_regions_crops_inputs_before_sampling() {
         );
     }
     source.pop_layer();
-    check_filter(from_scene(&source).unwrap(), |row| {
+    let scene = from_scene(&source).unwrap();
+    let archive = SceneArchive::capture(&scene, 32, 16).unwrap();
+    let mut replay = archive.to_scene().unwrap();
+    let mut check = |renderer: &mut dyn ImageRenderer| {
+        let image = renderer.render_source(&mut replay, 32, 16).unwrap();
+        let row = &image.data.as_chunks::<4>().0[8 * 32..9 * 32];
         // The left rectangle ends where the blur region starts. The other
         // rectangle must contribute, including a halo, then move right.
         assert_eq!(row[14][3], 0);
         assert!(row[23][3] > 0 && row[23][3] < row[26][3]);
         assert!(row[29][3] > 0);
         assert_eq!(row[30][3], 0);
-    });
+    };
+    #[cfg(feature = "tiny_skia")]
+    check(&mut imaging_tiny_skia::TinySkiaRenderer::new());
+    #[cfg(feature = "skia")]
+    check(&mut imaging_skia::SkiaCpuRenderer::new());
+    #[cfg(feature = "vello_cpu")]
+    check(&mut imaging_vello_cpu::VelloCpuRenderer::default());
+    #[cfg(feature = "vello_gpu")]
+    if let Some(mut renderer) = imaging_snapshot_tests::gpu::vello_gpu() {
+        check(&mut renderer);
+    }
 }
 
 #[cfg(any(feature = "tiny_skia", feature = "skia"))]
@@ -174,7 +197,10 @@ fn backdrop_graph_samples_the_parent_before_the_group_clip() {
     });
 }
 
+#[cfg(any(feature = "skia", feature = "tiny_skia", feature = "vello_cpu"))]
 fn check_mask(renderer: &mut dyn ImageRenderer) {
+    use anyrender_imaging::anyrender::MaskMode;
+
     let area = Rect::new(0., 0., 32., 8.);
     let mut source = Scene::new();
     let paint = |scene: &mut Scene, color, rect: &Rect| {

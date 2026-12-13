@@ -75,10 +75,8 @@ impl<'a> EmitCx<'a> {
     {
         // Nested groups close inside out, so push each chain in reverse order.
         let groups = match chain {
-            PlanFilterChain::Linear {
-                source_region,
-                steps,
-            } => {
+            PlanFilterChain::Linear(chain) => {
+                let steps = &chain.steps;
                 for step in steps.iter().rev() {
                     painter.push_group(
                         GroupRef::new()
@@ -89,7 +87,7 @@ impl<'a> EmitCx<'a> {
                 }
                 painter.with_group(
                     GroupRef::new()
-                        .with_clip(ClipRef::fill(*source_region).with_transform(transform)),
+                        .with_clip(ClipRef::fill(chain.source_region).with_transform(transform)),
                     |painter| self.emit_nodes(children, painter),
                 );
                 steps.len()

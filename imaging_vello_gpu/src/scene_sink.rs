@@ -11,15 +11,15 @@ use glifo::Glyph as VelloGlyph;
 use imaging::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GeometryRef, GlyphRunRef,
     GlyphStyle, GroupRef, MaskMode, PaintSink, StrokeRef,
-    filter::FilterEffectsRef,
     record::{ContextNote, Scene, replay_transformed},
 };
+use imaging_vello_cpu::{FilterLayer, filter_layers};
 use kurbo::{Affine, Shape as _};
 use peniko::{Brush, ImageBrush};
 use std::collections::HashMap;
 use std::sync::Arc;
 use vello_common::TextureId;
-use vello_common::filter_effects::{EdgeMode, Filter as VelloFilter, FilterPrimitive};
+use vello_common::filter_effects::{Filter as VelloFilter, FilterPrimitive};
 use vello_common::paint::{Image as VelloImage, ImageSource, PaintType, TextureRegion};
 
 /// Borrowed adapter that streams `imaging` commands into an existing [`VelloGpuScene`].
@@ -518,70 +518,6 @@ impl<'a> VelloGpuSceneSink<'a> {
     }
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "native filter parameters use f32"
-)]
-fn filter_to_vello(filter: imaging::Filter) -> Result<VelloFilter, Error> {
-    let primitive = match filter {
-        imaging::Filter::Flood { color } => FilterPrimitive::Flood { color },
-        imaging::Filter::Blur {
-            std_deviation_x,
-            std_deviation_y,
-            edge_mode,
-        } => {
-            let (sigma_x, sigma_y) = (std_deviation_x as f32, std_deviation_y as f32);
-            // Native blur planning computes its variance in f32.
-            if !(sigma_x * sigma_x).is_finite() || !(sigma_y * sigma_y).is_finite() {
-                return Err(Error::UnsupportedFilter);
-            }
-            FilterPrimitive::GaussianBlur {
-                std_deviation_x: sigma_x,
-                std_deviation_y: sigma_y,
-                edge_mode: match edge_mode {
-                    imaging::filter::EdgeMode::None => EdgeMode::None,
-                    imaging::filter::EdgeMode::Duplicate => EdgeMode::Duplicate,
-                    imaging::filter::EdgeMode::Wrap => EdgeMode::Wrap,
-                    imaging::filter::EdgeMode::Mirror => EdgeMode::Mirror,
-                },
-            }
-        }
-        imaging::Filter::DropShadow {
-            dx,
-            dy,
-            std_deviation_x,
-            std_deviation_y,
-            color,
-        } => {
-            let (sigma_x, sigma_y) = (std_deviation_x as f32, std_deviation_y as f32);
-            // Native blur planning computes its variance in f32.
-            if sigma_x != sigma_y || !(sigma_x * sigma_x).is_finite() {
-                return Err(Error::UnsupportedFilter);
-            }
-            let (dx, dy) = (dx as f32, dy as f32);
-            if !dx.is_finite() || !dy.is_finite() {
-                return Err(Error::UnsupportedFilter);
-            }
-            FilterPrimitive::DropShadow {
-                dx,
-                dy,
-                std_deviation: sigma_x,
-                color,
-                edge_mode: EdgeMode::None,
-            }
-        }
-        imaging::Filter::Offset { dx, dy } => {
-            let (dx, dy) = (dx as f32, dy as f32);
-            if !dx.is_finite() || !dy.is_finite() {
-                return Err(Error::UnsupportedFilter);
-            }
-            FilterPrimitive::Offset { dx, dy }
-        }
-        imaging::Filter::ColorMatrix { .. } => return Err(Error::UnsupportedFilter),
-    };
-    Ok(VelloFilter::from_primitive(primitive))
-}
-
 impl PaintSink for VelloGpuSceneSink<'_> {
     fn push_context(&mut self, context: ContextRef<'_>) {
         if let Some(trace) = &mut self.context_trace {
@@ -643,26 +579,10 @@ impl PaintSink for VelloGpuSceneSink<'_> {
             self.set_error_once(Error::UnsupportedBackdropFilter);
             return;
         }
-        let FilterEffectsRef::Chain(filters) = group.filters else {
+        let transform = group.filter_transform;
+        let Some(filters) = filter_layers(group.filters, transform) else {
             self.set_error_once(Error::UnsupportedFilter);
             return;
-        };
-        let filters = match filters
-            .iter()
-            .copied()
-            .map(|filter| {
-                filter
-                    .in_device_space(group.filter_transform)
-                    .ok_or(Error::UnsupportedFilter)
-                    .and_then(filter_to_vello)
-            })
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(filters) => filters,
-            Err(error) => {
-                self.set_error_once(error);
-                return;
-            }
         };
         let mask = group.mask.map(|mask| match mask.mask.mode {
             MaskMode::Alpha => PendingMask::Alpha(Box::new(AlphaMask {
@@ -706,9 +626,21 @@ impl PaintSink for VelloGpuSceneSink<'_> {
             .push_layer(clip_path.as_ref(), blend, opacity, None, None);
         self.scene.set_transform(Affine::IDENTITY);
         let filter_layers = filters.len();
-        for filter in filters.into_iter().rev() {
-            let flood = matches!(filter.graph.primitives()[0], FilterPrimitive::Flood { .. });
-            self.scene.push_filter_layer(filter);
+        // Nest in reverse so the innermost source crop runs first.
+        for layer in filters.into_iter().rev() {
+            let primitive = match layer {
+                FilterLayer::Clip(region) => {
+                    self.scene.set_transform(transform);
+                    self.scene.set_fill_rule(peniko::Fill::NonZero);
+                    self.scene.push_clip_layer(&region.to_path(0.1));
+                    self.scene.set_transform(Affine::IDENTITY);
+                    continue;
+                }
+                FilterLayer::Effect(primitive) => primitive,
+            };
+            let flood = matches!(primitive, FilterPrimitive::Flood { .. });
+            self.scene
+                .push_filter_layer(VelloFilter::from_primitive(primitive));
             if flood {
                 // Flood has no source dependency. Seed full-surface bounds even for empty content.
                 self.scene.set_fill_rule(peniko::Fill::NonZero);

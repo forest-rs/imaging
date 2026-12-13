@@ -16,6 +16,7 @@ This is the first release under the `imaging_vello_gpu` name. To migrate from
 
 ### Added
 
+- Render sequential foreground filter graphs with native layers and per-step clips.
 - Use `VelloGpuRenderer::encode_to_target` to preserve the target, clear rectangles,
   position the scene or supply depth. Existing texture-view calls still clear the full
   target and need no migration.

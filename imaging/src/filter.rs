@@ -9,7 +9,8 @@ mod validate;
 pub use graph::{
     ColorChannel, ColorMatrix, CompositeOperator, EdgeMode, FilterColorSpace, FilterEffects,
     FilterEffectsRef, FilterGraph, FilterId, FilterInput, FilterPrimitive, FilterPrimitiveKind,
-    LightSource, MorphologyOperator, TransferFunction, TurbulenceKind,
+    FilterStep, LightSource, LinearFilterChain, MorphologyOperator, TransferFunction,
+    TurbulenceKind,
 };
 pub use validate::FilterGraphError;
 

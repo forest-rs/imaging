@@ -14,6 +14,8 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
 
 ### Added
 
+- Render sequential foreground filter graphs with native layers and per-step clips.
+  `filter_layers` prepares the layers for both Vello backends. Existing calls need no changes.
 - Render scene patterns as repeating images with up to 4096 pixels per tile axis.
 - `VelloCpuRenderer::reset_and_shrink` clears render state and releases cached resources.
 - `VelloCpuRenderer::new_with_hint_cache_config` controls the number of cached glyph hinting instances.
