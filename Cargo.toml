@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "anyrender_imaging",
     "imaging",
     "imaging_cli",
     "imaging_conformance",
