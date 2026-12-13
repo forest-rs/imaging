@@ -687,22 +687,24 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             return;
         }
         if !group.backdrop_filters.is_empty() {
-            let filters = match group.backdrop_filters {
-                FilterEffectsRef::Chain(chain) => device_filters(chain, group.filter_transform),
-                FilterEffectsRef::Graph(_) => None,
-            };
-            let Some(filters) = filters else {
-                self.error.get_or_insert(Error::UnsupportedBackdropFilter);
-                self.group_frames.push(GroupFrame::Empty);
-                return;
-            };
             let Some(clip) = self.group_clip_path(group.clip.take()) else {
                 self.group_frames.push(GroupFrame::Empty);
                 return;
             };
             let mask = self.pending_group_mask(group.mask.take());
             let composite = core::mem::take(&mut group.composite);
-            match self.build_backdrop_layer(composite, &filters, mask, clip) {
+            let backdrop = match group.backdrop_filters {
+                FilterEffectsRef::Chain(chain) => device_filters(chain, group.filter_transform)
+                    .ok_or(Error::UnsupportedBackdropFilter)
+                    .and_then(|filters| self.build_backdrop_layer(composite, &filters, mask, clip)),
+                #[cfg(feature = "std")]
+                FilterEffectsRef::Graph(graph) => {
+                    self.build_graph_backdrop(graph, group.filter_transform, composite, mask, clip)
+                }
+                #[cfg(not(feature = "std"))]
+                FilterEffectsRef::Graph(_) => Err(Error::UnsupportedBackdropFilter),
+            };
+            match backdrop {
                 Ok(layer) => {
                     // The ordinary foreground group draws into this filtered copy.
                     // Its own filters and blends still see an isolated transparent source.

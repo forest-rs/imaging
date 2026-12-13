@@ -16,7 +16,6 @@ use crate::geometry::{affine_to_skia, f64_to_f32, rect_to_int_rect};
 use crate::layers::{
     ClipPath, Layer, PendingGroupMask, rasterize_scene_pixmap, translate_clip_path,
 };
-use crate::pixels::LayerPixmap;
 use crate::{Error, Result, TinySkiaRender};
 
 pub(super) struct GraphGroup {
@@ -30,6 +29,11 @@ pub(super) struct GraphGroup {
     pub(super) mask: Option<PendingGroupMask>,
 }
 
+enum Source<'a> {
+    Foreground(&'a Scene),
+    Backdrop,
+}
+
 impl TinySkiaRender<'_, '_> {
     pub(super) fn finish_graph_group(&mut self, group: GraphGroup) -> Result<()> {
         if group.clip_depth != 0 {
@@ -39,23 +43,84 @@ impl TinySkiaRender<'_, '_> {
             .transform
             .transform_rect_bbox(group.graph.region)
             .intersect(self.canvas_size().to_rect());
-        if region.is_zero_area() {
+        if region.is_zero_area() || group.transform.determinant() == 0.0 {
             return Ok(());
         }
         let target = surface_bounds(region)?;
 
+        let parent_origin = self.current_layer().origin;
+        let origin = Point::new(f64::from(target.x()), f64::from(target.y()));
+        let mut child = Layer::new_root(target.width(), target.height())?;
+        child.origin = origin;
+        self.draw_graph(
+            &group.graph,
+            group.transform,
+            Source::Foreground(&group.content),
+            &mut child,
+        )?;
+        child.draw_bounds = Some(region);
+        child.blend_mode = group.composite.blend;
+        child.alpha = group.composite.alpha;
+        child.group_mask = group.mask;
+        child.deferred_group_clip = Some(translate_clip_path(
+            &group.clip,
+            parent_origin.x - origin.x,
+            parent_origin.y - origin.y,
+        ));
+        self.finish_popped_group(child);
+        Ok(())
+    }
+
+    pub(super) fn build_graph_backdrop(
+        &self,
+        graph: &FilterGraph,
+        transform: Affine,
+        composite: Composite,
+        mask: Option<PendingGroupMask>,
+        clip: ClipPath,
+    ) -> Result<Layer<'static>> {
+        // Foreground draws can extend past the graph region. Only the backdrop
+        // starts transparent there, and the isolated clip applies to both.
+        let mut child = Layer::new_root(
+            self.layers[0].pixmap.width(),
+            self.layers[0].pixmap.height(),
+        )?;
+        self.draw_graph(graph, transform, Source::Backdrop, &mut child)
+            .map_err(|error| match error {
+                Error::UnsupportedFilter => Error::UnsupportedBackdropFilter,
+                other => other,
+            })?;
+        let origin = self.current_layer().origin;
+        child.draw_bounds = Some(self.canvas_size().to_rect());
+        child.blend_mode = composite.blend;
+        child.alpha = composite.alpha;
+        child.group_mask = mask;
+        child.deferred_group_clip = Some(translate_clip_path(&clip, origin.x, origin.y));
+        Ok(child)
+    }
+
+    fn draw_graph(
+        &self,
+        graph: &FilterGraph,
+        xf: Affine,
+        source: Source<'_>,
+        child: &mut Layer<'_>,
+    ) -> Result<()> {
+        if graph.region.is_zero_area() {
+            return Ok(());
+        }
         // Filtra works in filter space with axis-aligned sampling. Keep an axis-aligned
         // device transform as-is, including fractional translations and reflections.
-        let [a, b, c, d, _, _] = group.transform.as_coeffs();
+        let [a, b, c, d, _, _] = xf.as_coeffs();
         let sampling = if b == 0.0 && c == 0.0 {
-            group.transform
+            xf
         } else {
             Affine::scale_non_uniform(a.hypot(b), c.hypot(d))
         };
-        if sampling.determinant() == 0.0 || group.transform.determinant() == 0.0 {
+        if sampling.determinant() == 0.0 || xf.determinant() == 0.0 {
             return Ok(());
         }
-        let bounds = surface_bounds(sampling.transform_rect_bbox(group.graph.region))?;
+        let bounds = surface_bounds(sampling.transform_rect_bbox(graph.region))?;
         let (width, height) = (bounds.width(), bounds.height());
         let pixels = u64::from(width) * u64::from(height);
         // Bound the CPU surface and Filtra scratch allocations before rendering.
@@ -64,11 +129,9 @@ impl TinySkiaRender<'_, '_> {
             return Err(Error::UnsupportedFilter);
         }
         let local = Affine::translate((-f64::from(bounds.x()), -f64::from(bounds.y()))) * sampling;
-        let parent_origin = self.current_layer().origin;
-        let origin = Point::new(f64::from(target.x()), f64::from(target.y()));
-        let device_to_surface = local * group.transform.inverse();
-        let surface_to_target =
-            Affine::translate((-origin.x, -origin.y)) * group.transform * local.inverse();
+        let origin = child.origin;
+        let device_to_surface = local * xf.inverse();
+        let surface_to_target = Affine::translate((-origin.x, -origin.y)) * xf * local.inverse();
         if ![local, device_to_surface, surface_to_target]
             .into_iter()
             .flat_map(Affine::as_coeffs)
@@ -76,7 +139,7 @@ impl TinySkiaRender<'_, '_> {
         {
             return Err(Error::UnsupportedFilter);
         }
-        let filter = convert::graph(&group.graph).ok_or(Error::UnsupportedFilter)?;
+        let filter = convert::graph(graph).ok_or(Error::UnsupportedFilter)?;
         let [sx, _, _, sy, tx, ty] = local.as_coeffs().map(f64_to_f32);
         let transform = filtra::Transform::new(sx, sy, tx, ty);
         let plan = filtra::Plan::new(&filter, transform, width, height);
@@ -87,7 +150,30 @@ impl TinySkiaRender<'_, '_> {
         {
             return Err(Error::UnsupportedFilter);
         }
-        let mut pixmap = rasterize_scene_pixmap(&group.content, width, height, device_to_surface)?;
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            ..PixmapPaint::default()
+        };
+        let mut pixmap = match source {
+            Source::Foreground(scene) => {
+                rasterize_scene_pixmap(scene, width, height, device_to_surface)?
+            }
+            Source::Backdrop => {
+                let parent = self.current_layer();
+                let mut pixmap = tiny_skia::Pixmap::new(width, height)
+                    .ok_or(Error::Internal("unable to create backdrop input"))?;
+                let transform = device_to_surface * Affine::translate(parent.origin.to_vec2());
+                pixmap.draw_pixmap(
+                    0,
+                    0,
+                    parent.pixmap.as_ref(),
+                    &paint,
+                    affine_to_skia(transform),
+                    None,
+                );
+                pixmap
+            }
+        };
         let mut pool = BufferPool::new(0);
         let mut image_error = None;
         plan.apply(
@@ -111,32 +197,14 @@ impl TinySkiaRender<'_, '_> {
             return Err(error);
         }
 
-        let mut child = Layer::new_root(target.width(), target.height())?;
-        if let LayerPixmap::Owned(target) = &mut child.pixmap {
-            let paint = PixmapPaint {
-                quality: FilterQuality::Bilinear,
-                ..PixmapPaint::default()
-            };
-            target.draw_pixmap(
-                0,
-                0,
-                pixmap.as_ref(),
-                &paint,
-                affine_to_skia(surface_to_target),
-                None,
-            );
-        }
-        child.origin = origin;
-        child.draw_bounds = Some(region);
-        child.blend_mode = group.composite.blend;
-        child.alpha = group.composite.alpha;
-        child.group_mask = group.mask;
-        child.deferred_group_clip = Some(translate_clip_path(
-            &group.clip,
-            parent_origin.x - origin.x,
-            parent_origin.y - origin.y,
-        ));
-        self.finish_popped_group(child);
+        child.pixmap.draw_pixmap(
+            0,
+            0,
+            pixmap.as_ref(),
+            &paint,
+            affine_to_skia(surface_to_target),
+            None,
+        );
         Ok(())
     }
 }

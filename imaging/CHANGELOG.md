@@ -54,7 +54,7 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 - `render::SceneRenderError` wraps a backend's typed error and authored drawing scopes.
 - Isolated groups can filter pixels already drawn in their parent layer with
   `GroupRef::with_backdrop_filters`. Skia and TinySkia support backdrop chains.
-  Use `GroupRef::with_backdrop_filter_graph` for a graph over the parent layer on Skia.
+  Use `GroupRef::with_backdrop_filter_graph` for a graph over the parent layer on Skia or TinySkia with `std`.
   Unsupported effects return `RenderUnsupportedError::BackdropFilter` through the renderer traits.
 
 - Use `Painter::draw_image_in(&image, bounds)` for a centered, aspect-preserving fit.

@@ -127,7 +127,7 @@ fn check_filter(scene: imaging::record::Scene, assert_row: impl Fn(&[[u8; 4]])) 
     check(&mut imaging_skia::SkiaCpuRenderer::new());
 }
 
-#[cfg(feature = "skia")]
+#[cfg(any(feature = "tiny_skia", feature = "skia"))]
 #[test]
 fn backdrop_graph_samples_the_parent_before_the_group_clip() {
     use anyrender_imaging::anyrender::{Filter, filters::FilterEffect};
@@ -165,19 +165,13 @@ fn backdrop_graph_samples_the_parent_before_the_group_clip() {
     fill(&mut source, Rect::new(16., 0., 20., 16.), red);
     source.pop_layer();
     let scene = from_scene(&source).unwrap();
-    let mut replay = SceneArchive::capture(&scene, 32, 16)
-        .unwrap()
-        .to_scene()
-        .unwrap();
-    let image = imaging_skia::SkiaCpuRenderer::new()
-        .render_source(&mut replay, 32, 16)
-        .unwrap();
-    let row = &image.data.as_chunks::<4>().0[8 * 32..9 * 32];
-    assert_eq!(row[4], [255; 4]); // Parent outside the clip.
-    assert_eq!(row[14], [0, 0, 0, 255]); // White sampled from outside the clip, inverted.
-    assert_eq!(row[18], [255, 0, 0, 255]); // Foreground unaffected.
-    assert_eq!(row[24], [255; 4]); // Black backdrop, inverted.
-    assert_eq!(row[30], [0, 0, 0, 255]); // Clip limits the result.
+    check_filter(scene, |row| {
+        assert_eq!(row[4], [255; 4]); // Parent outside the clip.
+        assert_eq!(row[14], [0, 0, 0, 255]); // White sampled from outside the clip, inverted.
+        assert_eq!(row[18], [255, 0, 0, 255]); // Foreground unaffected.
+        assert_eq!(row[24], [255; 4]); // Black backdrop, inverted.
+        assert_eq!(row[30], [0, 0, 0, 255]); // Clip limits the result.
+    });
 }
 
 fn check_mask(renderer: &mut dyn ImageRenderer) {
