@@ -121,7 +121,7 @@ jobs:
     name: formatting
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install stable toolchain
         uses: dtolnay/rust-toolchain@master
@@ -133,9 +133,9 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Install Taplo
-        uses: uncenter/setup-taplo@09968a8ae38d66ddd3d23802c44bf6122d7aa991 # v1
+        uses: uncenter/setup-taplo@b18c8c8302695fe63d6853bc004006215ac52b91 # v2
         with:
-          version: "0.9.3"
+          version: "0.10.0"
 
       - name: Run taplo fmt
         run: taplo fmt --check --diff
@@ -151,6 +151,7 @@ jobs:
       - name: install cargo-rdme
         uses: taiki-e/install-action@v2
         with:
+          # v2 resolves links by running a separate pinned nightly rustdoc for each crate.
           tool: cargo-rdme@1.5.1
 
       - name: check crate READMEs
@@ -184,7 +185,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install stable toolchain
         uses: dtolnay/rust-toolchain@master
@@ -228,7 +229,7 @@ jobs:
     name: cargo clippy (wasm32)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install stable toolchain
         uses: dtolnay/rust-toolchain@master
@@ -271,7 +272,7 @@ jobs:
     env:
       IMAGING_CI_GPU_SUPPORT: ${{ matrix.gpu }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install native dependencies
         if: runner.os == 'Linux'
@@ -317,7 +318,7 @@ jobs:
     name: cargo package --list
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install stable toolchain
         uses: dtolnay/rust-toolchain@master
@@ -362,7 +363,7 @@ jobs:
     name: cargo test (wasm32)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install stable toolchain
         uses: dtolnay/rust-toolchain@master
@@ -393,7 +394,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install msrv toolchain
         uses: dtolnay/rust-toolchain@master
@@ -421,7 +422,7 @@ jobs:
     name: cargo check (msrv) (wasm32)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install msrv toolchain
         uses: dtolnay/rust-toolchain@master
@@ -448,7 +449,7 @@ jobs:
     #       If we get per-platform docs (win/macos/linux/wasm32/..) then doc jobs should match that.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install nightly toolchain
         uses: dtolnay/rust-toolchain@nightly
@@ -468,7 +469,7 @@ jobs:
   typos:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: check typos
-        uses: crate-ci/typos@v1.47.0
+        uses: crate-ci/typos@v1.53.0
