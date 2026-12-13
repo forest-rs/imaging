@@ -2,12 +2,46 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use imaging::{
+    GlyphText, TextDirection,
     kurbo::{Affine, BezPath, Point, Vec2},
     record::GlyphRun,
 };
 use skrifa::{
     DrawMemory, Font, GlyphId, PathSink, ScalerFont, font::NormalizedCoord, raw::TableProvider,
 };
+use xmlwriter::XmlWriter;
+
+/// Keep the producer's logical string, even when one glyph covers several characters.
+pub(super) fn label(xml: &mut XmlWriter, source: &GlyphText) -> Result<(), &'static str> {
+    let text = source.text();
+    if text.is_empty() {
+        return Ok(());
+    }
+    // xmlwriter escapes attribute quotes only. Character references also
+    // keep XML parsers from normalizing tabs and line endings to spaces.
+    let mut label = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => label.push_str("&amp;"),
+            '<' => label.push_str("&lt;"),
+            '"' => label.push_str("&quot;"),
+            '\t' => label.push_str("&#9;"),
+            '\n' => label.push_str("&#10;"),
+            '\r' => label.push_str("&#13;"),
+            '\0'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => {
+                return Err("glyph source text containing characters forbidden by XML 1.0");
+            }
+            _ => label.push(ch),
+        }
+    }
+    xml.write_attribute("aria-label", &label);
+    let direction = match source.direction() {
+        TextDirection::LeftToRight => "ltr",
+        TextDirection::RightToLeft => "rtl",
+    };
+    xml.write_attribute("direction", direction);
+    Ok(())
+}
 
 /// Bake glyph placement into a single path. The SVG element carries the run transform.
 pub(super) fn outlines(run: &GlyphRun) -> Result<BezPath, &'static str> {
@@ -103,11 +137,31 @@ impl PathSink for Pen<'_> {
 mod tests {
     use super::*;
     use imaging::{
-        GlyphPixelSnap,
+        GlyphPixelSnap, TextCluster,
         kurbo::Shape as _,
         peniko::{Blob, FontData},
         record::Glyph,
     };
+
+    #[test]
+    fn right_to_left_label_keeps_logical_order_and_escapes_xml() {
+        let text = "אב & <\"שלום\">\r\n\t";
+        let source = GlyphText::new(
+            text,
+            TextDirection::RightToLeft,
+            [TextCluster {
+                bytes: u32::try_from(text.len()).unwrap(),
+                glyphs: 1,
+            }],
+        );
+        let mut xml = XmlWriter::new(xmlwriter::Options::default());
+        xml.start_element("path");
+        label(&mut xml, &source).unwrap();
+        assert_eq!(
+            xml.end_document().trim(),
+            r#"<path aria-label="אב &amp; &lt;&quot;שלום&quot;>&#13;&#10;&#9;" direction="rtl"/>"#
+        );
+    }
 
     #[test]
     fn variable_face_and_snapped_run_local_placement() {

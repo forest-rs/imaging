@@ -9,6 +9,10 @@ It outlines positioned glyphs and embeds raster images in PNG format. The output
 no installed fonts. Glyph outlines are unhinted and text cannot be selected.
 Unsupported operations return a contextual error before any output is published.
 
+When a glyph run carries source text, its outline path includes the original
+string in an `aria-label` attribute and the run direction in `direction`.
+Omit sensitive text when recording. The exporter never guesses text from glyph IDs.
+
 Strokes and stroke clips become filled outlines. Solid colors and gradient stops
 use 8-bit sRGB channels. Viewers can differ in antialiasing, interpolation,
 image sampling, mask color spaces and support for SVG 2 and CSS blend modes.

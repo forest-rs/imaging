@@ -145,7 +145,12 @@ The first form uses the captured frame size. Supply width and height to set a
 different viewport or export a drawing-only archive. The drawing stays at its
 authored scale. No display, GPU or installed fonts are required.
 
-The document embeds images in PNG format and draws glyphs as paths. Text cannot be
-selected or searched. Unsupported effects, including backdrop filters and
-filter graphs, fail the export before the output is written. See
+The document embeds images in PNG format and draws glyphs as paths. When the
+capture includes source text, each outlined run carries its original string in
+an `aria-label` attribute and its direction in `direction`. These labels are readable
+in the SVG source. To omit them, capture with `SerializeConfig::with_source_text(false)`.
+The outlines still cannot be selected as text.
+
+Unsupported effects, including backdrop filters and filter graphs, fail the
+export before the output is written. See
 [imaging_svg](../imaging_svg/) for viewer and fidelity limits.

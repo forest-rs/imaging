@@ -8,6 +8,10 @@
 //! no installed fonts. Glyph outlines are unhinted and text cannot be selected.
 //! Unsupported operations return a contextual error before any output is published.
 //!
+//! When a glyph run carries source text, its outline path includes the original
+//! string in an `aria-label` attribute and the run direction in `direction`.
+//! Omit sensitive text when recording. The exporter never guesses text from glyph IDs.
+//!
 //! Strokes and stroke clips become filled outlines. Solid colors and gradient stops
 //! use 8-bit sRGB channels. Viewers can differ in antialiasing, interpolation,
 //! image sampling, mask color spaces and support for SVG 2 and CSS blend modes.
@@ -86,6 +90,8 @@ impl std::error::Error for Error {
 /// Returns the complete document or an error with the active drawing scopes.
 /// The viewport sets the canvas size without stretching the drawing.
 /// Resolve live images before export, for example by capturing their current pixels.
+/// Labels expose the supplied source text. Export fails if a label contains
+/// characters forbidden by XML 1.0.
 pub fn to_svg(scene: &Scene, width: u32, height: u32) -> Result<String, SceneRenderError<Error>> {
     if width == 0 || height == 0 {
         return Err(Error::EmptyViewport.into());
@@ -123,8 +129,8 @@ struct Exporter<'a> {
 }
 
 impl<'a> Exporter<'a> {
-    // Definitions precede their first use. Only generated IDs and numeric
-    // values enter the document. Application context stays in error reports.
+    // Definitions precede their first use. Generate IDs locally so application
+    // context stays in error reports.
     fn definition(&mut self, tag: &str) -> usize {
         self.next += 1;
         self.xml.start_element("defs");
@@ -355,6 +361,11 @@ impl<'a> Exporter<'a> {
         self.xml.start_element("path");
         self.transform("transform", xf);
         self.xml.write_attribute("d", &path.to_svg());
+        if let Draw::GlyphRun(run) = draw
+            && let Some(source) = &run.source_text
+        {
+            text::label(&mut self.xml, source).map_err(Error::Unsupported)?;
+        }
         if rule == Fill::EvenOdd {
             self.xml.write_attribute("fill-rule", "evenodd");
         }
@@ -423,6 +434,37 @@ fn outline(path: BezPath, stroke: &Stroke) -> BezPath {
 mod tests {
     use super::*;
     use imaging::{ContextRef, GroupRef, Painter, peniko::Color};
+
+    #[test]
+    fn invalid_xml_in_source_text_reports_the_run_context() {
+        use imaging::{
+            GlyphText, TextCluster, TextDirection,
+            peniko::{Blob, FontData},
+            record::Glyph,
+        };
+
+        let source = GlyphText::new(
+            "A\0",
+            TextDirection::LeftToRight,
+            [1, 0].map(|glyphs| TextCluster { bytes: 1, glyphs }),
+        );
+        let data = include_bytes!("../../test_assets/fonts/NotoSans-Regular.ttf");
+        let font = FontData::new(Blob::from(data.to_vec()), 0);
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).with_context("caption", None, |p| {
+            p.glyphs(&font, Color::BLACK)
+                .source_text(&source)
+                .fill_glyphs([Glyph {
+                    id: 36,
+                    x: 2.,
+                    y: 18.,
+                }]);
+        });
+        let error = to_svg(&scene, 32, 24).unwrap_err();
+        assert!(matches!(error.error, Error::Unsupported(_)));
+        assert!(error.to_string().contains("XML 1.0"));
+        assert!(error.to_string().contains("caption"));
+    }
 
     #[test]
     fn unsupported_effect_retains_the_authored_scope() {
