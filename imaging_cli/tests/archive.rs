@@ -118,6 +118,9 @@ fn reports_unknown_conservative_bounds_separately_from_the_estimate() {
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["schema_version"], 1);
+    assert!(report.get("draws").is_none());
+    assert!(report.get("resources").is_none());
+    assert!(report["contexts"][0].get("parent_command_index").is_none());
     assert_eq!(
         report["archive"]["frame"],
         serde_json::json!({"width":960, "height":720})
@@ -155,4 +158,87 @@ fn inspect_json_preserves_invalid_drawing_context_without_requesting_bounds() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("validation/root"));
+}
+
+#[test]
+fn follows_viewport_and_glyph_draws_to_their_resources() {
+    let output = run_fixture(
+        &["inspect", "--draws", "--resources", "--json"],
+        "overstory-dashboard.imgscene",
+    );
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let draws = report["draws"].as_array().unwrap();
+    assert_eq!(draws.len(), 91);
+    let resources = report["resources"].as_array().unwrap();
+    assert_eq!(resources.len(), 2);
+    let font = &resources[0];
+    assert_eq!(font["kind"], "font");
+    assert_eq!(font["sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(draws[0]["kind"], "glyph_run");
+    assert_eq!(draws[0]["font_id"], font["id"]);
+    assert_eq!(draws[0]["face_index"], 0);
+    assert_eq!(draws[0]["glyph_count"], 9);
+    assert_eq!(draws[0]["pixel_snap"], "hinted");
+
+    let image = &resources[1];
+    assert_eq!(image["kind"], "image");
+    assert_eq!(image["width"], 240);
+    assert_eq!(image["height"], 160);
+    assert_eq!(image["bytes"], 240 * 160 * 4);
+    assert_eq!(image["format"], "Rgba8");
+    assert_eq!(image["alpha_type"], "AlphaPremultiplied");
+    let viewport = &draws[89];
+    assert!(viewport["subscene"].is_null());
+    assert_eq!(viewport["draw_index"], 89);
+    assert_eq!(viewport["command_index"], 93);
+    assert_eq!(viewport["brush"]["kind"], "image");
+    assert_eq!(viewport["brush"]["image_id"], image["id"]);
+    assert_eq!(
+        viewport["transform"],
+        serde_json::json!([1., 0., 0., 1., 694., 32.])
+    );
+    assert_eq!(
+        viewport["context_command_index"],
+        report["contexts"][0]["command_index"]
+    );
+    assert_eq!(report["contexts"][0]["value"], "capture check viewport");
+
+    let mask = &draws[90];
+    assert_eq!(mask["subscene"], report["masks"][0]["mask_subscene"]);
+    assert_eq!(mask["draw_index"], 0);
+    assert!(mask["context_command_index"].is_null());
+    assert_eq!(
+        mask["shape"]["radii"],
+        serde_json::json!([12., 12., 12., 12.])
+    );
+}
+
+#[test]
+fn draw_details_and_resources_can_be_requested_independently() {
+    let output = run_fixture(&["inspect", "--draws"], "overstory-dashboard.imgscene");
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Draw: root command 93 (draw 89)"));
+    assert!(text.contains("context command 88"));
+    assert!(!text.contains("SHA-256"));
+    let output = run_fixture(&["inspect", "--resources"], "overstory-dashboard.imgscene");
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Image 0 (240 × 160 px"));
+    assert!(text.contains("Font 0: fonts/"));
+    assert!(!text.contains("Draw: root"));
+}
+
+#[test]
+fn detailed_inspection_preserves_invalid_drawings_for_diagnosis() {
+    let output = run_fixture(
+        &["inspect", "--draws", "--resources", "--json"],
+        "validation_error.imgscene",
+    );
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["draws"], serde_json::json!([]));
+    assert_eq!(report["resources"], serde_json::json!([]));
+    assert_eq!(report["contexts"][0]["value"], "validation/root");
 }

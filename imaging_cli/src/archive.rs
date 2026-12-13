@@ -13,11 +13,20 @@ use imaging::{ContextKindRef, ContextValueRef, MaskColorSpace, MaskMode};
 use imaging_scene_io::SceneArchive;
 use serde_json::{Value, json};
 
+mod details;
+
+#[derive(Clone, Copy, Default)]
+struct Details {
+    draws: bool,
+    resources: bool,
+}
+
 pub(super) const INSPECT_HELP: &str = "\
-Usage: imaging inspect [--json] [--bounds] <archive.imgscene>
+Usage: imaging inspect [--json] [--bounds] [--draws] [--resources] <archive.imgscene>
 
 List the stored commands, resources, masks, and authored context of an archive.
 Counts include any subscenes. Use --json for machine-readable output.
+Use --draws for draw operands and context links, --resources for font and image metadata.
 Use --bounds to rebuild and validate the scene and report its geometric extent.";
 
 pub(super) const VALIDATE_HELP: &str = "\
@@ -43,9 +52,12 @@ pub(super) fn inspect(args: impl Iterator<Item = OsString>) -> Result<(), String
     let mut args = args.peekable();
     let mut json = false;
     let mut bounds = false;
+    let mut details = Details::default();
     while let Some(flag) = args.next_if(|s| s.as_encoded_bytes().starts_with(b"--")) {
         match flag.to_str() {
             Some("--") => break,
+            Some("--draws") if !details.draws => details.draws = true,
+            Some("--resources") if !details.resources => details.resources = true,
             Some("--json") if !json => json = true,
             Some("--bounds") if !bounds => bounds = true,
             _ => return Err(INSPECT_HELP.into()),
@@ -64,9 +76,9 @@ pub(super) fn inspect(args: impl Iterator<Item = OsString>) -> Result<(), String
     };
     let mut out = io::BufWriter::new(io::stdout().lock());
     let result = if json {
-        write_json(&archive, bounds, &mut out)
+        write_json(&archive, bounds, details, &mut out)
     } else {
-        write_inventory(&archive, bounds, &mut out)
+        write_inventory(&archive, bounds, details, &mut out)
     };
     result
         .and_then(|()| out.flush())
@@ -101,6 +113,7 @@ struct Bounds {
 fn write_inventory(
     archive: &SceneArchive,
     bounds: Option<Bounds>,
+    details: Details,
     out: &mut impl Write,
 ) -> io::Result<()> {
     let summary = archive.summary();
@@ -136,6 +149,17 @@ fn write_inventory(
         )?;
     }
 
+    if details.resources {
+        for resource in archive.resources() {
+            details::write_resource(out, resource)?;
+        }
+    }
+    if details.draws {
+        for draw in archive.draws() {
+            details::write_draw(out, draw)?;
+        }
+    }
+
     let mut contexts = archive.contexts().peekable();
     if contexts.peek().is_none() {
         return writeln!(out, "Contexts: none");
@@ -152,6 +176,11 @@ fn write_inventory(
             annotation.command_index,
             annotation.context.to_string().escape_debug()
         )?;
+        if details.draws
+            && let Some(parent) = annotation.parent_command_index
+        {
+            write!(out, " (parent command {parent})")?;
+        }
         if let Some(source) = annotation.context.source {
             write!(
                 out,
@@ -181,6 +210,7 @@ fn mask_mode(mode: MaskMode) -> &'static str {
 fn write_json(
     archive: &SceneArchive,
     bounds: Option<Bounds>,
+    details: Details,
     out: &mut impl Write,
 ) -> io::Result<()> {
     let summary = archive.summary();
@@ -212,33 +242,57 @@ fn write_json(
         )?;
     }
 
-    write!(out, r#","masks":["#)?;
-    for (i, mask) in archive.masks().enumerate() {
-        if i != 0 {
-            out.write_all(b",")?;
-        }
-        serde_json::to_writer(
-            &mut *out,
-            &json!({
+    write_array(
+        out,
+        "masks",
+        archive.masks().map(|mask| {
+            json!({
                 "subscene": mask.subscene,
                 "command_index": mask.command_index,
                 "mask_subscene": mask.mask_subscene,
                 "mode": mask_mode(mask.mode),
                 "transform": mask.transform.as_coeffs(),
-            }),
+            })
+        }),
+    )?;
+    write_array(
+        out,
+        "contexts",
+        archive.contexts().map(|annotation| {
+            let mut value = context_json(annotation);
+            if details.draws {
+                value["parent_command_index"] = json!(annotation.parent_command_index);
+            }
+            value
+        }),
+    )?;
+    if details.draws {
+        write_array(out, "draws", archive.draws().map(details::draw_json))?;
+    }
+    if details.resources {
+        write_array(
+            out,
+            "resources",
+            archive.resources().map(details::resource_json),
         )?;
     }
-    out.write_all(b"]")?;
+    writeln!(out, "}}")
+}
 
-    // Stream annotations so a large drawing doesn't need a second context table.
-    write!(out, r#","contexts":["#)?;
-    for (i, annotation) in archive.contexts().enumerate() {
+// Stream one item at a time, even for archives with many draws.
+fn write_array(
+    out: &mut impl Write,
+    name: &str,
+    values: impl Iterator<Item = Value>,
+) -> io::Result<()> {
+    write!(out, r#","{name}":["#)?;
+    for (i, value) in values.enumerate() {
         if i != 0 {
             out.write_all(b",")?;
         }
-        serde_json::to_writer(&mut *out, &context_json(annotation))?;
+        serde_json::to_writer(&mut *out, &value)?;
     }
-    writeln!(out, "]}}")
+    out.write_all(b"]")
 }
 
 fn context_json(annotation: imaging_scene_io::ArchivedContext<'_>) -> Value {
@@ -293,7 +347,7 @@ mod tests {
         );
         let archive = SceneArchive::capture(&scene, 8, 8).unwrap();
         let mut bytes = Vec::new();
-        write_json(&archive, None, &mut bytes).unwrap();
+        write_json(&archive, None, Details::default(), &mut bytes).unwrap();
         let report: Value = serde_json::from_slice(&bytes).unwrap();
         let masks = report["masks"].as_array().unwrap();
         assert_eq!(masks.len(), 2);
@@ -304,7 +358,7 @@ mod tests {
         assert_eq!(masks[1]["subscene"], masks[0]["mask_subscene"]);
         assert_eq!(masks[1]["mode"], "alpha");
         let mut text = Vec::new();
-        write_inventory(&archive, None, &mut text).unwrap();
+        write_inventory(&archive, None, Details::default(), &mut text).unwrap();
         assert!(
             String::from_utf8(text)
                 .unwrap()
@@ -327,6 +381,7 @@ mod tests {
                 conservative: scene.paint_bounds().unwrap(),
                 estimate: scene.estimate_paint_bounds().unwrap(),
             }),
+            Details::default(),
             &mut bytes,
         )
         .unwrap();
