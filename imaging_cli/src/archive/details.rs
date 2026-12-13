@@ -8,8 +8,10 @@ use std::io::{self, Write};
 use imaging::kurbo::{Affine, Rect};
 use imaging::peniko::{BlendMode, Fill, GradientKind};
 use imaging::{AntiAliasing, GeometryRef, GlyphPixelSnap, GlyphStyle};
+use imaging::{GlyphText, TextDirection};
 use imaging_scene_io::{
     ArchivedBrush, ArchivedDraw, ArchivedDrawKind, ArchivedResource, ArchivedResourceKind,
+    SceneArchive,
 };
 use serde_json::{Value, json};
 
@@ -67,16 +69,72 @@ pub(super) fn resource_json(resource: ArchivedResource<'_>) -> Value {
     value
 }
 
-pub(super) fn write_draw(out: &mut impl Write, draw: ArchivedDraw<'_>) -> io::Result<()> {
+pub(super) fn text_runs(
+    archive: &SceneArchive,
+) -> impl Iterator<Item = (ArchivedDraw<'_>, &GlyphText)> {
+    archive.draws().filter_map(|draw| {
+        let ArchivedDrawKind::GlyphRun {
+            source_text: Some(source),
+            ..
+        } = draw.kind
+        else {
+            return None;
+        };
+        Some((draw, source))
+    })
+}
+
+fn direction(source: &GlyphText) -> &'static str {
+    match source.direction() {
+        TextDirection::LeftToRight => "ltr",
+        TextDirection::RightToLeft => "rtl",
+    }
+}
+
+pub(super) fn write_text(
+    out: &mut impl Write,
+    draw: &ArchivedDraw<'_>,
+    source: &GlyphText,
+) -> io::Result<()> {
+    write_location(out, "Text", draw)?;
+    write!(
+        out,
+        "{} {:?}, clusters (bytes/glyphs)",
+        direction(source),
+        source.text()
+    )?;
+    for cluster in source.clusters() {
+        write!(out, " {}/{}", cluster.bytes, cluster.glyphs)?;
+    }
+    if let Some(index) = draw.context_command_index {
+        write!(out, ", context command {index}")?;
+    }
+    writeln!(out)
+}
+
+pub(super) fn text_json(draw: &ArchivedDraw<'_>, source: &GlyphText) -> Value {
+    json!({
+        "subscene":draw.subscene, "command_index":draw.command_index, "draw_index":draw.draw_index,
+        "context_command_index":draw.context_command_index,
+        "text":source.text(), "direction":direction(source),
+        "clusters":source.clusters().iter().map(|c|[c.bytes,c.glyphs]).collect::<Vec<_>>(),
+    })
+}
+
+fn write_location(out: &mut impl Write, kind: &str, draw: &ArchivedDraw<'_>) -> io::Result<()> {
     match draw.subscene {
-        None => write!(out, "Draw: root")?,
-        Some(i) => write!(out, "Draw: subscene {i}")?,
+        None => write!(out, "{kind}: root")?,
+        Some(i) => write!(out, "{kind}: subscene {i}")?,
     }
     write!(
         out,
         " command {} (draw {}): ",
         draw.command_index, draw.draw_index
-    )?;
+    )
+}
+
+pub(super) fn write_draw(out: &mut impl Write, draw: ArchivedDraw<'_>) -> io::Result<()> {
+    write_location(out, "Draw", &draw)?;
     match draw.kind {
         ArchivedDrawKind::Fill { shape, fill_rule } => {
             write!(out, "fill {fill_rule:?} ")?;
