@@ -11,7 +11,7 @@ use std::path::Path;
 use image::ImageEncoder;
 use image::codecs::png::PngEncoder;
 use imaging::diagnostics::Diagnostic;
-use imaging::{ImageRenderer, RgbaImage, record::Scene};
+use imaging::{RgbaImage, record::Scene};
 use imaging_skia::SkiaCpuRenderer;
 use imaging_tiny_skia::TinySkiaRenderer;
 use imaging_vello_cpu::VelloCpuRenderer;
@@ -41,7 +41,7 @@ impl Backend {
 
     pub(super) fn render_png(
         self,
-        mut scene: &Scene,
+        scene: &Scene,
         width: u32,
         height: u32,
         input: &Path,
@@ -78,8 +78,13 @@ impl Backend {
                         "Vello GPU target {width}×{height} exceeds the device limit of {limit} pixels per side"
                     ));
                 }
-                VelloGpuRenderer::new(gpu.device, gpu.queue)
-                    .render_source(&mut scene, width, height)
+                // Encode the recording with its authored scopes before GPU execution.
+                let mut renderer = VelloGpuRenderer::new(gpu.device, gpu.queue);
+                let native = renderer
+                    .encode_scene(scene, width, height)
+                    .map_err(|err| format!("Vello GPU failed to render scene: {err}"))?;
+                renderer
+                    .render(&native, width, height)
                     .map_err(|err| format!("Vello GPU failed to render scene: {err}"))
             }
         }?;
