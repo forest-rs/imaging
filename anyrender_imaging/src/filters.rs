@@ -28,15 +28,11 @@ impl SceneBuilder {
             let secondary = || input(node.inputs.secondary.as_ref(), index);
             let kind = match &node.effect {
                 FilterEffect::Flood(color) => Kind::Flood { color: *color },
-                FilterEffect::GaussianBlur(b) if b.edge_mode == ar::EdgeMode::None => {
-                    Kind::GaussianBlur {
-                        input: primary()?,
-                        std_deviation: Vec2::new(
-                            b.std_deviation_x.into(),
-                            b.std_deviation_y.into(),
-                        ),
-                    }
-                }
+                FilterEffect::GaussianBlur(b) => Kind::GaussianBlur {
+                    edge_mode: edge_mode(b.edge_mode),
+                    input: primary()?,
+                    std_deviation: Vec2::new(b.std_deviation_x.into(), b.std_deviation_y.into()),
+                },
                 FilterEffect::DropShadow(s) if s.edge_mode == ar::EdgeMode::None => {
                     Kind::DropShadow {
                         input: primary()?,
@@ -62,7 +58,7 @@ impl SceneBuilder {
                     ]
                     .map(transfer),
                 },
-                FilterEffect::ConvolveMatrix(c) => convolution(c, primary()?, index)?,
+                FilterEffect::ConvolveMatrix(c) => convolution(c, primary()?),
                 FilterEffect::DisplacementMap(d) => Kind::DisplacementMap {
                     input: primary()?,
                     displacement: secondary()?,
@@ -110,6 +106,7 @@ impl SceneBuilder {
                     source: primary()?,
                     backdrop: secondary()?,
                     mode: *blend,
+                    composite: true,
                 },
                 FilterEffect::Composite(operator) => Kind::Composite {
                     source: primary()?,
@@ -128,8 +125,7 @@ impl SceneBuilder {
                     scene: Box::new(self.nested(&image.scene)?),
                 },
                 FilterEffect::Tile => Kind::Tile { input: primary()? },
-                FilterEffect::GaussianBlur(_)
-                | FilterEffect::DropShadow(_)
+                FilterEffect::DropShadow(_)
                 | FilterEffect::DiffuseLighting(_)
                 | FilterEffect::SpecularLighting(_) => {
                     return Err(Error::UnsupportedFilter { index });
@@ -167,17 +163,16 @@ fn input(input: Option<&ar::FilterInput>, index: usize) -> Result<FilterInput, E
     })
 }
 
-fn convolution(
-    c: &ar::convolution::ConvolutionKernel,
-    input: FilterInput,
-    index: usize,
-) -> Result<Kind, Error> {
-    let edge_mode = match c.edge_mode {
+fn edge_mode(mode: ar::EdgeMode) -> EdgeMode {
+    match mode {
         ar::EdgeMode::None => EdgeMode::None,
         ar::EdgeMode::Duplicate => EdgeMode::Duplicate,
         ar::EdgeMode::Wrap => EdgeMode::Wrap,
-        ar::EdgeMode::Mirror => return Err(Error::UnsupportedFilter { index }),
-    };
+        ar::EdgeMode::Mirror => EdgeMode::Mirror,
+    }
+}
+
+fn convolution(c: &ar::convolution::ConvolutionKernel, input: FilterInput) -> Kind {
     let kernel: Vec<_> = c.values.iter().copied().map(f64::from).collect();
     // A zero divisor requests the kernel sum, with a fallback for zero-sum kernels.
     let divisor = if c.divisor == 0.0 {
@@ -185,16 +180,16 @@ fn convolution(
     } else {
         f64::from(c.divisor)
     };
-    Ok(Kind::ConvolveMatrix {
+    Kind::ConvolveMatrix {
         input,
         order: [c.columns, c.rows],
         target: [c.target_x, c.target_y],
         kernel,
         divisor: if divisor == 0.0 { 1.0 } else { divisor },
         bias: c.bias.into(),
-        edge_mode,
+        edge_mode: edge_mode(c.edge_mode),
         preserve_alpha: c.preserve_alpha,
-    })
+    }
 }
 
 #[allow(

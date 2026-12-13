@@ -332,6 +332,7 @@ mod tests {
         assert_eq!(
             first.primitives[1].kind,
             FilterPrimitiveKind::GaussianBlur {
+                edge_mode: imaging::filter::EdgeMode::None,
                 input: FilterInput::SourceAlpha,
                 std_deviation: Vec2::new(1.0, 1.0),
             },

@@ -163,9 +163,11 @@ fn primitive<'a>(
     f: &impl Fn(f64) -> f32,
 ) -> Option<ft::Primitive<&'a Scene>> {
     Some(match kind {
-        FilterPrimitiveKind::Blend { mode, .. } => ft::Primitive::Blend(ft::Blend {
+        FilterPrimitiveKind::Blend {
+            mode, composite, ..
+        } => ft::Primitive::Blend(ft::Blend {
             mode: blend(*mode),
-            no_composite: false,
+            no_composite: !composite,
         }),
         FilterPrimitiveKind::ColorMatrix { matrix, .. } => {
             ft::Primitive::ColorMatrix(match matrix {
@@ -250,7 +252,15 @@ fn primitive<'a>(
             color: color(*value),
             opacity: 1.0,
         }),
-        FilterPrimitiveKind::GaussianBlur { std_deviation, .. } => {
+        FilterPrimitiveKind::GaussianBlur {
+            std_deviation,
+            edge_mode,
+            ..
+        } => {
+            // Filtra 0.1 accepts edge_mode but drops it when planning a blur.
+            if *edge_mode != EdgeMode::None {
+                return None;
+            }
             ft::Primitive::GaussianBlur(ft::GaussianBlur {
                 std_dev_x: f(std_deviation.x),
                 std_dev_y: f(std_deviation.y),
@@ -321,6 +331,7 @@ fn edge(mode: EdgeMode) -> ft::EdgeMode {
         EdgeMode::None => ft::EdgeMode::None,
         EdgeMode::Duplicate => ft::EdgeMode::Duplicate,
         EdgeMode::Wrap => ft::EdgeMode::Wrap,
+        EdgeMode::Mirror => ft::EdgeMode::Mirror,
     }
 }
 

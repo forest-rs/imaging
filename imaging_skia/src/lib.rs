@@ -13,9 +13,10 @@
 //!
 //! Masks use native Skia layers on raster canvases, GPU canvases, and recorded pictures.
 //! The rendered mask's alpha or luminance modulates the filtered content before compositing.
-//! Foreground and backdrop graphs use native Skia image filters. The group transform places the filter region
-//! and primitives, and the graph output is applied before the group mask and isolated clip.
-//! Configurations Skia cannot represent return [`Error::UnsupportedFilter`].
+//! Foreground and backdrop graphs use native Skia image filters. The group transform
+//! places the filter region and primitives. Both graphs run before the group mask and
+//! isolated clip. Unsupported configurations, including blends without source-over
+//! compositing, return [`Error::UnsupportedFilter`] or [`Error::UnsupportedBackdropFilter`].
 //!
 //! # Render A Recorded Scene
 //!

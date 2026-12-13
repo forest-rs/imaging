@@ -93,6 +93,7 @@ impl Default for FilterEffects {
 ///         subregion: Some(region),
 ///         color_space: FilterColorSpace::LinearRgb,
 ///         kind: FilterPrimitiveKind::GaussianBlur {
+///             edge_mode: imaging::filter::EdgeMode::None,
 ///             input: FilterInput::SourceGraphic,
 ///             std_deviation: Vec2::new(2.0, 3.0),
 ///         },
@@ -170,8 +171,11 @@ pub enum FilterPrimitiveKind {
         source: FilterInput,
         /// Lower image.
         backdrop: FilterInput,
-        /// Blend function, with source-over compositing.
+        /// Blend function.
         mode: Mix,
+        /// Composite the blended source over the backdrop. When false, retain
+        /// only the blended source with its original alpha.
+        composite: bool,
     },
     /// Transform the unpremultiplied color channels (`feColorMatrix`).
     ColorMatrix {
@@ -259,6 +263,8 @@ pub enum FilterPrimitiveKind {
     },
     /// Blur an image with a Gaussian kernel (`feGaussianBlur`).
     GaussianBlur {
+        /// Sampling beyond the input subregion.
+        edge_mode: EdgeMode,
         /// Image to blur.
         input: FilterInput,
         /// Gaussian standard deviations along the X and Y axes.
@@ -436,6 +442,8 @@ pub enum EdgeMode {
     Duplicate,
     /// Wrap coordinates into the subregion.
     Wrap,
+    /// Repeat the subregion, reflecting it at each edge.
+    Mirror,
 }
 
 /// A single color or alpha channel.

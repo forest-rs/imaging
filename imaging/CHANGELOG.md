@@ -14,6 +14,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Graph blurs carry an edge mode, and blends can omit source-over compositing.
+  Add `edge_mode: EdgeMode::None` to `FilterPrimitiveKind::GaussianBlur` literals and
+  `composite: true` to `FilterPrimitiveKind::Blend` literals for previous behavior.
+  Handle `EdgeMode::Mirror` in exhaustive matches.
 - Filter primitives can clip inputs before sampling independently of the output
   subregion. Add `region: None` to existing `FilterPrimitive` literals to use the
   graph region, or specify `Some(rect)` to restrict this operation.

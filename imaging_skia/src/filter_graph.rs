@@ -190,7 +190,11 @@ fn primitive_filter(
             source,
             backdrop,
             mode,
+            composite,
         } => {
+            if !composite {
+                return Err(Error::UnsupportedFilter);
+            }
             let blend = BlendMode {
                 mix: *mode,
                 compose: Compose::SrcOver,
@@ -282,7 +286,13 @@ fn primitive_filter(
         FilterPrimitiveKind::GaussianBlur {
             input,
             std_deviation,
-        } => image_filters::blur(vector(*std_deviation)?, None, get(*input)?, None),
+            edge_mode,
+        } => {
+            let src = inputs.get(*input)?;
+            let filter = convert_color_space(src.filter, src.color_space, space)?;
+            let extended = extend_edges(filter, src.bounds, *edge_mode)?;
+            image_filters::blur(vector(*std_deviation)?, None, extended, None)
+        }
         FilterPrimitiveKind::Image { scene } => {
             let scene = record_picture(scene, output)?;
             image_filters::picture(scene, Some(&bounds))
@@ -430,16 +440,7 @@ fn convolve(
     {
         return Err(Error::UnsupportedFilter);
     }
-    let mode = match (edge_mode, bounds.is_empty()) {
-        (EdgeMode::None, _) | (_, true) => None,
-        (EdgeMode::Duplicate, false) => Some(sk::TileMode::Clamp),
-        (EdgeMode::Wrap, false) => Some(sk::TileMode::Repeat),
-    };
-    let input = if let Some(mode) = mode {
-        native(image_filters::crop(bounds, mode, input))?
-    } else {
-        input
-    };
+    let input = extend_edges(input, bounds, edge_mode)?;
     let weights = kernel
         .iter()
         .rev()
@@ -461,7 +462,7 @@ fn convolve(
         input,
         None,
     ))?;
-    if preserve_alpha && mode.is_some() {
+    if preserve_alpha && edge_mode != EdgeMode::None && !bounds.is_empty() {
         native(image_filters::crop(bounds, None, filter))
     } else {
         Ok(filter)
@@ -475,6 +476,23 @@ fn channel(channel: ColorChannel) -> sk::ColorChannel {
         ColorChannel::Blue => sk::ColorChannel::B,
         ColorChannel::Alpha => sk::ColorChannel::A,
     }
+}
+
+fn extend_edges(
+    input: sk::ImageFilter,
+    bounds: sk::Rect,
+    edge_mode: EdgeMode,
+) -> Result<sk::ImageFilter, Error> {
+    if bounds.is_empty() {
+        return Ok(input);
+    }
+    let mode = match edge_mode {
+        EdgeMode::None => return Ok(input),
+        EdgeMode::Duplicate => sk::TileMode::Clamp,
+        EdgeMode::Wrap => sk::TileMode::Repeat,
+        EdgeMode::Mirror => sk::TileMode::Mirror,
+    };
+    native(image_filters::crop(bounds, mode, input))
 }
 
 fn sk_rect(rect: Rect) -> Result<sk::Rect, Error> {

@@ -413,6 +413,7 @@ pub(crate) enum EdgeModeDto {
     None,
     Duplicate,
     Wrap,
+    Mirror,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -545,6 +546,7 @@ impl From<EdgeMode> for EdgeModeDto {
             EdgeMode::None => Self::None,
             EdgeMode::Duplicate => Self::Duplicate,
             EdgeMode::Wrap => Self::Wrap,
+            EdgeMode::Mirror => Self::Mirror,
         }
     }
 }
@@ -555,6 +557,7 @@ impl From<EdgeModeDto> for EdgeMode {
             EdgeModeDto::None => Self::None,
             EdgeModeDto::Duplicate => Self::Duplicate,
             EdgeModeDto::Wrap => Self::Wrap,
+            EdgeModeDto::Mirror => Self::Mirror,
         }
     }
 }

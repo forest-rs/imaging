@@ -515,6 +515,7 @@ fn lower_linear_primitive(primitive: &FilterPrimitive, previous: FilterInput) ->
             Filter::offset(offset.x, offset.y)
         }
         FilterPrimitiveKind::GaussianBlur {
+            edge_mode: imaging::filter::EdgeMode::None,
             input,
             std_deviation,
         } if srgb && input == previous => Filter::blur_xy(std_deviation.x, std_deviation.y),

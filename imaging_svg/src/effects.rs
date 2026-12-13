@@ -53,6 +53,9 @@ impl Exporter<'_> {
                         match edge_mode {
                             EdgeMode::None => "none",
                             EdgeMode::Wrap => "wrap",
+                            EdgeMode::Mirror => {
+                                return Err(Error::Unsupported("mirrored blur edges"));
+                            }
                             EdgeMode::Duplicate => "duplicate",
                         },
                     );
