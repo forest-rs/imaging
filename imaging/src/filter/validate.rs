@@ -18,6 +18,8 @@ use super::{
 pub enum FilterGraphError {
     /// The overall filter region was invalid.
     InvalidRegion,
+    /// A primitive's input and output clip was invalid.
+    InvalidPrimitiveRegion(FilterId),
     /// The bounds of a primitive were invalid.
     InvalidSubregion(FilterId),
     /// A primitive referred to its own result or to a result that is unavailable.
@@ -44,6 +46,7 @@ impl fmt::Display for FilterGraphError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRegion => f.write_str("invalid filter region"),
+            Self::InvalidPrimitiveRegion(id) => write!(f, "invalid region for primitive {}", id.0),
             Self::InvalidSubregion(id) => write!(f, "invalid subregion for primitive {}", id.0),
             Self::InvalidInput { primitive, result } => {
                 write!(
@@ -88,6 +91,9 @@ impl FilterGraph {
         }
         for (index, primitive) in self.primitives.iter().enumerate() {
             let id = FilterId(index);
+            if primitive.region.is_some_and(|rect| !rect_is_valid(rect)) {
+                return Err(FilterGraphError::InvalidPrimitiveRegion(id));
+            }
             if primitive.subregion.is_some_and(|rect| !rect_is_valid(rect)) {
                 return Err(FilterGraphError::InvalidSubregion(id));
             }
@@ -278,6 +284,7 @@ mod tests {
             region,
             primitives: vec![
                 FilterPrimitive {
+                    region: None,
                     subregion: Some(region),
                     color_space: FilterColorSpace::Srgb,
                     kind: FilterPrimitiveKind::GaussianBlur {
@@ -286,6 +293,7 @@ mod tests {
                     },
                 },
                 FilterPrimitive {
+                    region: None,
                     subregion: None,
                     color_space: FilterColorSpace::LinearRgb,
                     kind: FilterPrimitiveKind::Composite {
@@ -331,6 +339,12 @@ mod tests {
         graph.region.x0 = f64::NAN;
         assert_eq!(graph.validate(), Err(FilterGraphError::InvalidRegion));
         graph.region = region;
+        graph.primitives[0].region = Some(Rect::new(4.0, 4.0, 1.0, 1.0));
+        assert_eq!(
+            graph.validate(),
+            Err(FilterGraphError::InvalidPrimitiveRegion(FilterId(0)))
+        );
+        graph.primitives[0].region = None;
         graph.primitives[0].subregion = Some(Rect::new(4.0, 4.0, 1.0, 1.0));
         assert_eq!(
             graph.validate(),

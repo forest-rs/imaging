@@ -32,6 +32,7 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
         region: SURFACE,
         primitives: vec![
             FilterPrimitive {
+                region: None,
                 subregion: Some(Rect::new(1.0, 0.0, 3.0, 8.0)),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Flood {
@@ -39,6 +40,7 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
                 },
             },
             FilterPrimitive {
+                region: None,
                 subregion: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Offset {
@@ -47,6 +49,7 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
                 },
             },
             FilterPrimitive {
+                region: None,
                 subregion: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::ColorMatrix {
@@ -55,6 +58,7 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
                 },
             },
             FilterPrimitive {
+                region: None,
                 subregion: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Tile {
@@ -62,6 +66,7 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
                 },
             },
             FilterPrimitive {
+                region: None,
                 subregion: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Flood {
@@ -86,6 +91,7 @@ fn tiny_skia_convolution_samples_the_input_outside_the_output_crop() {
         region: SURFACE,
         primitives: vec![
             FilterPrimitive {
+                region: None,
                 subregion: Some(Rect::new(3.0, 0.0, 4.0, 8.0)),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Flood {
@@ -93,6 +99,7 @@ fn tiny_skia_convolution_samples_the_input_outside_the_output_crop() {
                 },
             },
             FilterPrimitive {
+                region: None,
                 subregion: Some(Rect::new(4.0, 0.0, 5.0, 8.0)),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::ConvolveMatrix {
@@ -175,6 +182,7 @@ fn tiny_skia_rejects_morphology_with_one_zero_radius() {
         let graph = FilterGraph {
             region: SURFACE,
             primitives: vec![FilterPrimitive {
+                region: None,
                 subregion: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Morphology {
@@ -207,6 +215,7 @@ fn check_filter_graph_rejection(
     let graph = FilterGraph {
         region: SURFACE,
         primitives: vec![FilterPrimitive {
+            region: None,
             subregion: Some(SURFACE),
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::Image {
@@ -821,6 +830,7 @@ fn check_backdrop(renderer: &mut dyn ImageRenderer) {
     let graph = FilterGraph {
         region: Rect::new(8., 0., 10., 8.),
         primitives: vec![FilterPrimitive {
+            region: None,
             subregion: None,
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::Offset {

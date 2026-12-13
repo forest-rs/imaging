@@ -87,6 +87,7 @@ fn traces_filter_image_scene_commands() {
     let graph = FilterGraph {
         region: bounds,
         primitives: vec![FilterPrimitive {
+            region: None,
             subregion: None,
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::Image {

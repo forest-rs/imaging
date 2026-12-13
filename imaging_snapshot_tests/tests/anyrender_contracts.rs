@@ -54,6 +54,64 @@ fn convolution_and_transfer_survive_capture() {
     }
     source.pop_layer();
     let scene = from_scene(&source).unwrap();
+    check_filter(scene, |row| {
+        assert_eq!(row[4], [255; 4]);
+        assert_eq!(row[28], [0, 0, 0, 255]);
+        // The normalized kernel straddles the edge before inversion.
+        assert!(row[15][0] > row[16][0] && row[15][0] < 255 && row[16][0] > 0);
+    });
+}
+
+#[cfg(any(feature = "tiny_skia", feature = "skia"))]
+#[test]
+fn changing_regions_crops_inputs_before_sampling() {
+    use anyrender_imaging::anyrender::{
+        Filter,
+        filters::{FilterEffect, FilterInputs},
+    };
+    let area = Rect::new(0., 0., 32., 16.);
+    let mut source = Scene::new();
+    let mut graph = Filter::new(area);
+    graph.add(FilterEffect::Offset(kurbo::Vec2::ZERO), FilterInputs::NONE);
+    graph.set_region(Rect::new(12., 0., 28., 16.));
+    graph.add(FilterEffect::blur(2.), FilterInputs::NONE);
+    graph.set_region(area);
+    graph.add(
+        FilterEffect::Offset(kurbo::Vec2::new(2., 0.)),
+        FilterInputs::NONE,
+    );
+    source.push_layer(
+        Fill::NonZero,
+        Mix::Normal,
+        1.,
+        Affine::IDENTITY,
+        &area,
+        Some(graph.into()),
+        None,
+    );
+    for rect in [Rect::new(0., 0., 12., 16.), Rect::new(22., 0., 26., 16.)] {
+        source.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::WHITE,
+            None,
+            &rect,
+            AntiAliasing::Enabled,
+        );
+    }
+    source.pop_layer();
+    check_filter(from_scene(&source).unwrap(), |row| {
+        // The left rectangle ends where the blur region starts. The other
+        // rectangle must contribute, including a halo, then move right.
+        assert_eq!(row[14][3], 0);
+        assert!(row[23][3] > 0 && row[23][3] < row[26][3]);
+        assert!(row[29][3] > 0);
+        assert_eq!(row[30][3], 0);
+    });
+}
+
+#[cfg(any(feature = "tiny_skia", feature = "skia"))]
+fn check_filter(scene: imaging::record::Scene, assert_row: impl Fn(&[[u8; 4]])) {
     let mut replay = SceneArchive::capture(&scene, 32, 16)
         .unwrap()
         .to_scene()
@@ -61,10 +119,7 @@ fn convolution_and_transfer_survive_capture() {
     let mut check = |renderer: &mut dyn ImageRenderer| {
         let image = renderer.render_source(&mut replay, 32, 16).unwrap();
         let row = &image.data.as_chunks::<4>().0[8 * 32..9 * 32];
-        assert_eq!(row[4], [255; 4]);
-        assert_eq!(row[28], [0, 0, 0, 255]);
-        // The normalized kernel straddles the edge before inversion.
-        assert!(row[15][0] > row[16][0] && row[15][0] < 255 && row[16][0] > 0);
+        assert_row(row);
     };
     #[cfg(feature = "tiny_skia")]
     check(&mut imaging_tiny_skia::TinySkiaRenderer::new());

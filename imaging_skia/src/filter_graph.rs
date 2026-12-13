@@ -36,13 +36,14 @@ struct Image {
 }
 
 struct Inputs<'a> {
+    region: Option<sk::Rect>,
     source: &'a Image,
     alpha: &'a Image,
     results: &'a [Option<Image>],
 }
 
 impl Inputs<'_> {
-    fn get(&self, input: FilterInput) -> Result<&Image, Error> {
+    fn original(&self, input: FilterInput) -> Result<&Image, Error> {
         match input {
             FilterInput::SourceGraphic => Ok(self.source),
             FilterInput::SourceAlpha => Ok(self.alpha),
@@ -52,6 +53,19 @@ impl Inputs<'_> {
                 .and_then(Option::as_ref)
                 .ok_or(Error::UnsupportedFilter),
         }
+    }
+
+    fn get(&self, input: FilterInput) -> Result<Image, Error> {
+        let mut image = self.original(input)?.clone();
+        if let Some(region) = self.region {
+            if !image.bounds.intersect(region) {
+                image.bounds = sk::Rect::new_empty();
+                image.filter = image_filters::empty();
+            } else {
+                image.filter = native(image_filters::crop(region, None, image.filter))?;
+            }
+        }
+        Ok(image)
     }
 }
 
@@ -95,20 +109,26 @@ pub(super) fn build(
         if !needed[index] {
             continue;
         }
+        let local = primitive
+            .region
+            .unwrap_or(graph.region)
+            .intersect(graph.region);
         let inputs = Inputs {
+            region: if local == graph.region {
+                None
+            } else {
+                Some(sk_rect(local)?)
+            },
             source: &source,
             alpha: &alpha,
             results: &results,
         };
-        let output = primitive
-            .subregion
-            .unwrap_or(graph.region)
-            .intersect(graph.region);
+        let output = primitive.subregion.unwrap_or(local).intersect(local);
         let output_bounds = sk_rect(output)?;
         let color_space = match primitive.kind {
             FilterPrimitiveKind::DisplacementMap { input, .. }
             | FilterPrimitiveKind::Offset { input, .. }
-            | FilterPrimitiveKind::Tile { input } => inputs.get(input)?.color_space,
+            | FilterPrimitiveKind::Tile { input } => inputs.original(input)?.color_space,
             FilterPrimitiveKind::Flood { .. } | FilterPrimitiveKind::Image { .. } => {
                 FilterColorSpace::Srgb
             }
@@ -144,16 +164,13 @@ pub(super) fn build(
     }
 
     let inputs = Inputs {
+        region: None,
         source: &source,
         alpha: &alpha,
         results: &results,
     };
     let output = inputs.get(graph.output)?;
-    convert_color_space(
-        output.filter.clone(),
-        output.color_space,
-        FilterColorSpace::Srgb,
-    )
+    convert_color_space(output.filter, output.color_space, FilterColorSpace::Srgb)
 }
 
 fn primitive_filter(
@@ -166,7 +183,7 @@ fn primitive_filter(
 ) -> Result<sk::ImageFilter, Error> {
     let get = |input| {
         let image = inputs.get(input)?;
-        convert_color_space(image.filter.clone(), image.color_space, space)
+        convert_color_space(image.filter, image.color_space, space)
     };
     let result = match kind {
         FilterPrimitiveKind::Blend {
@@ -205,7 +222,7 @@ fn primitive_filter(
         } => {
             let src = inputs.get(*input)?;
             return convolve(
-                get(*input)?,
+                convert_color_space(src.filter, src.color_space, space)?,
                 src.bounds,
                 *order,
                 *target,
@@ -241,7 +258,7 @@ fn primitive_filter(
             (channel(*x_channel), channel(*y_channel)),
             scalar(*scale)?,
             get(*displacement)?,
-            inputs.get(*input)?.filter.clone(),
+            inputs.get(*input)?.filter,
             None,
         ),
         FilterPrimitiveKind::DropShadow {
@@ -294,7 +311,7 @@ fn primitive_filter(
             }
         }
         FilterPrimitiveKind::Offset { input, offset } => {
-            image_filters::offset(vector(*offset)?, inputs.get(*input)?.filter.clone(), None)
+            image_filters::offset(vector(*offset)?, inputs.get(*input)?.filter, None)
         }
         FilterPrimitiveKind::SpecularLighting {
             input,
@@ -316,11 +333,12 @@ fn primitive_filter(
             );
         }
         FilterPrimitiveKind::Tile { input } => {
-            let src = inputs.get(*input)?.bounds;
+            let image = inputs.get(*input)?;
+            let src = image.bounds;
             if src.is_empty() {
                 return Ok(image_filters::empty());
             }
-            image_filters::tile(src, bounds, inputs.get(*input)?.filter.clone())
+            image_filters::tile(src, bounds, image.filter)
         }
         FilterPrimitiveKind::Turbulence {
             base_frequency,

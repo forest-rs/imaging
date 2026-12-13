@@ -23,6 +23,8 @@ pub(crate) struct FilterGraphDto {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct PrimitiveDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    region: Option<Rect>,
     subregion: Option<Rect>,
     #[serde(with = "FilterColorSpaceDef")]
     color_space: filter::FilterColorSpace,
@@ -39,6 +41,7 @@ impl FilterGraphDto {
             .iter()
             .map(|primitive| {
                 Ok(PrimitiveDto {
+                    region: primitive.region,
                     subregion: primitive.subregion,
                     color_space: primitive.color_space,
                     kind: PrimitiveKindDto::capture(&primitive.kind, resources)?,
@@ -63,6 +66,7 @@ impl FilterGraphDto {
             .iter()
             .map(|primitive| {
                 Ok(FilterPrimitive {
+                    region: primitive.region,
                     subregion: primitive.subregion,
                     color_space: primitive.color_space,
                     kind: primitive.kind.restore(decoder, depth)?,
