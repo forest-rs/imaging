@@ -213,6 +213,8 @@ pub use wgpu;
 pub enum Error {
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
+    /// The requested image target is empty or exceeds renderer limits.
+    Target(ImageTargetError),
     /// No supported Ganesh backend was available for the active platform or `wgpu` backend.
     #[cfg(feature = "gpu")]
     UnsupportedGpuBackend,
@@ -277,6 +279,7 @@ impl core::fmt::Display for Error {
                 write!(f, "invalid Skia GPU texture target: {message}")
             }
             Self::InvalidSource(err) => core::fmt::Display::fmt(err, f),
+            Self::Target(err) => core::fmt::Display::fmt(err, f),
             Self::UnsupportedImageTargetFormat => {
                 core::fmt::Display::fmt(&ImageTargetError::UnsupportedTargetFormat, f)
             }
@@ -305,6 +308,7 @@ impl core::error::Error for Error {
             #[cfg(feature = "gpu")]
             Self::FlushGpuSurface(err) => Some(err),
             Self::InvalidSource(err) => Some(err),
+            Self::Target(err) => Some(err),
             _ => None,
         }
     }

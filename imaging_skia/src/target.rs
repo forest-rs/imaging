@@ -89,7 +89,9 @@ pub(super) fn read_surface_into_target(
     let required_len = target
         .bytes_per_row
         .checked_mul(usize::try_from(height).expect("image height should fit in usize"))
-        .expect("image target byte length should fit in usize");
+        .ok_or(Error::Target(
+            imaging::render::ImageTargetError::InvalidTargetBuffer,
+        ))?;
     if target.data.len() < required_len {
         return Err(Error::Internal("image target buffer is too small"));
     }

@@ -14,6 +14,7 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Use `render::validate_rgba8_size` to check dimensions before allocating an RGBA8 target. The default `ImageRenderer::render_source` now rejects empty frames.
 - Use `LinearFilterChain::from_graphs` to recognize sequential effects and their
   input and output clips. Existing graph callers need no changes.
 - Graph blurs carry an edge mode, and blends can omit source-over compositing.

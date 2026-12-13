@@ -31,14 +31,7 @@ impl Default for SkiaCpuRenderer {
 }
 
 impl SkiaCpuRenderer {
-    fn checked_size(width: u32, height: u32) -> Result<(i32, i32), Error> {
-        let width = i32::try_from(width).map_err(|_| Error::Internal("render width too large"))?;
-        let height =
-            i32::try_from(height).map_err(|_| Error::Internal("render height too large"))?;
-        Ok((width, height))
-    }
-
-    fn create_surface(width: i32, height: i32) -> sk::Surface {
+    fn create_surface(width: i32, height: i32) -> Option<sk::Surface> {
         // Use an explicit RGBA8888 premultiplied raster surface. Many blend modes are defined in
         // premultiplied space, and it also matches Skia's typical raster backend behavior.
         //
@@ -49,7 +42,7 @@ impl SkiaCpuRenderer {
             sk::AlphaType::Premul,
             None,
         );
-        sk::surfaces::raster(&info, None, None).expect("create skia raster RGBA8888/premul surface")
+        sk::surfaces::raster(&info, None, None)
     }
 
     /// Create a renderer.
@@ -63,7 +56,7 @@ impl SkiaCpuRenderer {
         config
             .caches
             .set_image_cache_total_bytes_limit(config.cache_config.image_cache_total_bytes_limit);
-        let surface = Self::create_surface(1, 1);
+        let surface = Self::create_surface(1, 1).expect("create a one-pixel Skia surface");
         Self {
             surface,
             width: 1,
@@ -88,14 +81,17 @@ impl SkiaCpuRenderer {
         self.caches.clear();
     }
 
-    pub(super) fn resize(&mut self, width: i32, height: i32) {
-        if self.width == width && self.height == height {
-            return;
+    pub(super) fn resize(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        imaging::render::validate_rgba8_size(width, height).map_err(Error::Target)?;
+        let too_large = || Error::Target(ImageTargetError::DimensionsTooLarge);
+        let width = i32::try_from(width).map_err(|_| too_large())?;
+        let height = i32::try_from(height).map_err(|_| too_large())?;
+        if self.width != width || self.height != height {
+            self.surface = Self::create_surface(width, height).ok_or_else(too_large)?;
+            self.width = width;
+            self.height = height;
         }
-
-        self.surface = Self::create_surface(width, height);
-        self.width = width;
-        self.height = height;
+        Ok(())
     }
 
     fn reset(&mut self) {
@@ -113,12 +109,12 @@ impl SkiaCpuRenderer {
     pub fn render_scene_into(
         &mut self,
         scene: &Scene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
         image: &mut RgbaImage,
     ) -> Result<(), SceneRenderError> {
         scene.validate().map_err(Error::InvalidSource)?;
-        self.resize(i32::from(width), i32::from(height));
+        self.resize(width, height)?;
         self.reset();
         let mut sink = SkCanvasSink::new_with_caches(
             self.surface.canvas(),
@@ -132,6 +128,7 @@ impl SkiaCpuRenderer {
             error,
             contexts: sink.take_failure_contexts().unwrap_or_default(),
         })?;
+        image.resize(width, height);
         self.read_into_target(ImageBufferTarget::from_rgba_image(image))
             .map_err(SceneRenderError::from)
     }
@@ -142,10 +139,10 @@ impl SkiaCpuRenderer {
     pub fn render_scene(
         &mut self,
         scene: &Scene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
     ) -> Result<RgbaImage, SceneRenderError> {
-        let mut image = RgbaImage::new(u32::from(width), u32::from(height));
+        let mut image = RgbaImage::new(0, 0);
         self.render_scene_into(scene, width, height, &mut image)?;
         Ok(image)
     }
@@ -154,13 +151,14 @@ impl SkiaCpuRenderer {
     pub fn render_picture_into(
         &mut self,
         picture: &sk::Picture,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
         image: &mut RgbaImage,
     ) -> Result<(), Error> {
-        self.resize(i32::from(width), i32::from(height));
+        self.resize(width, height)?;
         self.reset();
         self.surface.canvas().draw_picture(picture, None, None);
+        image.resize(width, height);
         self.read_into_target(ImageBufferTarget::from_rgba_image(image))
     }
 
@@ -168,10 +166,10 @@ impl SkiaCpuRenderer {
     pub fn render_picture(
         &mut self,
         picture: &sk::Picture,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
     ) -> Result<RgbaImage, Error> {
-        let mut image = RgbaImage::new(u32::from(width), u32::from(height));
+        let mut image = RgbaImage::new(0, 0);
         self.render_picture_into(picture, width, height, &mut image)?;
         Ok(image)
     }
@@ -191,13 +189,12 @@ impl ImageRenderer for SkiaCpuRenderer {
         source: &mut dyn RenderSource,
         target: ImageBufferTarget<'_>,
     ) -> Result<(), ImageRendererError> {
-        let (width, height) =
-            Self::checked_size(target.width, target.height).map_err(map_image_renderer_error)?;
         source
             .validate()
             .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
-        self.resize(width, height);
+        self.resize(target.width, target.height)
+            .map_err(map_image_renderer_error)?;
         self.reset();
         let mut sink = SkCanvasSink::new_with_caches(
             self.surface.canvas(),
@@ -217,6 +214,7 @@ impl ImageRenderer for SkiaCpuRenderer {
 
 pub(super) fn map_image_renderer_error(error: Error) -> ImageRendererError {
     match error {
+        Error::Target(error) => ImageRendererError::Target(error),
         Error::InvalidSource(error) => {
             ImageRendererError::Content(RenderContentError::InvalidSource(error))
         }
@@ -252,9 +250,6 @@ pub(super) fn map_image_renderer_error(error: Error) -> ImageRendererError {
         }
         Error::Internal("image target buffer is too small") => {
             ImageRendererError::Target(ImageTargetError::InvalidTargetBuffer)
-        }
-        Error::Internal("render width too large" | "render height too large") => {
-            ImageRendererError::Target(ImageTargetError::DimensionsTooLarge)
         }
         other => ImageRendererError::backend(other),
     }

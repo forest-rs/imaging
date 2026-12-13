@@ -1021,3 +1021,25 @@ fn render_scene_replays_masked_group_content() {
     assert!(center.0 > 0 || center.1 > 0 || center.2 > 0);
     assert!(center.3 > 0);
 }
+
+#[test]
+fn invalid_frame_sizes_leave_renderer_and_image_usable() {
+    let scene = Scene::new();
+    let mut renderer = TinySkiaRenderer::new();
+    let mut image = imaging::RgbaImage::new(1, 1);
+    for (w, h) in [(0, 1), (1, 0), (32768, 32768), (u32::MAX, 1)] {
+        let failure = renderer.render_scene(&scene, w, h).unwrap_err();
+        assert!(matches!(failure, Error::Target(_)));
+        assert!(
+            renderer
+                .render_scene_into(&scene, w, h, &mut image)
+                .is_err()
+        );
+        assert_eq!((image.width, image.height), (1, 1));
+    }
+    renderer
+        .render_scene_into(&scene, 3, 2, &mut image)
+        .unwrap();
+    assert_eq!((image.width, image.height), (3, 2));
+    assert_eq!(image.data, [0; 24]);
+}
