@@ -45,6 +45,7 @@ a single renderer and provide shared foundations for new ones.
 | [`imaging_skia`](imaging_skia/) | Skia integration |
 | [`imaging_svg`](imaging_svg/) | SVG export for recorded scenes |
 | [`imaging_wgpu`](imaging_wgpu/) | Shared renderer traits for application-owned `wgpu` textures |
+| [`anyrender_imaging`](anyrender_imaging/) | Record AnyRender painting commands |
 | [`svg_imaging`](svg_imaging/) | SVG adapter |
 | [`velato_imaging`](velato_imaging/) | Velato/Lottie adapter |
 | [`imaging_conformance`](imaging_conformance/) | Shared backend contract tests |

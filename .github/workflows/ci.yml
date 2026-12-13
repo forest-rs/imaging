@@ -25,6 +25,7 @@ env:
     -p svg_imaging
   # List of packages that don't support `no_std`.
   RUST_STD_ONLY_PKGS: >-
+    --exclude anyrender_imaging
     --exclude imaging_cli
     --exclude imaging_scene_io
     --exclude imaging_conformance
