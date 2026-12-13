@@ -998,8 +998,8 @@ mod tests {
         let graph = FilterGraph {
             region,
             primitives: vec![FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(3.0, 3.0, 8.0, 9.0)),
+                working_region: None,
+                output_region: Some(Rect::new(3.0, 3.0, 8.0, 9.0)),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Image {
                     scene: Box::new(image),

@@ -34,8 +34,8 @@ fn mirrored_convolution_samples_in_reverse_across_the_edge() {
     let graph = FilterGraph {
         region: SURFACE,
         primitives: vec![FilterPrimitive {
-            region: None,
-            subregion: None,
+            working_region: None,
+            output_region: None,
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::ConvolveMatrix {
                 input: FilterInput::SourceGraphic,
@@ -72,8 +72,8 @@ fn mirrored_convolution_samples_in_reverse_across_the_edge() {
 #[test]
 fn blend_can_keep_just_the_source_contribution() {
     let op = |kind| FilterPrimitive {
-        region: None,
-        subregion: Some(SURFACE),
+        working_region: None,
+        output_region: Some(SURFACE),
         color_space: FilterColorSpace::Srgb,
         kind,
     };
@@ -115,16 +115,16 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
         region: SURFACE,
         primitives: vec![
             FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(1.0, 0.0, 3.0, 8.0)),
+                working_region: None,
+                output_region: Some(Rect::new(1.0, 0.0, 3.0, 8.0)),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Flood {
                     color: Color::WHITE,
                 },
             },
             FilterPrimitive {
-                region: None,
-                subregion: None,
+                working_region: None,
+                output_region: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Offset {
                     input: FilterInput::Result(FilterId(0)),
@@ -132,8 +132,8 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
                 },
             },
             FilterPrimitive {
-                region: None,
-                subregion: None,
+                working_region: None,
+                output_region: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::ColorMatrix {
                     input: FilterInput::Result(FilterId(1)),
@@ -141,16 +141,16 @@ fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {
                 },
             },
             FilterPrimitive {
-                region: None,
-                subregion: None,
+                working_region: None,
+                output_region: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Tile {
                     input: FilterInput::Result(FilterId(2)),
                 },
             },
             FilterPrimitive {
-                region: None,
-                subregion: None,
+                working_region: None,
+                output_region: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Flood {
                     color: Color::BLACK,
@@ -174,16 +174,16 @@ fn tiny_skia_convolution_samples_the_input_outside_the_output_crop() {
         region: SURFACE,
         primitives: vec![
             FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(3.0, 0.0, 4.0, 8.0)),
+                working_region: None,
+                output_region: Some(Rect::new(3.0, 0.0, 4.0, 8.0)),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Flood {
                     color: Color::WHITE,
                 },
             },
             FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(4.0, 0.0, 5.0, 8.0)),
+                working_region: None,
+                output_region: Some(Rect::new(4.0, 0.0, 5.0, 8.0)),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::ConvolveMatrix {
                     input: FilterInput::Result(FilterId(0)),
@@ -265,8 +265,8 @@ fn tiny_skia_rejects_morphology_with_one_zero_radius() {
         let graph = FilterGraph {
             region: SURFACE,
             primitives: vec![FilterPrimitive {
-                region: None,
-                subregion: None,
+                working_region: None,
+                output_region: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Morphology {
                     input: FilterInput::SourceGraphic,
@@ -298,8 +298,8 @@ fn check_filter_graph_rejection(
     let graph = FilterGraph {
         region: SURFACE,
         primitives: vec![FilterPrimitive {
-            region: None,
-            subregion: Some(SURFACE),
+            working_region: None,
+            output_region: Some(SURFACE),
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::Image {
                 scene: Box::new(image),
@@ -608,6 +608,7 @@ fn check_alpha_mask_contract(renderer: &mut dyn ImageRenderer) {
 ))]
 fn check_filter_contract(renderer: &mut dyn ImageRenderer) {
     check_filter_coordinates(renderer);
+    check_filter_regions(renderer);
     // Finite core geometry can exceed a backend's numeric or kernel limits.
     for filter in [
         imaging::Filter::blur(f64::from(f32::MAX) * 2.0),
@@ -715,6 +716,54 @@ fn check_filter_contract(renderer: &mut dyn ImageRenderer) {
     for pixel in image.data.chunks_exact(expected.len()) {
         assert_eq!(pixel, expected, "filters must run in slice order");
     }
+}
+
+#[cfg(any(
+    feature = "skia",
+    feature = "tiny_skia",
+    feature = "vello_cpu",
+    feature = "vello_gpu"
+))]
+fn check_filter_regions(renderer: &mut dyn ImageRenderer) {
+    let graph = FilterGraph {
+        region: SURFACE,
+        primitives: vec![FilterPrimitive {
+            working_region: Some(Rect::new(4., 0., 12., 8.)),
+            output_region: Some(Rect::new(6., 2., 14., 6.)),
+            color_space: FilterColorSpace::Srgb,
+            kind: FilterPrimitiveKind::Offset {
+                input: FilterInput::SourceGraphic,
+                offset: kurbo::Vec2::new(4., 0.),
+            },
+        }],
+        output: FilterInput::Result(FilterId(0)),
+    };
+    let mut scene = Scene::new();
+    Painter::new(&mut scene).with_group(GroupRef::new().with_filter_graph(&graph), |p| {
+        p.fill_rect(SURFACE, Color::WHITE);
+    });
+    let mut scene = imaging_scene_io::SceneArchive::capture(&scene, 16, 8)
+        .unwrap()
+        .to_scene()
+        .unwrap();
+    let image = renderer.render_source(&mut scene, 16, 8).unwrap();
+    let alpha = |x: usize, y: usize| image.data[(y * 16 + x) * 4 + 3];
+    assert_eq!(
+        alpha(7, 3),
+        0,
+        "working region must exclude the read at x=3"
+    );
+    assert_eq!(alpha(8, 3), 255, "output region must allow the read at x=4");
+    assert_eq!(
+        alpha(12, 3),
+        0,
+        "working region must exclude the write at x=12"
+    );
+    assert_eq!(
+        alpha(8, 1),
+        0,
+        "output region must exclude the write at y=1"
+    );
 }
 
 #[cfg(any(
@@ -872,8 +921,8 @@ fn check_backdrop(renderer: &mut dyn ImageRenderer) {
     let backdrop_graph = FilterGraph {
         region: Rect::new(0., 0., 8., 4.),
         primitives: vec![FilterPrimitive {
-            region: None,
-            subregion: None,
+            working_region: None,
+            output_region: None,
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::Offset {
                 input: FilterInput::SourceGraphic,
@@ -931,8 +980,8 @@ fn check_backdrop(renderer: &mut dyn ImageRenderer) {
     let graph = FilterGraph {
         region: Rect::new(8., 0., 10., 8.),
         primitives: vec![FilterPrimitive {
-            region: None,
-            subregion: None,
+            working_region: None,
+            output_region: None,
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::Offset {
                 input: FilterInput::SourceGraphic,

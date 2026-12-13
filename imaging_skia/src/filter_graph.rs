@@ -110,7 +110,7 @@ pub(super) fn build(
             continue;
         }
         let local = primitive
-            .region
+            .working_region
             .unwrap_or(graph.region)
             .intersect(graph.region);
         let inputs = Inputs {
@@ -123,7 +123,7 @@ pub(super) fn build(
             alpha: &alpha,
             results: &results,
         };
-        let output = primitive.subregion.unwrap_or(local).intersect(local);
+        let output = primitive.output_region.unwrap_or(local).intersect(local);
         let output_bounds = sk_rect(output)?;
         let color_space = match primitive.kind {
             FilterPrimitiveKind::DisplacementMap { input, .. }
@@ -146,7 +146,7 @@ pub(super) fn build(
                 record_picture,
             )?
         };
-        let bounds = if primitive.subregion.is_some() || !result.can_compute_fast_bounds() {
+        let bounds = if primitive.output_region.is_some() || !result.can_compute_fast_bounds() {
             output_bounds
         } else {
             let mut natural = result.compute_fast_bounds(region);

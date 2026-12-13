@@ -136,8 +136,8 @@ impl SceneBuilder {
                 ar::FilterColorSpace::LinearRgb => FilterColorSpace::LinearRgb,
             };
             primitives.push(FilterPrimitive {
-                region: (node.region != region).then_some(node.region),
-                subregion: Some(node.subregion),
+                working_region: (node.region != region).then_some(node.region),
+                output_region: Some(node.subregion),
                 color_space,
                 kind,
             });

@@ -133,8 +133,8 @@ fn rejects_non_finite_flood_and_shadow_colors_in_chains_and_graphs() {
         let graph = FilterGraph {
             region: RECT,
             primitives: vec![FilterPrimitive {
-                region: None,
-                subregion: None,
+                working_region: None,
+                output_region: None,
                 color_space: FilterColorSpace::Srgb,
                 kind,
             }],

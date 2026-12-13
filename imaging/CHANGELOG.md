@@ -20,9 +20,13 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
   Add `edge_mode: EdgeMode::None` to `FilterPrimitiveKind::GaussianBlur` literals and
   `composite: true` to `FilterPrimitiveKind::Blend` literals for previous behavior.
   Handle `EdgeMode::Mirror` in exhaustive matches.
-- Filter primitives can clip inputs before sampling independently of the output
-  subregion. Add `region: None` to existing `FilterPrimitive` literals to use the
-  graph region, or specify `Some(rect)` to restrict this operation.
+- On `FilterPrimitive`, use `working_region` to limit both input sampling and
+  output, and `output_region` to set only the result bounds. Rename `subregion`
+  to `output_region` and add `working_region: None` to inherit `FilterGraph::region`.
+  If you tried the earlier draft, rename the primitive's `region` to `working_region`.
+  Update `FilterGraphError` matches from `InvalidSubregion` to `InvalidOutputRegion`
+  and from `InvalidPrimitiveRegion` to `InvalidWorkingRegion`. Recapture scenes with
+  filter primitives written by earlier builds of the unreleased v1 archive.
 
 - Attach optional logical text and cluster mappings with `GlyphRunBuilder::source_text`.
   Pass `GlyphTextRef::new(text, direction, clusters)` to borrow slices during painting

@@ -359,8 +359,8 @@ fn roundtrips_filter_dependencies_and_parameters() {
         region: rect,
         primitives: vec![
             FilterPrimitive {
-                region: None,
-                subregion: None,
+                working_region: None,
+                output_region: None,
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::ColorMatrix {
                     input: FilterInput::SourceAlpha,
@@ -368,8 +368,8 @@ fn roundtrips_filter_dependencies_and_parameters() {
                 },
             },
             FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(4.0, 2.0, 24.0, 20.0)),
+                working_region: Some(Rect::new(2.0, 1.0, 30.0, 22.0)),
+                output_region: Some(Rect::new(4.0, 2.0, 24.0, 20.0)),
                 color_space: FilterColorSpace::LinearRgb,
                 kind: FilterPrimitiveKind::ComponentTransfer {
                     input: FilterInput::Result(FilterId(0)),
