@@ -6,6 +6,9 @@
 //! This crate provides a CPU renderer that consumes `imaging::record::Scene` (or accepts commands
 //! directly via `imaging::PaintSink`) and produces an RGBA8 image buffer using `vello_cpu`.
 //!
+//! The renderer uses Vello CPU's single-threaded dispatcher because it supports
+//! filter layers. Enabling `vello_cpu/multithreading` elsewhere does not change this.
+//!
 //! Filter chains and sequential graphs use nested single-primitive layers. Graph
 //! crops apply before sampling and between effects. Branching graphs and
 //! linear-light blurs return [`Error::UnsupportedFilter`]. Gaussian blurs support independent
@@ -240,7 +243,13 @@ impl VelloCpuRenderer {
     }
 
     fn from_size(width: u16, height: u16, hint_cache_config: HintCacheConfig) -> Self {
-        let ctx = RenderContext::new_with(width, height, RenderSettings::default());
+        // Vello CPU 0.5 panics on filter layers in the multithreaded dispatcher.
+        // Cargo can enable it through another dependency on vello_cpu.
+        let settings = RenderSettings {
+            num_threads: 0,
+            ..RenderSettings::default()
+        };
+        let ctx = RenderContext::new_with(width, height, settings);
         Self {
             ctx,
             resources: Resources::with_hint_cache_config(hint_cache_config),

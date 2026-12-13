@@ -34,6 +34,7 @@ The latest release notes for `imaging_vello_cpu` are for [0.0.3](#003-2026-12-01
 
 ### Fixed
 
+- Keep filter layers working when another dependency enables `vello_cpu/multithreading`.
 - Animated masks now retain at most 16 recently used masks and 16 MiB of coverage per renderer.
 
 ## [0.0.3][] (2026-12-01)
