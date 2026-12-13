@@ -19,10 +19,9 @@ The latest release notes for `imaging_tiny_skia` are for [0.0.2](#002-2026-12-01
 - Support isolated group backdrop chains on both `std` and `libm` targets.
   Offsets, floods, transparent-edge blurs and drop shadows sample the immediate
   parent before group masking, clipping and compositing.
-
-- Evaluate group filter graphs with Filtra on standard-library targets, including branching,
-  per-primitive crops and color spaces, and recorded filter images. The linear filter-chain
-  path remains available on alloc-only targets.
+- Evaluate foreground and backdrop graphs with Filtra on standard-library targets,
+  including branching, independent sampling and output regions, mirrored edge
+  sampling, color spaces and recorded filter images.
 
 ### Fixed
 

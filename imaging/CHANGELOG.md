@@ -24,10 +24,8 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 - On `FilterPrimitive`, use `working_region` to limit both input sampling and
   output, and `output_region` to set only the result bounds. Rename `subregion`
   to `output_region` and add `working_region: None` to inherit `FilterGraph::region`.
-  If you tried the earlier draft, rename the primitive's `region` to `working_region`.
-  Update `FilterGraphError` matches from `InvalidSubregion` to `InvalidOutputRegion`
-  and from `InvalidPrimitiveRegion` to `InvalidWorkingRegion`. Recapture scenes with
-  filter primitives written by earlier builds of the unreleased v1 archive.
+  Update `FilterGraphError` matches from `InvalidSubregion` to `InvalidOutputRegion`.
+  Invalid working regions produce `InvalidWorkingRegion`.
 
 - Attach optional logical text and cluster mappings with `GlyphRunBuilder::source_text`.
   Pass `GlyphTextRef::new(text, direction, clusters)` to borrow slices during painting
