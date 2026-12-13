@@ -12,6 +12,11 @@ The latest release notes for `imaging_wgpu` are for [0.0.3](#003-2026-12-01).
 
 ## [Unreleased]
 
+### Changed
+
+- Use Imaging 0.0.3 for render targets and renderer traits. Update `imaging` and
+  `imaging_wgpu` together so both sides of a renderer use the same types.
+
 ## [0.0.3][] (2026-12-01)
 
 This release has an [MSRV][] of 1.92.

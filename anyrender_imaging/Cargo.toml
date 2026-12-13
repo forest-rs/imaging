@@ -1,13 +1,14 @@
 [package]
 name = "anyrender_imaging"
 version.workspace = true
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Record AnyRender painting commands as Imaging scenes"
 readme = "README.md"
+keywords = ["graphics", "rendering", "imaging", "anyrender"]
+categories = ["graphics", "rendering"]
 
 [dependencies]
 anyrender = "0.16.0"

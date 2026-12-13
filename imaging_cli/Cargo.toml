@@ -9,7 +9,6 @@ description = "Command-line tools for Imaging scenes and SVG drawings"
 readme = "README.md"
 keywords = ["graphics", "rendering", "imaging", "cli"]
 categories = ["graphics", "rendering"]
-publish = false
 
 [[bin]]
 name = "imaging"

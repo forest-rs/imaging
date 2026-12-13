@@ -12,7 +12,10 @@ env:
   # List of packages that will be checked with the minimum supported Rust version.
   # This should be limited to packages that are intended for publishing.
   RUST_MIN_VER_PKGS: >-
+    -p anyrender_imaging
     -p imaging
+    -p imaging_cli
+    -p imaging_scene_io
     -p imaging_skia
     -p imaging_svg
     -p imaging_tiny_skia
@@ -165,7 +168,11 @@ jobs:
               echo "missing package name after -p" >&2
               exit 1
             fi
-            cargo rdme --workspace-project="$1" --heading-base-level=0 --check
+            # These three crates maintain their README directly.
+            case "$1" in
+              anyrender_imaging|imaging_cli|imaging_scene_io) ;;
+              *) cargo rdme --workspace-project="$1" --heading-base-level=0 --check ;;
+            esac
             shift
           done
 
@@ -341,7 +348,13 @@ jobs:
               echo "missing package name after -p" >&2
               exit 1
             fi
-            cargo package -p "$1" --locked --list >/dev/null
+            files=$(cargo package -p "$1" --locked --list)
+            for file in README.md CHANGELOG.md LICENSE-APACHE LICENSE-MIT; do
+              if ! grep -Fxq "$file" <<< "$files"; then
+                echo "$1 is missing $file" >&2
+                exit 1
+              fi
+            done
             shift
           done
 
