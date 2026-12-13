@@ -1420,6 +1420,7 @@ dependencies = [
 name = "imaging_snapshot_tests"
 version = "0.0.2"
 dependencies = [
+ "anyrender_imaging",
  "imaging",
  "imaging_scene_io",
  "imaging_skia",
