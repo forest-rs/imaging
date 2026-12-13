@@ -22,6 +22,11 @@ metadata. The flags work independently, in text or JSON, without rebuilding the 
 imaging inspect --draws --resources test_assets/archives/overstory-dashboard.imgscene
 ```
 
+Use `imaging inspect --text frame.imgscene` to print the original strings and
+cluster counts for annotated glyph runs. The bundled captures
+have no source strings. The CLI never infers text from glyph IDs. Both text
+and JSON reports omit these strings unless you request `--text`.
+
 In this capture, root command 93 is draw 89. It paints image 0 at (694, 32) under
 context command 88, “capture check viewport”. The resource table identifies image 0
 as a 240 × 160 premultiplied RGBA image. Font 0 has its own independent ID.
@@ -62,6 +67,11 @@ imaging inspect --json --bounds frame.imgscene
     `anti_aliasing` describe the draw before any enclosing groups.
   - `brush.kind` is `solid` (sRGB `rgba`), `gradient` (type and stop count), `image`
     (`image_id` and `sampler`) or `pattern` (`pattern_subscene` and `tile`).
+- `text` appears with `--text`. Each annotated run has the same `subscene`,
+  `command_index`, `draw_index` and `context_command_index` as its draw.
+  `text` holds the source string, `direction` is `ltr` or `rtl`, and `clusters`
+  lists `[UTF-8 byte count, glyph count]` pairs in logical order. An empty
+  array means no source text was recorded. Run order follows stored commands.
 - `resources` appears with `--resources`. Look up each resource by `kind` (`font` or
   `image`) and `id`. Each entry has an archive `path`, `bytes` and `sha256` of the
   font or decoded pixels. For fonts, a non-null `stored_face` overrides the authored

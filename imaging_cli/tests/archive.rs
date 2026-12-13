@@ -242,3 +242,97 @@ fn detailed_inspection_preserves_invalid_drawings_for_diagnosis() {
     assert_eq!(report["resources"], serde_json::json!([]));
     assert_eq!(report["contexts"][0]["value"], "validation/root");
 }
+
+#[test]
+fn text_requires_explicit_inspection_and_does_not_change_replay() {
+    use imaging::{
+        GlyphText, Painter, TextCluster, TextDirection,
+        peniko::{Blob, Color, FontData},
+        record::{Glyph, Scene},
+    };
+    use imaging_scene_io::SerializeConfig;
+    use imaging_tiny_skia::TinySkiaRenderer;
+
+    let source = GlyphText::new(
+        "A\n",
+        TextDirection::LeftToRight,
+        [
+            TextCluster {
+                bytes: 1,
+                glyphs: 1,
+            },
+            TextCluster {
+                bytes: 1,
+                glyphs: 0,
+            },
+        ],
+    );
+    let font = FontData::new(
+        Blob::from(include_bytes!("../../test_assets/fonts/NotoSans-Regular.ttf").to_vec()),
+        0,
+    );
+    let mut scene = Scene::new();
+    Painter::new(&mut scene).with_context("label", None, |p| {
+        p.glyphs(&font, Color::BLACK)
+            .source_text(&source)
+            .fill_glyphs([Glyph {
+                id: 36,
+                x: 3.,
+                y: 18.,
+            }]);
+    });
+    let archive = imaging_scene_io::SceneArchive::capture(&scene, 32, 24).unwrap();
+    let plain = SerializeConfig::new()
+        .with_source_text(false)
+        .capture(&scene, 32, 24)
+        .unwrap()
+        .to_scene()
+        .unwrap();
+    let mut renderer = TinySkiaRenderer::new();
+    let pixels = renderer.render_scene(&plain, 32, 24).unwrap();
+    assert!(pixels.data.iter().any(|&c| c != 0));
+    assert_eq!(
+        renderer
+            .render_scene(&archive.to_scene().unwrap(), 32, 24)
+            .unwrap()
+            .data,
+        pixels.data
+    );
+    let path = std::env::temp_dir().join(format!(
+        "imaging-inspect-text-{}.imgscene",
+        std::process::id()
+    ));
+    archive
+        .write_to(std::fs::File::create(&path).unwrap())
+        .unwrap();
+    let inspect = |args: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_imaging"))
+            .arg("inspect")
+            .args(args)
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let normal = inspect(&["--draws", "--json"]);
+    assert!(!normal.contains(r#""A\n""#));
+    assert!(!normal.contains(r#""text":"#));
+    let text = inspect(&["--text"]);
+    assert!(
+        text.contains(r#"Text: root command 1 (draw 0): ltr "A\n""#),
+        "{text}"
+    );
+    let report: serde_json::Value = serde_json::from_str(&inspect(&["--json", "--text"])).unwrap();
+    let run = &report["text"][0];
+    assert_eq!(run["context_command_index"], 0);
+    assert_eq!(run["text"], "A\n");
+    assert_eq!(run["direction"], "ltr");
+    assert_eq!(run["clusters"], serde_json::json!([[1, 1], [1, 0]]));
+    assert!(report.get("draws").is_none());
+    std::fs::remove_file(path).unwrap();
+}

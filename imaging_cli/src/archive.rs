@@ -18,15 +18,17 @@ mod details;
 #[derive(Clone, Copy, Default)]
 struct Details {
     draws: bool,
+    text: bool,
     resources: bool,
 }
 
 pub(super) const INSPECT_HELP: &str = "\
-Usage: imaging inspect [--json] [--bounds] [--draws] [--resources] <archive.imgscene>
+Usage: imaging inspect [--json] [--bounds] [--draws] [--resources] [--text] <archive.imgscene>
 
 List the stored commands, resources, masks, and authored context of an archive.
 Counts include any subscenes. Use --json for machine-readable output.
 Use --draws for draw operands and context links, --resources for font and image metadata.
+Use --text to disclose optional glyph source text and shaping clusters.
 Use --bounds to rebuild and validate the scene and report its geometric extent.";
 
 pub(super) const VALIDATE_HELP: &str = "\
@@ -56,6 +58,7 @@ pub(super) fn inspect(args: impl Iterator<Item = OsString>) -> Result<(), String
     while let Some(flag) = args.next_if(|s| s.as_encoded_bytes().starts_with(b"--")) {
         match flag.to_str() {
             Some("--") => break,
+            Some("--text") if !details.text => details.text = true,
             Some("--draws") if !details.draws => details.draws = true,
             Some("--resources") if !details.resources => details.resources = true,
             Some("--json") if !json => json = true,
@@ -160,6 +163,16 @@ fn write_inventory(
         }
     }
 
+    if details.text {
+        let mut found = false;
+        for (draw, source) in details::text_runs(archive) {
+            found = true;
+            details::write_text(out, &draw, source)?;
+        }
+        if !found {
+            writeln!(out, "Source text: none")?;
+        }
+    }
     let mut contexts = archive.contexts().peekable();
     if contexts.peek().is_none() {
         return writeln!(out, "Contexts: none");
@@ -176,7 +189,7 @@ fn write_inventory(
             annotation.command_index,
             annotation.context.to_string().escape_debug()
         )?;
-        if details.draws
+        if (details.draws || details.text)
             && let Some(parent) = annotation.parent_command_index
         {
             write!(out, " (parent command {parent})")?;
@@ -260,7 +273,7 @@ fn write_json(
         "contexts",
         archive.contexts().map(|annotation| {
             let mut value = context_json(annotation);
-            if details.draws {
+            if details.draws || details.text {
                 value["parent_command_index"] = json!(annotation.parent_command_index);
             }
             value
@@ -268,6 +281,13 @@ fn write_json(
     )?;
     if details.draws {
         write_array(out, "draws", archive.draws().map(details::draw_json))?;
+    }
+    if details.text {
+        write_array(
+            out,
+            "text",
+            details::text_runs(archive).map(|(draw, source)| details::text_json(&draw, source)),
+        )?;
     }
     if details.resources {
         write_array(
