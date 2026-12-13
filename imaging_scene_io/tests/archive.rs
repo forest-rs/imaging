@@ -9,7 +9,7 @@ use imaging::{
     ContextKindRef, ContextRef, ContextValueRef, ExternalImage, Filter, GroupRef, MaskMode,
     Painter, SourceLocationRef, record,
 };
-use imaging_scene_io::SerializeConfig;
+use imaging_scene_io::{ArchivedBrush, SerializeConfig};
 use imaging_scene_io::{SceneArchive, SceneArchiveError, replay_dimensions};
 use kurbo::{Affine, Rect, Stroke, Vec2};
 use peniko::{Blob, Color, FontData, ImageAlphaType, ImageData, ImageFormat};
@@ -464,6 +464,19 @@ fn freezes_live_images_inside_shared_patterns() {
     .unwrap();
     assert_eq!(calls, 1);
     assert_eq!(archive.summary().subscenes, 1);
+    let mut draws = archive.draws();
+    for index in 0..2 {
+        let draw = draws.next().unwrap();
+        assert_eq!((draw.subscene, draw.draw_index), (None, index));
+        assert!(matches!(draw.brush,ArchivedBrush::Pattern{subscene:0,tile} if tile==bounds));
+    }
+    let image = draws.next().unwrap();
+    assert_eq!((image.subscene, image.draw_index), (Some(0), 0));
+    assert!(matches!(
+        image.brush,
+        ArchivedBrush::Image { image_id: 0, .. }
+    ));
+    assert!(draws.next().is_none());
     assert!(!archive.to_scene().unwrap().has_external_images());
 }
 
@@ -553,4 +566,29 @@ fn capture_and_replay_share_frame_size_limits() {
             );
         }
     }
+}
+
+#[test]
+fn links_draws_to_nested_contexts_and_restores_the_parent() {
+    let mut scene = record::Scene::new();
+    let mut painter = Painter::new(&mut scene);
+    let rect = Rect::new(0., 0., 10., 10.);
+    painter.with_context_ref(ContextRef::label("outer", None), |outer| {
+        outer.with_context_ref(ContextRef::label("inner", None), |inner| {
+            inner.fill_rect(rect, Color::WHITE);
+        });
+        outer.fill_rect(rect, Color::BLACK);
+    });
+    painter.fill_rect(rect, Color::WHITE);
+    let archive = zip_roundtrip(&scene);
+    let links: Vec<_> = archive
+        .contexts()
+        .map(|c| (c.command_index, c.parent_command_index))
+        .collect();
+    assert_eq!(links, [(0, None), (1, Some(0))]);
+    let draws: Vec<_> = archive
+        .draws()
+        .map(|d| (d.command_index, d.draw_index, d.context_command_index))
+        .collect();
+    assert_eq!(draws, [(2, 0, Some(1)), (4, 1, Some(0)), (6, 2, None)]);
 }
