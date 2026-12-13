@@ -15,6 +15,17 @@ context. Command and draw counts include the root drawing and all stored subscen
 show their containing scene, zero-based command index, and source location when available.
 The inventory describes the stored drawing, including commands in a semantically invalid scene.
 
+Use `--draws` to see what each draw paints and `--resources` to list font and image
+metadata. The flags work independently, in text or JSON, without rebuilding the scene.
+
+```sh
+imaging inspect --draws --resources test_assets/archives/overstory-dashboard.imgscene
+```
+
+In this capture, root command 93 is draw 89. It paints image 0 at (694, 32) under
+context command 88, “capture check viewport”. The resource table identifies image 0
+as a 240 × 160 premultiplied RGBA image. Font 0 has its own independent ID.
+
 Use `validate` to check archive integrity and the drawing's semantics. Validation exits with
 status 0 on success and 1 on failure. Errors include authored context when available. Use
 `replay` to check how a particular backend renders the drawing.
@@ -38,6 +49,24 @@ imaging inspect --json --bounds frame.imgscene
 - `masks` identifies each group's `subscene` and `command_index`, its source
   `mask_subscene`, affine `transform` and `mode`. Modes are `alpha`, `luminance`
   (sRGB) and `linear_luminance` (linear sRGB).
+- `draws` appears with `--draws`. Every draw has a `subscene`, `command_index` and
+  zero-based `draw_index` counting only draws in that scene. Follow
+  `context_command_index` to the innermost context and its `parent_command_index`
+  links within that scene. Null ends the chain. Shared scenes appear once, with
+  their own contexts. Indices identify stored commands within one archive.
+  - `kind` is `fill`, `stroke`, `glyph_run` or `blurred_rounded_rect`. Shape summaries
+    include rectangles, corner radii clockwise from top left, or path element counts.
+    Glyph runs identify `font_id`, original `face_index`, size, glyph count and alignment.
+  - `transform`, `brush_transform` and `glyph_transform` use `[a, b, c, d, e, f]` affine
+    coefficients. Optional transforms are null when absent. `blend`, `alpha` and
+    `anti_aliasing` describe the draw before any enclosing groups.
+  - `brush.kind` is `solid` (sRGB `rgba`), `gradient` (type and stop count), `image`
+    (`image_id` and `sampler`) or `pattern` (`pattern_subscene` and `tile`).
+- `resources` appears with `--resources`. Look up each resource by `kind` (`font` or
+  `image`) and `id`. Each entry has an archive `path`, `bytes` and `sha256` of the
+  font or decoded pixels. For fonts, a non-null `stored_face` overrides the authored
+  face for replay. Images include `width`, `height`, `format` and `alpha_type`.
+  Image format, alpha type, sampling and blend enums use Peniko's serialized names.
 - `bounds` appears with `--bounds`. Both `conservative` and `estimate` have a
   `kind` of `empty` or `unknown` when no rectangle is available. Otherwise the
   kinds are `bounded` and `estimated`, respectively, with a `rect` of
