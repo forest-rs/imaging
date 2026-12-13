@@ -59,24 +59,26 @@ fn reproduces_backend_error_from_archive() {
         .unwrap();
     archive.write_to(writer).unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_imaging"))
-        .args(["replay", "--backend", "vello-cpu"])
-        .arg(&input)
-        .arg(&output)
-        .output();
+    let check = |backend: &str, label: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_imaging"))
+            .args(["replay", "--backend", backend])
+            .arg(&input)
+            .arg(&output)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(!output.exists());
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(label), "{stderr}");
+        assert!(stderr.contains("filter"), "{stderr}");
+        assert!(stderr.contains("dashboard.rs:42:7"), "{stderr}");
+        assert!(stderr.contains("selection tint"), "{stderr}");
+    };
+    check("vello-cpu", "Vello CPU failed to render scene");
+    if std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() == Ok("yes") {
+        check("vello-gpu", "Vello GPU failed to render scene");
+    }
     std::fs::remove_file(&input).unwrap();
-    let result = result.unwrap();
-
-    assert!(!result.status.success());
-    assert!(!output.exists());
-    let stderr = String::from_utf8(result.stderr).unwrap();
-    assert!(
-        stderr.contains("Vello CPU failed to render scene"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("filter"), "{stderr}");
-    assert!(stderr.contains("dashboard.rs:42:7"), "{stderr}");
-    assert!(stderr.contains("selection tint"), "{stderr}");
 }
 
 #[test]
