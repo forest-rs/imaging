@@ -11,7 +11,7 @@ use imaging::{Painter, record::Scene};
 use imaging_scene_io::{SceneArchive, replay_dimensions};
 use svg_imaging::{ParseOptions, RenderOptions, SvgDocument};
 
-use crate::render::Backend;
+use crate::{render::Backend, same_path};
 
 pub(super) const HELP: &str = "\
 Usage: imaging render-svg [--backend skia|tiny-skia|vello-cpu|vello-gpu] [--font <file>] [--capture <file.imgscene>] <input.svg> <output.png>
@@ -104,22 +104,6 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     backend
         .unwrap_or_default()
         .render_png(&scene, width, height, input, output)
-}
-
-fn same_path(a: &Path, b: &Path) -> bool {
-    fn resolved(path: &Path) -> Option<PathBuf> {
-        path.canonicalize().ok().or_else(|| {
-            Some(
-                std::path::absolute(path)
-                    .ok()?
-                    .parent()?
-                    .canonicalize()
-                    .ok()?
-                    .join(path.file_name()?),
-            )
-        })
-    }
-    a == b || matches!((resolved(a), resolved(b)), (Some(a), Some(b)) if a == b)
 }
 
 fn font_resolver(font: Option<&Path>) -> Result<usvg::FontdbResolver, String> {

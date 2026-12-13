@@ -1323,6 +1323,7 @@ dependencies = [
  "imaging",
  "imaging_scene_io",
  "imaging_skia",
+ "imaging_svg",
  "imaging_tiny_skia",
  "imaging_vello_cpu",
  "imaging_vello_gpu",
