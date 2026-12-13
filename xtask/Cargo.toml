@@ -8,7 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-clap = { features = ["derive"], version = "4.5.38" }
+clap = { features = ["derive"], version = "4.6.10" }
 kompari = { git = "https://github.com/linebender/kompari.git", rev = "4b851413e1b17307064aa48c50e59d7e29656543" }
 kompari-html = { git = "https://github.com/linebender/kompari.git", rev = "4b851413e1b17307064aa48c50e59d7e29656543" }
 
