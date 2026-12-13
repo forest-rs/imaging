@@ -18,13 +18,12 @@ impl SceneBuilder {
         let Some(first) = filter.nodes().first() else {
             return Ok(FilterEffects::default());
         };
+        let region = filter
+            .nodes()
+            .iter()
+            .fold(first.region, |r, node| r.union(node.region));
         let mut primitives = Vec::with_capacity(filter.nodes().len());
         for (index, node) in filter.nodes().iter().enumerate() {
-            // Imaging has one input region per graph. A primitive subregion
-            // clips its result and cannot emulate a different input region.
-            if node.region != first.region {
-                return Err(Error::UnsupportedFilter { index });
-            }
             let primary = || input(node.inputs.primary.as_ref(), index);
             let secondary = || input(node.inputs.secondary.as_ref(), index);
             let kind = match &node.effect {
@@ -141,13 +140,14 @@ impl SceneBuilder {
                 ar::FilterColorSpace::LinearRgb => FilterColorSpace::LinearRgb,
             };
             primitives.push(FilterPrimitive {
+                region: (node.region != region).then_some(node.region),
                 subregion: Some(node.subregion),
                 color_space,
                 kind,
             });
         }
         Ok(FilterEffects::Graph(Box::new(FilterGraph {
-            region: first.region,
+            region,
             primitives,
             output: FilterInput::Result(FilterId(usize::from(filter.output().0))),
         })))

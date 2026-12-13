@@ -35,6 +35,7 @@ fn lower_graph(filter: &usvg::filter::Filter) -> Option<FilterGraph> {
         .map(|(node, subregion)| {
             let subregion = convert_rect(subregion);
             Some(FilterPrimitive {
+                region: None,
                 subregion: Some(subregion.intersect(region)),
                 color_space: match node.color_interpolation {
                     svg_filter::ColorInterpolation::Srgb | svg_filter::ColorInterpolation::Auto => {

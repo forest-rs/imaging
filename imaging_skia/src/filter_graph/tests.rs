@@ -15,6 +15,7 @@ const REGION: Rect = Rect::new(0.0, 0.0, 16.0, 16.0);
 
 fn srgb(kind: FilterPrimitiveKind) -> FilterPrimitive {
     FilterPrimitive {
+        region: None,
         subregion: None,
         color_space: FilterColorSpace::Srgb,
         kind,
@@ -63,6 +64,7 @@ fn branching_scene() -> Scene {
                 offset: Vec2::new(3.0, 0.0),
             }),
             FilterPrimitive {
+                region: None,
                 subregion: Some(Rect::new(4.0, 2.0, 10.0, 8.0)),
                 ..srgb(FilterPrimitiveKind::Composite {
                     source: result(0),
@@ -307,6 +309,7 @@ fn tile_repeats_the_input_subregion() {
         region: REGION,
         primitives: vec![
             FilterPrimitive {
+                region: None,
                 subregion: Some(Rect::new(1.0, 1.0, 5.0, 5.0)),
                 ..srgb(FilterPrimitiveKind::Offset {
                     input: FilterInput::SourceGraphic,
@@ -314,6 +317,7 @@ fn tile_repeats_the_input_subregion() {
                 })
             },
             FilterPrimitive {
+                region: None,
                 subregion: Some(Rect::new(1.0, 1.0, 13.0, 9.0)),
                 ..srgb(FilterPrimitiveKind::Tile { input: result(0) })
             },

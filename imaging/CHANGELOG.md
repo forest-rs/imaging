@@ -14,6 +14,10 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Filter primitives can clip inputs before sampling independently of the output
+  subregion. Add `region: None` to existing `FilterPrimitive` literals to use the
+  graph region, or specify `Some(rect)` to restrict this operation.
+
 - Attach optional logical text and cluster mappings with `GlyphRunBuilder::source_text`.
   Pass `GlyphTextRef::new(text, direction, clusters)` to borrow slices during painting
   or `&GlyphText` to reuse a prepared mapping. Captures preserve supplied text by default.

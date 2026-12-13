@@ -46,10 +46,12 @@ pub(super) fn graph(graph: &FilterGraph) -> Option<ft::Filter<&Scene>> {
         if !used[index] {
             continue;
         }
-        let input_bounds = |input| match input {
+        let local = node.region.unwrap_or(graph.region).intersect(graph.region);
+        let source_bounds = |input| match input {
             FilterInput::Result(FilterId(index)) => mapped[index].and_then(|(_, bounds)| bounds),
             FilterInput::SourceGraphic | FilterInput::SourceAlpha => Some(graph.region),
         };
+        let input_bounds = |input| source_bounds(input).map(|bounds: Rect| bounds.intersect(local));
         let natural_bounds = || match &node.kind {
             FilterPrimitiveKind::Offset { input, offset } => {
                 input_bounds(*input).map(|bounds: Rect| bounds + *offset)
@@ -66,13 +68,21 @@ pub(super) fn graph(graph: &FilterGraph) -> Option<ft::Filter<&Scene>> {
         let bounds = node
             .subregion
             .or_else(natural_bounds)
-            .map(|bounds| bounds.intersect(graph.region));
-        let output = bounds.unwrap_or(graph.region);
+            .map(|bounds| bounds.intersect(local));
+        let output = bounds.unwrap_or(local);
         let mut converted = ft::Node::new(
             primitive(&node.kind, &f)?,
-            node.kind
-                .inputs()
-                .map(|input| convert_input(input, &mapped)),
+            node.kind.inputs().map(|input| {
+                let id = convert_input(input, &mapped);
+                let bounds = source_bounds(input).unwrap_or(graph.region);
+                let clipped = bounds.intersect(local);
+                if clipped == bounds {
+                    id
+                } else {
+                    // Filtra has one graph region. Apply narrower input clips before sampling.
+                    crop_or_pad(&mut filter, id, rect(clipped, &f))
+                }
+            }),
         );
         let kernel_bounds = match node.kind {
             FilterPrimitiveKind::Tile { input } => {

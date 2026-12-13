@@ -773,6 +773,7 @@ mod tests {
         let graph = FilterGraph {
             region,
             primitives: vec![FilterPrimitive {
+                region: None,
                 subregion: Some(region),
                 color_space: FilterColorSpace::Srgb,
                 kind: FilterPrimitiveKind::Flood {

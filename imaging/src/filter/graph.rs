@@ -83,6 +83,7 @@ impl Default for FilterEffects {
 /// let graph = FilterGraph {
 ///     region,
 ///     primitives: vec![FilterPrimitive {
+///         region: None,
 ///         subregion: Some(region),
 ///         color_space: FilterColorSpace::LinearRgb,
 ///         kind: FilterPrimitiveKind::GaussianBlur {
@@ -137,7 +138,12 @@ pub enum FilterColorSpace {
 /// One filter operation and the bounds and color space of its result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FilterPrimitive {
-    /// Optional output bounds, in filter-local coordinates.
+    /// Hard clip for each input before sampling and for the result, in filter-local
+    /// coordinates. Intersected with the graph region. The default (`None`) uses
+    /// the entire graph region. A narrower region can prevent an offset or blur
+    /// from pulling in pixels from a previous stage outside this filter.
+    pub region: Option<Rect>,
+    /// Additional output bounds after the operation, in filter-local coordinates.
     ///
     /// `None` uses the primitive's natural bounds derived from its inputs and parameters,
     /// bounded by the overall filter region. Primitives without finite natural bounds use the
