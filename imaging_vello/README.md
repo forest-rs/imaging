@@ -54,8 +54,8 @@ Record commands into [`imaging::record::Scene`], then render them with [`VelloRe
 ```rust
 use imaging::{Painter, record};
 use imaging_vello::VelloRenderer;
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
@@ -82,8 +82,8 @@ mutable [`VelloScene`] with [`VelloSceneSink`].
 ```rust
 use imaging::Painter;
 use imaging_vello::{VelloSceneSink, VelloScene};
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0x1d, 0x4e, 0x89));
@@ -108,8 +108,8 @@ If you already have a native Vello scene, hand it directly to [`VelloRenderer`].
 ```rust
 use imaging::Painter;
 use imaging_vello::{VelloRenderer, VelloSceneSink, VelloScene};
-use kurbo::Rect;
-use peniko::{Brush, Color};
+use imaging::kurbo::Rect;
+use imaging::peniko::{Brush, Color};
 
 fn main() -> Result<(), imaging_vello::Error> {
     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
@@ -142,18 +142,21 @@ implementation below for format, usage, and alpha requirements.
 ```rust
 use imaging::{ExternalImage, Painter, record};
 use imaging_wgpu::TextureImageRenderer;
-use peniko::ImageAlphaType;
+use imaging::peniko::ImageAlphaType;
 
 let image = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
 renderer.bind_image(&image, &texture)?;
 let mut scene = record::Scene::new();
-Painter::new(&mut scene).draw_image(&image, kurbo::Affine::IDENTITY);
+Painter::new(&mut scene).draw_image(&image, imaging::kurbo::Affine::IDENTITY);
 let encoded = renderer.encode_scene(&scene, 2, 2)?;
 renderer.unbind_image(&image);
 let output = renderer.render(&encoded, 2, 2)?;
 ```
 
 <!-- cargo-rdme end -->
+
+[`VelloScene`]: https://docs.rs/imaging_vello/latest/imaging_vello/struct.VelloScene.html
+[`imaging::ExternalImage`]: https://docs.rs/imaging/latest/imaging/struct.ExternalImage.html
 
 [`Error::UnbalancedLayerStack`]: https://docs.rs/imaging_vello/latest/imaging_vello/enum.Error.html#variant.UnbalancedLayerStack
 [`imaging::record::Scene`]: https://docs.rs/imaging/latest/imaging/record/struct.Scene.html

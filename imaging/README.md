@@ -67,8 +67,8 @@ validate, diagnose, compare in tests, and replay into another sink later.
 
 ```rust
 use imaging::{record, Painter};
-use kurbo::Rect;
-use peniko::Color;
+use imaging::kurbo::Rect;
+use imaging::peniko::Color;
 
 let mut scene = record::Scene::new();
 
@@ -98,6 +98,11 @@ The default feature set enables `std` support in the geometry and color dependen
 imaging = { version = "0.0.3", default-features = false, features = ["libm"] }
 ```
 
+Enable `glyph-bounds` to include variation-aware glyph ink in
+[`record::Scene::estimate_paint_bounds`]. This adds Skrifa and leaves conservative bounds unchanged.
+
+# Images
+
 Images use [`ImageBrush`] and [`ImageBrushRef`] throughout fills, strokes, glyph runs, and
 [`Painter::draw_image`]. [`Image::Raster`] holds shared [`peniko::ImageData`] pixels;
 [`Image::External`] holds a typed resource handle bound by a renderer. Core recordings own
@@ -107,6 +112,14 @@ alive, and unsupported or missing bindings produce explicit errors.
 The API is intentionally small and experimental; expect breaking changes while we iterate.
 
 <!-- cargo-rdme end -->
+
+[`Image::External`]: https://docs.rs/imaging/latest/imaging/enum.Image.html#variant.External
+[`Image::Raster`]: https://docs.rs/imaging/latest/imaging/enum.Image.html#variant.Raster
+[`ImageBrush`]: https://docs.rs/imaging/latest/imaging/struct.ImageBrush.html
+[`ImageBrushRef`]: https://docs.rs/imaging/latest/imaging/struct.ImageBrushRef.html
+[`Painter::draw_image`]: https://docs.rs/imaging/latest/imaging/struct.Painter.html#method.draw_image
+[`peniko::ImageData`]: https://docs.rs/peniko/latest/peniko/struct.ImageData.html
+[`record::Scene::estimate_paint_bounds`]: https://docs.rs/imaging/latest/imaging/record/struct.Scene.html#method.estimate_paint_bounds
 
 [`guide::backends`]: https://docs.rs/imaging/latest/imaging/guide/backends/
 [`guide::learning_path`]: https://docs.rs/imaging/latest/imaging/guide/learning_path/

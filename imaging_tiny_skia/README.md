@@ -47,6 +47,9 @@ matrices return [`Error::UnsupportedBackdropFilter`].
 
 <!-- cargo-rdme end -->
 
+[`Error::UnsupportedBackdropFilter`]: https://docs.rs/imaging_tiny_skia/latest/imaging_tiny_skia/enum.Error.html#variant.UnsupportedBackdropFilter
+[`Error::UnsupportedFilter`]: https://docs.rs/imaging_tiny_skia/latest/imaging_tiny_skia/enum.Error.html#variant.UnsupportedFilter
+
 ## Minimum supported Rust Version (MSRV)
 
 This crate has been verified to compile with **Rust 1.92** and later.

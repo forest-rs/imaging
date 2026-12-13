@@ -1,5 +1,8 @@
 # Imaging SVG
 
+[![Crates.io](https://img.shields.io/crates/v/imaging_svg.svg)](https://crates.io/crates/imaging_svg)
+[![Documentation](https://img.shields.io/docsrs/imaging_svg.svg)](https://docs.rs/imaging_svg)
+
 <!-- cargo-rdme start -->
 
 Export a recorded Imaging scene as a self-contained SVG document.
@@ -33,14 +36,21 @@ let svg = imaging_svg::to_svg(&scene, 20, 10)?;
 
 <!-- cargo-rdme end -->
 
+[`to_svg`]: https://docs.rs/imaging_svg/latest/imaging_svg/fn.to_svg.html
+
 ## Export a capture
 
 ```sh
 cargo run -p imaging_cli -- export-svg test_assets/archives/showcase.imgscene showcase.svg
 ```
 
-For the reverse direction, use [svg_imaging](../svg_imaging/).
+For the reverse direction, use [svg_imaging](https://docs.rs/svg_imaging).
+
+## Minimum supported Rust version
+
+Rust 1.92.
 
 ## License
 
-Licensed under either Apache-2.0 or MIT at your option.
+Licensed under either [Apache License 2.0](https://github.com/forest-rs/imaging/blob/main/LICENSE-APACHE)
+or [MIT](https://github.com/forest-rs/imaging/blob/main/LICENSE-MIT), at your option.

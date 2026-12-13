@@ -1,7 +1,18 @@
 # imaging_cli
 
-The `imaging` command-line tool works with Imaging scene captures and SVG documents. Start with
-`imaging --help`.
+[![Crates.io](https://img.shields.io/crates/v/imaging_cli.svg)](https://crates.io/crates/imaging_cli)
+
+The `imaging` command-line tool works with Imaging scene captures and SVG documents. Install it
+with `cargo install imaging_cli --locked`, then run `imaging --help`. To try it without a
+checkout, create your first capture from an SVG.
+
+```sh
+imaging render-svg --capture frame.imgscene illustration.svg preview.png
+imaging inspect --draws --bounds frame.imgscene
+imaging validate frame.imgscene
+```
+
+Examples using `test_assets/` run from the [workspace](https://github.com/forest-rs/imaging).
 
 ## Inspect and validate
 
@@ -153,4 +164,13 @@ The outlines still cannot be selected as text.
 
 Unsupported effects, including backdrop filters and filter graphs, fail the
 export before the output is written. See
-[imaging_svg](../imaging_svg/) for viewer and fidelity limits.
+[imaging_svg](https://docs.rs/imaging_svg) for viewer and fidelity limits.
+
+## Minimum supported Rust version
+
+Rust 1.92.
+
+## License
+
+Licensed under either [Apache License 2.0](https://github.com/forest-rs/imaging/blob/main/LICENSE-APACHE)
+or [MIT](https://github.com/forest-rs/imaging/blob/main/LICENSE-MIT), at your option.

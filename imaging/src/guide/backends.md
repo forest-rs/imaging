@@ -13,6 +13,7 @@ cargo run -p imaging_examples --example render_png_vello_cpu -- out.png
 | `imaging_vello` | Vello Research rendering through `wgpu`, to a texture or an image buffer via readback |
 | `imaging_vello_gpu` | Vello GPU rendering through `wgpu`, to a texture or an image buffer via readback |
 | `imaging_skia` | Skia canvas and CPU image rendering, with `gpu` support for compatible `wgpu` textures |
+| `imaging_svg` | Self-contained SVG export with embedded images and outlined glyphs |
 | `imaging_wgpu` | Shared texture renderer traits and target types for application-owned `wgpu` textures |
 
 For GPU integrations, `imaging_wgpu` exposes `TextureRenderer` and `TextureViewTarget` for
@@ -26,6 +27,12 @@ When drawing into an existing frame with Vello GPU, use
 The host supplies the encoder and can position the scene within the target.
 Rectangular clears only initialize pixels. They do not clip the drawing.
 
-The `svg_imaging` and `velato_imaging` adapters lower input to `imaging` commands. The
+For SVG input, use `svg_imaging`. For Lottie animations, use `velato_imaging`.
+To record an existing AnyRender painter, pass it an `anyrender_imaging::SceneBuilder`
+and call `finish` to check the translation. These adapters can produce scenes that
+request effects a particular backend cannot render. Skia and tiny-skia with `std`
+support foreground and backdrop graphs. SVG export rejects graphs and backdrops.
+
+The
 `imaging_conformance` crate checks shared behavior, and `imaging_snapshot_tests` compares
 rendered output against reference images.

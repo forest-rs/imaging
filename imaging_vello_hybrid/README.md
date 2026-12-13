@@ -31,12 +31,12 @@ and `VelloHybridSceneSink` to `VelloGpuRenderer`, `VelloGpuScene` and
 ```rust
 use imaging_vello_hybrid::{VelloHybridRenderer, VelloHybridScene, VelloHybridSceneSink};
 
-fn renderer(r: &VelloHybridRenderer) -> &imaging_vello_gpu::VelloGpuRenderer {
+fn renderer(r: &VelloHybridRenderer) -> &imaging_vello_hybrid::VelloGpuRenderer {
     r
 }
 
-let mut scene: imaging_vello_gpu::VelloGpuScene = VelloHybridScene::new(8, 8).unwrap();
-let sink: imaging_vello_gpu::VelloGpuSceneSink<'_> = VelloHybridSceneSink::new(&mut scene);
+let mut scene: imaging_vello_hybrid::VelloGpuScene = VelloHybridScene::new(8, 8).unwrap();
+let sink: imaging_vello_hybrid::VelloGpuSceneSink<'_> = VelloHybridSceneSink::new(&mut scene);
 sink.finish().unwrap();
 ```
 

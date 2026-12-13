@@ -47,8 +47,8 @@
 //!
 //! ```rust
 //! use imaging::{record, Painter};
-//! use kurbo::Rect;
-//! use peniko::Color;
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::Color;
 //!
 //! let mut scene = record::Scene::new();
 //!
@@ -78,6 +78,11 @@
 //! ```toml
 //! imaging = { version = "0.0.3", default-features = false, features = ["libm"] }
 //! ```
+//!
+//! Enable `glyph-bounds` to include variation-aware glyph ink in
+//! [`record::Scene::estimate_paint_bounds`]. This adds Skrifa and leaves conservative bounds unchanged.
+//!
+//! # Images
 //!
 //! Images use [`ImageBrush`] and [`ImageBrushRef`] throughout fills, strokes, glyph runs, and
 //! [`Painter::draw_image`]. [`Image::Raster`] holds shared [`peniko::ImageData`] pixels;

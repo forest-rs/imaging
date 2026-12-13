@@ -1,12 +1,15 @@
 # `anyrender_imaging`
 
+[![Crates.io](https://img.shields.io/crates/v/anyrender_imaging.svg)](https://crates.io/crates/anyrender_imaging)
+[![Documentation](https://img.shields.io/docsrs/anyrender_imaging.svg)](https://docs.rs/anyrender_imaging)
+
 Run an existing `anyrender` 0.16 painter against Imaging. The result is a
-validated, owned [`imaging::record::Scene`] for replay, analysis or capture.
+validated, owned [`imaging::record::Scene`](https://docs.rs/imaging/latest/imaging/record/struct.Scene.html) for replay, analysis or capture.
 
 ## Migrating a painter
 
 Keep functions that draw into `&mut impl PaintScene`. Pass them a
-[`SceneBuilder`] and check [`SceneBuilder::finish`] before using the result.
+[`SceneBuilder`](https://docs.rs/anyrender_imaging/latest/anyrender_imaging/struct.SceneBuilder.html) and check [`SceneBuilder::finish`](https://docs.rs/anyrender_imaging/latest/anyrender_imaging/struct.SceneBuilder.html#method.finish) before using the result.
 
 ```rust
 use anyrender_imaging::{SceneBuilder, anyrender::{AntiAliasing, PaintScene}};
@@ -19,14 +22,16 @@ fn paint(target: &mut impl PaintScene) {
     );
 }
 
-let mut builder = SceneBuilder::new();
-paint(&mut builder);
-let scene = builder.finish()?;
-assert_eq!(scene.draws().len(), 1);
-# Ok::<(), anyrender_imaging::Error>(())
+fn main() -> Result<(), anyrender_imaging::Error> {
+    let mut builder = SceneBuilder::new();
+    paint(&mut builder);
+    let scene = builder.finish()?;
+    assert_eq!(scene.draws().len(), 1);
+    Ok(())
+}
 ```
 
-For an existing `anyrender::Scene`, call [`from_scene`]. To place several
+For an existing `anyrender::Scene`, call [`from_scene`](https://docs.rs/anyrender_imaging/latest/anyrender_imaging/fn.from_scene.html). To place several
 recordings in one drawing, call `recording.replay(&mut builder, transform)`
 for each one before finishing.
 
@@ -48,3 +53,12 @@ for each one before finishing.
 - Renderer-owned resources, custom paints and even-odd glyph fills return
   errors. `AnyRender` itself replaces custom paints with transparent paint
   when recording them. Use the builder directly to detect those paints.
+
+## Minimum supported Rust version
+
+Rust 1.92.
+
+## License
+
+Licensed under either [Apache License 2.0](https://github.com/forest-rs/imaging/blob/main/LICENSE-APACHE)
+or [MIT](https://github.com/forest-rs/imaging/blob/main/LICENSE-MIT), at your option.

@@ -34,8 +34,8 @@
 //! ```no_run
 //! use imaging::{Painter, record};
 //! use imaging_vello::VelloRenderer;
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x2a, 0x6f, 0xdb));
@@ -64,8 +64,8 @@
 //! ```no_run
 //! use imaging::Painter;
 //! use imaging_vello::{VelloSceneSink, VelloScene};
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), imaging_vello::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0x1d, 0x4e, 0x89));
@@ -90,8 +90,8 @@
 //! ```no_run
 //! use imaging::Painter;
 //! use imaging_vello::{VelloRenderer, VelloSceneSink, VelloScene};
-//! use kurbo::Rect;
-//! use peniko::{Brush, Color};
+//! use imaging::kurbo::Rect;
+//! use imaging::peniko::{Brush, Color};
 //!
 //! fn main() -> Result<(), imaging_vello::Error> {
 //!     let paint = Brush::Solid(Color::from_rgb8(0xd9, 0x77, 0x06));
@@ -127,7 +127,7 @@
 //! ```no_run
 //! use imaging::{ExternalImage, Painter, record};
 //! use imaging_wgpu::TextureImageRenderer;
-//! use peniko::ImageAlphaType;
+//! use imaging::peniko::ImageAlphaType;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! # let mut renderer: imaging_vello::VelloRenderer = todo!();
@@ -135,7 +135,7 @@
 //! let image = ExternalImage::new(2, 2, ImageAlphaType::AlphaPremultiplied);
 //! renderer.bind_image(&image, &texture)?;
 //! let mut scene = record::Scene::new();
-//! Painter::new(&mut scene).draw_image(&image, kurbo::Affine::IDENTITY);
+//! Painter::new(&mut scene).draw_image(&image, imaging::kurbo::Affine::IDENTITY);
 //! let encoded = renderer.encode_scene(&scene, 2, 2)?;
 //! renderer.unbind_image(&image);
 //! let output = renderer.render(&encoded, 2, 2)?;
