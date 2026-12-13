@@ -10,7 +10,7 @@ use read_fonts::types::{GlyphId, Tag};
 use skera::{Plan, SubsetFlags};
 
 use crate::format::{FontResourceId, ResourceId};
-use crate::{SerializeConfig, sha256_hex};
+use crate::sha256_hex;
 
 pub(crate) struct ProcessedFont {
     pub(crate) stored_data: Vec<u8>,
@@ -20,16 +20,16 @@ pub(crate) struct ProcessedFont {
 }
 
 pub(crate) struct FontWriter {
-    config: SerializeConfig,
+    subset_fonts: bool,
     id_map: HashMap<(u64, u32), ResourceId>,
     fonts: Vec<FontData>,
     glyph_ids: Vec<HashSet<u32>>,
 }
 
 impl FontWriter {
-    pub(crate) fn new(config: SerializeConfig) -> Self {
+    pub(crate) fn new(subset_fonts: bool) -> Self {
         Self {
-            config,
+            subset_fonts,
             id_map: HashMap::new(),
             fonts: Vec::new(),
             glyph_ids: Vec::new(),
@@ -37,7 +37,7 @@ impl FontWriter {
     }
 
     pub(crate) fn register(&mut self, font: &FontData) -> FontResourceId {
-        let key = if self.config.subset_fonts {
+        let key = if self.subset_fonts {
             (font.data.id(), font.index)
         } else {
             (font.data.id(), 0)
@@ -60,7 +60,7 @@ impl FontWriter {
     }
 
     pub(crate) fn record_glyphs(&mut self, resource_id: ResourceId, glyph_ids: &[u32]) {
-        if !self.config.subset_fonts {
+        if !self.subset_fonts {
             return;
         }
 
@@ -74,7 +74,7 @@ impl FontWriter {
             .into_iter()
             .zip(self.glyph_ids)
             .map(move |(font, glyphs)| {
-                let subset = if self.config.subset_fonts {
+                let subset = if self.subset_fonts {
                     subset_font(&font, &glyphs)
                 } else {
                     None

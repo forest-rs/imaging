@@ -7,7 +7,7 @@
 //! first constructing owned recording payloads. [`crate::record::Scene`] remains the owned
 //! semantic recording format.
 
-use crate::BrushRef;
+use crate::{BrushRef, GlyphTextRef};
 use alloc::string::{String, ToString};
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke, Vec2};
 use peniko::Fill;
@@ -694,6 +694,8 @@ impl GlyphStyle<&Stroke> {
 /// Borrowed glyph run payload.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlyphRunRef<'a> {
+    /// Optional source text supplied by the shaping implementation.
+    pub source_text: Option<GlyphTextRef<'a>>,
     /// Font for all glyphs in the run.
     pub font: &'a peniko::FontData,
     /// Global run transform.
@@ -809,6 +811,7 @@ impl<'a> GlyphRunRef<'a> {
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
             pixel_snap: GlyphPixelSnap::None,
+            source_text: None,
             normalized_coords: &[],
             style,
             brush: brush.into(),
@@ -842,6 +845,7 @@ impl<'a> GlyphRunRef<'a> {
             font_size: self.font_size,
             font_embolden: self.font_embolden,
             pixel_snap: self.pixel_snap,
+            source_text: self.source_text.map(GlyphTextRef::to_owned),
             normalized_coords: self.normalized_coords.to_vec(),
             style: self.style.to_owned(),
             glyphs: glyphs.into_iter().collect(),
@@ -1303,6 +1307,7 @@ impl GlyphRun {
             font_size: self.font_size,
             font_embolden: self.font_embolden,
             pixel_snap: self.pixel_snap,
+            source_text: self.source_text.as_ref().map(Into::into),
             normalized_coords: &self.normalized_coords,
             style: self.style.as_ref(),
             brush: (&self.brush).into(),
@@ -1690,6 +1695,7 @@ mod tests {
             font_size: 12.0,
             font_embolden: Vec2::new(1.0, 2.0),
             pixel_snap: GlyphPixelSnap::None,
+            source_text: None,
             normalized_coords: vec![],
             style: GlyphStyle::Fill,
             glyphs: vec![Glyph {

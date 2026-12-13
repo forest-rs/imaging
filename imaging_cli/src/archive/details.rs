@@ -215,6 +215,7 @@ pub(super) fn draw_json(draw: ArchivedDraw<'_>) -> Value {
             glyph_transform,
             style,
             pixel_snap,
+            ..
         } => {
             let stroke_width = match style {
                 GlyphStyle::Fill => None,

@@ -33,6 +33,30 @@ Capture validates the drawing and includes its authored context, original font b
 collection face indices, and raster images. Check those resources and any source paths
 before sharing an archive.
 
+## Preserve the source of shaped glyphs
+
+A layout engine can pass borrowed slices to [`crate::GlyphRunBuilder::source_text`]
+using [`crate::GlyphTextRef`]. A producer that caches a shaped run can pass a
+reference to a shared [`crate::GlyphText`] instead. Keep the original
+UTF-8 string and one cluster per shaping correspondence, in logical order.
+For a font that shapes `ffi` into one glyph, that cluster spans three bytes
+and one glyph. A right-to-left run counts glyph ranges from the end of the
+glyph slice. Split mixed directions into separate runs. Layout, reading order
+across runs and the association of glyphs with characters belong to the producer.
+
+A normal capture keeps any attached source strings and cluster maps. If you
+plan to share the archive, you can omit those attachments when saving it.
+
+```rust,ignore
+let archive = imaging_scene_io::SerializeConfig::new()
+    .with_source_text(false)
+    .capture(&scene, 320, 180)?;
+```
+
+Use `imaging inspect --text frame.imgscene` to display the recorded strings.
+A capture without these attachments still contains visible glyphs and can
+include sensitive information in images, labels and other resources.
+
 ## Inspect, validate, and replay
 
 Run these commands from a workspace checkout. The Overstory fixture contains a dashboard

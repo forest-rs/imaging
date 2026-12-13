@@ -80,7 +80,7 @@ use imaging::record;
 use imaging::render::ImageDataKey;
 use imaging::{
     BlurredRoundedRect, Brush, BrushRef, ClipRef, ContextRef, ExternalImage, FillRef, GlyphRunRef,
-    GroupRef, ImageRef, PaintSink, StrokeRef,
+    GlyphTextRef, GroupRef, ImageRef, PaintSink, StrokeRef,
 };
 use peniko::{Blob, FontData, ImageBrush, ImageData, ImageFormat};
 use sha2::{Digest, Sha256};
@@ -116,9 +116,19 @@ pub struct SceneArchive {
 }
 
 /// Serialization-time options for scene archives.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SerializeConfig {
     subset_fonts: bool,
+    source_text: bool,
+}
+
+impl Default for SerializeConfig {
+    fn default() -> Self {
+        Self {
+            subset_fonts: false,
+            source_text: true,
+        }
+    }
 }
 
 impl SerializeConfig {
@@ -126,6 +136,40 @@ impl SerializeConfig {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Keep the original strings and cluster mappings provided by glyph runs.
+    ///
+    /// Defaults to `true`, including for masks, patterns and filter images.
+    /// This controls only the source text attachment. Glyphs, images, fonts
+    /// and diagnostic labels can still reveal the contents of a drawing.
+    #[must_use]
+    pub fn with_source_text(mut self, include: bool) -> Self {
+        self.source_text = include;
+        self
+    }
+
+    /// Capture a frame with these serialization options.
+    pub fn capture(
+        &self,
+        scene: &record::Scene,
+        width: u32,
+        height: u32,
+    ) -> Result<SceneArchive, SceneArchiveError> {
+        self.capture_with_images(scene, width, height, |_| None)
+    }
+
+    /// Capture a frame with these options and a snapshot for each live image.
+    /// See [`SceneArchive::capture_with_images`] for snapshot requirements.
+    pub fn capture_with_images(
+        &self,
+        scene: &record::Scene,
+        width: u32,
+        height: u32,
+        mut snapshot: impl FnMut(&ExternalImage) -> Option<ImageData>,
+    ) -> Result<SceneArchive, SceneArchiveError> {
+        replay_dimensions(width, height)?;
+        SceneArchive::encode(scene, Some([width, height]), self.clone(), &mut snapshot)
     }
 
     /// Set whether to subset fonts to referenced glyph IDs. Defaults to `false`.
@@ -162,7 +206,8 @@ impl SceneArchive {
     /// Capture a valid drawing for replay at the given pixel dimensions.
     ///
     /// See [`replay_dimensions`] for the supported sizes. For live images, use
-    /// [`Self::capture_with_images`].
+    /// [`Self::capture_with_images`]. Glyph source text is preserved when present.
+    /// To omit it, use [`SerializeConfig::with_source_text`] before [`SerializeConfig::capture`].
     pub fn capture(
         scene: &record::Scene,
         width: u32,
@@ -180,15 +225,9 @@ impl SceneArchive {
         scene: &record::Scene,
         width: u32,
         height: u32,
-        mut snapshot: impl FnMut(&ExternalImage) -> Option<ImageData>,
+        snapshot: impl FnMut(&ExternalImage) -> Option<ImageData>,
     ) -> Result<Self, SceneArchiveError> {
-        replay_dimensions(width, height)?;
-        Self::encode(
-            scene,
-            Some([width, height]),
-            SerializeConfig::default(),
-            &mut snapshot,
-        )
+        SerializeConfig::default().capture_with_images(scene, width, height, snapshot)
     }
 
     /// Return the recorded pixel dimensions, if the archive specifies them.
@@ -204,7 +243,7 @@ impl SceneArchive {
         Self::from_scene_with_config(scene, &SerializeConfig::default())
     }
 
-    /// Archive a scene without a replay size, using explicit font packaging options.
+    /// Archive a scene without a replay size, using explicit serialization options.
     pub fn from_scene_with_config(
         scene: &record::Scene,
         config: &SerializeConfig,
@@ -524,6 +563,7 @@ type SnapshotSource<'a> = dyn FnMut(&ExternalImage) -> Option<ImageData> + 'a;
 
 struct ResourceCollector<'a> {
     fonts: FontWriter,
+    source_text: bool,
     snapshot: &'a mut SnapshotSource<'a>,
     subscenes: Vec<SerializableScene>,
     snapshots: HashMap<ExternalImage, ResourceId>,
@@ -535,7 +575,8 @@ struct ResourceCollector<'a> {
 impl<'a> ResourceCollector<'a> {
     fn new(config: SerializeConfig, snapshot: &'a mut SnapshotSource<'a>) -> Self {
         Self {
-            fonts: FontWriter::new(config),
+            source_text: config.source_text,
+            fonts: FontWriter::new(config.subset_fonts),
             snapshot,
             subscenes: Vec::new(),
             snapshots: HashMap::new(),
@@ -818,6 +859,11 @@ impl PaintSink for EncodingSink<'_, '_> {
         self.commands
             .push(CommandDto::Draw(DrawDto::GlyphRun(GlyphRunDto {
                 font,
+                source_text: draw
+                    .source_text
+                    .filter(|_| self.collector.source_text)
+                    .map(GlyphTextRef::to_owned)
+                    .map(format::StoredGlyphText),
                 transform: draw.transform,
                 glyph_transform: draw.glyph_transform,
                 brush_transform: draw.brush_transform,
@@ -1129,6 +1175,7 @@ fn decode_draw(
         },
         DrawDto::GlyphRun(run) => record::Draw::GlyphRun(record::GlyphRun {
             font: decoder.resources.font(run.font)?,
+            source_text: run.source_text.as_ref().map(|t| t.0.clone()),
             transform: run.transform,
             glyph_transform: run.glyph_transform,
             brush_transform: run.brush_transform,

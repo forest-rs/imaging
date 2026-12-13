@@ -227,6 +227,8 @@ pub(crate) enum DrawDto {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GlyphRunDto {
     pub(crate) font: FontResourceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_text: Option<StoredGlyphText>,
     pub(crate) transform: Affine,
     pub(crate) glyph_transform: Option<Affine>,
     pub(crate) brush_transform: Option<Affine>,
@@ -240,6 +242,56 @@ pub(crate) struct GlyphRunDto {
     pub(crate) glyphs: Vec<GlyphDto>,
     pub(crate) brush: SerializableBrush,
     pub(crate) composite: CompositeDto,
+}
+
+// Share the in-memory attachment with the scene. Only the wire format
+// represents clusters as compact [byte_count, glyph_count] pairs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "GlyphTextDto", into = "GlyphTextDto")]
+pub(crate) struct StoredGlyphText(pub(crate) imaging::GlyphText);
+
+#[derive(Serialize, Deserialize)]
+struct GlyphTextDto {
+    text: String,
+    #[serde(with = "Direction")]
+    direction: imaging::TextDirection,
+    clusters: Vec<[u32; 2]>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "imaging::TextDirection")]
+enum Direction {
+    #[serde(rename = "ltr")]
+    LeftToRight,
+    #[serde(rename = "rtl")]
+    RightToLeft,
+}
+
+impl From<StoredGlyphText> for GlyphTextDto {
+    fn from(StoredGlyphText(source): StoredGlyphText) -> Self {
+        Self {
+            text: source.text().into(),
+            direction: source.direction(),
+            clusters: source
+                .clusters()
+                .iter()
+                .map(|c| [c.bytes, c.glyphs])
+                .collect(),
+        }
+    }
+}
+
+impl From<GlyphTextDto> for StoredGlyphText {
+    fn from(dto: GlyphTextDto) -> Self {
+        Self(imaging::GlyphText::new(
+            dto.text,
+            dto.direction,
+            dto.clusters
+                .into_iter()
+                .map(|[bytes, glyphs]| imaging::TextCluster { bytes, glyphs })
+                .collect::<Vec<_>>(),
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

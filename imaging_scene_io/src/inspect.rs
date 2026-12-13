@@ -191,6 +191,9 @@ pub enum ArchivedDrawKind<'a> {
     GlyphRun {
         /// Font resource in this archive.
         font_id: u32,
+        /// Optional plaintext and shaping map, in logical order.
+        /// Check the mapping against the glyph count before using it.
+        source_text: Option<&'a imaging::GlyphText>,
         /// Original collection face, before any stored face override.
         face_index: u32,
         /// Number of positioned glyphs.
@@ -396,6 +399,7 @@ fn archived_draw(
         DrawDto::GlyphRun(run) => (
             ArchivedDrawKind::GlyphRun {
                 font_id: run.font.resource_id.0,
+                source_text: run.source_text.as_ref().map(|t| &t.0),
                 face_index: run.font.index,
                 glyph_count: run.glyphs.len(),
                 font_size: run.font_size,

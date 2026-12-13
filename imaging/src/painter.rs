@@ -10,8 +10,8 @@ use kurbo::{Affine, BezPath, CubicBez, Line, QuadBez, Rect, RoundedRect, Stroke,
 
 use crate::{
     BlurredRoundedRect, ClipRef, Composite, ContextRef, FillRef, GeometryRef, GlyphRunRef,
-    GlyphStyle, GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
-    record,
+    GlyphStyle, GlyphTextRef, GroupRef, MaskMode, NormalizedCoord, PaintSink, SourceLocationRef,
+    StrokeRef, record,
 };
 
 const DEFAULT_SHAPE_TOLERANCE: f64 = 0.1;
@@ -235,6 +235,7 @@ where
             font_size: 16.0,
             font_embolden: Vec2::ZERO,
             pixel_snap: GlyphPixelSnap::None,
+            source_text: None,
             normalized_coords: &[],
             brush: brush.into(),
             composite: Composite::default(),
@@ -1028,6 +1029,7 @@ pub struct GlyphRunBuilder<'a, S: ?Sized> {
     font_size: f32,
     font_embolden: Vec2,
     pixel_snap: GlyphPixelSnap,
+    source_text: Option<GlyphTextRef<'a>>,
     normalized_coords: &'a [NormalizedCoord],
     brush: BrushRef<'a>,
     composite: Composite,
@@ -1037,6 +1039,18 @@ impl<'a, S> GlyphRunBuilder<'a, S>
 where
     S: PaintSink + ?Sized,
 {
+    /// Associate original text and shaping clusters with this run.
+    ///
+    /// Optional. Use one source per directional run. The mapping must span
+    /// exactly the glyphs passed to the terminal drawing method.
+    /// Pass a [`GlyphTextRef`] to borrow slices or a reference to a [`crate::GlyphText`]
+    /// to share a previously prepared mapping with the recording.
+    /// Archives keep this text by default. Omit it for sensitive content.
+    pub fn source_text(mut self, source: impl Into<GlyphTextRef<'a>>) -> Self {
+        self.source_text = Some(source.into());
+        self
+    }
+
     /// Set the global run transform.
     pub fn transform(mut self, transform: Affine) -> Self {
         self.transform = transform;
@@ -1129,6 +1143,7 @@ where
                 font_size: self.font_size,
                 font_embolden: self.font_embolden,
                 pixel_snap: self.pixel_snap,
+                source_text: self.source_text,
                 normalized_coords: self.normalized_coords,
                 style,
                 brush: self.brush,

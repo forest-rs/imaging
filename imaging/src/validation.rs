@@ -863,6 +863,12 @@ where
                     .all(|glyph| glyph.x.is_finite() && glyph.y.is_finite()),
                 || invalid("GlyphRun::glyphs"),
             )
+            && self.check(
+                glyph_run
+                    .source_text
+                    .is_none_or(|source| source.mapped_clusters(glyphs.len()).is_some()),
+                || invalid("GlyphRun::source_text"),
+            )
             && self.validate_brush(glyph_run.brush)
             && match glyph_run.style {
                 GlyphStyle::Fill => true,
@@ -1396,6 +1402,7 @@ mod tests {
         let paint = Brush::Solid(Color::BLACK);
         sink.glyph_run(
             GlyphRunRef {
+                source_text: None,
                 font: &font,
                 transform: Affine::IDENTITY,
                 glyph_transform: None,

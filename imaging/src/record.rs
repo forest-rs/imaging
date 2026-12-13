@@ -23,8 +23,8 @@ use peniko::{Fill, FontData};
 
 use crate::{
     AntiAliasing, BlurredRoundedRect, ClipRef, Composite, ContextKindRef, ContextRef,
-    ContextValueRef, FillRef, GlyphPixelSnap, GlyphRunRef, GlyphStyle, GroupRef, MaskMode, MaskRef,
-    NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
+    ContextValueRef, FillRef, GlyphPixelSnap, GlyphRunRef, GlyphStyle, GlyphText, GroupRef,
+    MaskMode, MaskRef, NormalizedCoord, PaintSink, SourceLocationRef, StrokeRef,
     filter::{FilterEffects, FilterPrimitiveKind},
 };
 
@@ -434,6 +434,8 @@ pub struct GlyphRun {
     pub normalized_coords: Vec<NormalizedCoord>,
     /// Fill or stroke style for the glyphs.
     pub style: GlyphStyle,
+    /// Optional logical text and shaping clusters. Rendering uses the positioned glyphs.
+    pub source_text: Option<GlyphText>,
     /// Positioned glyphs in the run.
     pub glyphs: Vec<Glyph>,
     /// Brush used for the run.
@@ -457,6 +459,7 @@ impl GlyphRun {
             pixel_snap: GlyphPixelSnap::None,
             normalized_coords: Vec::new(),
             style: GlyphStyle::Fill,
+            source_text: None,
             glyphs: Vec::new(),
             brush: Brush::Solid(peniko::Color::BLACK),
             composite: Composite::default(),
@@ -1101,6 +1104,7 @@ mod tests {
             pixel_snap: GlyphPixelSnap::None,
             normalized_coords: Vec::new(),
             style: GlyphStyle::Fill,
+            source_text: None,
             glyphs: vec![Glyph {
                 id: 7,
                 x: 0.0,
