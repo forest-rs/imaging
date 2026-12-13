@@ -32,7 +32,8 @@ public renderer shape used by the other `imaging_*` backends.
 The default `std` feature enables standard-library support. For an alloc-only build,
 disable default features and enable `libm`.
 
-The default `std` feature enables filter graphs, evaluated in filter-local coordinates.
+The default `std` feature enables foreground and backdrop filter graphs, evaluated
+in filter-local coordinates. Backdrop graphs sample the immediate parent layer.
 Graphs return [`Error::UnsupportedFilter`] for morphology with only one zero radius
 or tiling whose source bounds cannot be determined.
 Convolution with duplicate or wrap edges requires its output inside the input bounds.
