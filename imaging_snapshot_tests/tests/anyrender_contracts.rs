@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Verify mask scope through `AnyRender` recording, capture and CPU replay.
+//! Verify `AnyRender` recording, capture and CPU replay.
 
 #![cfg(any(feature = "skia", feature = "tiny_skia", feature = "vello_cpu"))]
 
@@ -13,6 +13,64 @@ use imaging::ImageRenderer;
 use imaging_scene_io::SceneArchive;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill, Mix};
+
+#[cfg(any(feature = "tiny_skia", feature = "skia"))]
+#[test]
+fn convolution_and_transfer_survive_capture() {
+    use anyrender_imaging::anyrender::{
+        Filter,
+        filters::{FilterEffect, component_transfer::ComponentTransferFilter, convolution},
+    };
+
+    let area = Rect::new(0., 0., 32., 16.);
+    let mut kernel = convolution::gaussian_3x3();
+    kernel.divisor = 0.;
+    let graph = Filter::linear_list(
+        [
+            FilterEffect::ConvolveMatrix(kernel),
+            FilterEffect::ComponentTransfer(ComponentTransferFilter::invert(1.)),
+        ],
+        area,
+    );
+    let mut source = Scene::new();
+    source.push_layer(
+        Fill::NonZero,
+        Mix::Normal,
+        1.,
+        Affine::IDENTITY,
+        &area,
+        Some(graph.into()),
+        None,
+    );
+    for (x, color) in [(0., Color::BLACK), (16., Color::WHITE)] {
+        source.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            color,
+            None,
+            &Rect::new(x, 0., x + 16., 16.),
+            AntiAliasing::Enabled,
+        );
+    }
+    source.pop_layer();
+    let scene = from_scene(&source).unwrap();
+    let mut replay = SceneArchive::capture(&scene, 32, 16)
+        .unwrap()
+        .to_scene()
+        .unwrap();
+    let mut check = |renderer: &mut dyn ImageRenderer| {
+        let image = renderer.render_source(&mut replay, 32, 16).unwrap();
+        let row = &image.data.as_chunks::<4>().0[8 * 32..9 * 32];
+        assert_eq!(row[4], [255; 4]);
+        assert_eq!(row[28], [0, 0, 0, 255]);
+        // The normalized kernel straddles the edge before inversion.
+        assert!(row[15][0] > row[16][0] && row[15][0] < 255 && row[16][0] > 0);
+    };
+    #[cfg(feature = "tiny_skia")]
+    check(&mut imaging_tiny_skia::TinySkiaRenderer::new());
+    #[cfg(feature = "skia")]
+    check(&mut imaging_skia::SkiaCpuRenderer::new());
+}
 
 fn check_mask(renderer: &mut dyn ImageRenderer) {
     let area = Rect::new(0., 0., 32., 8.);
