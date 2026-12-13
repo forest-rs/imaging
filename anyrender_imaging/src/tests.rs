@@ -233,6 +233,118 @@ fn filter_graph_keeps_connections_regions_and_color_space() {
 }
 
 #[test]
+fn displacement_uses_the_noise_result_and_original_graphic() {
+    use anyrender::filters::{self as ar, FilterInputs, displacement, turbulence};
+    use imaging::filter::{ColorChannel, TurbulenceKind};
+    let mut graph = anyrender::Filter::new(AREA);
+    let noise = graph.add(
+        FilterEffect::Turbulence(turbulence::TurbulenceFilter {
+            base_frequency_x: 0.25,
+            base_frequency_y: 0.5,
+            num_octaves: 2,
+            seed: -2.75,
+            stitch_tiles: true,
+            turbulence_type: turbulence::TurbulenceType::FractalNoise,
+        }),
+        FilterInputs::NONE,
+    );
+    graph.add(
+        FilterEffect::DisplacementMap(displacement::DisplacementMapFilter {
+            scale: 7.,
+            x_channel: displacement::ColorChannel::Blue,
+            y_channel: displacement::ColorChannel::Green,
+        }),
+        FilterInputs::dual(
+            ar::FilterInput::Source(ar::FilterSource::SourceGraphic),
+            ar::FilterInput::Result(noise),
+        ),
+    );
+    let FilterEffects::Graph(graph) = SceneBuilder::new().filters(&graph).unwrap() else {
+        panic!()
+    };
+    graph.validate().unwrap();
+    assert!(matches!(
+        graph.primitives[0].kind,
+        FilterPrimitiveKind::Turbulence {
+            seed: -2,
+            stitch_tiles: true,
+            kind: TurbulenceKind::FractalNoise,
+            ..
+        }
+    ));
+    assert!(matches!(
+        graph.primitives[1].kind,
+        FilterPrimitiveKind::DisplacementMap {
+            input: FilterInput::SourceGraphic,
+            displacement: FilterInput::Result(FilterId(0)),
+            x_channel: ColorChannel::Blue,
+            y_channel: ColorChannel::Green,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn lighting_preserves_geometry_and_rejects_custom_spacing() {
+    use anyrender::filters::lighting as l;
+    use imaging::filter::LightSource;
+    let light = l::LightSource::Point(l::PointLightSource {
+        x: 3.,
+        y: 5.,
+        z: 9.,
+    });
+    let lighting = |spacing| {
+        anyrender::Filter::linear_list(
+            [
+                FilterEffect::DiffuseLighting(l::DiffuseLightingFilter {
+                    surface_scale: 1.,
+                    diffuse_constant: 0.5,
+                    kernel_unit_length: 1.,
+                    light_source: light.clone(),
+                    lighting_color: Color::WHITE,
+                }),
+                FilterEffect::SpecularLighting(l::SpecularLightingFilter {
+                    surface_scale: 2.,
+                    specular_constant: 0.25,
+                    specular_exponent: 4.,
+                    kernel_unit_length: spacing,
+                    light_source: light.clone(),
+                    lighting_color: Color::WHITE,
+                }),
+            ],
+            AREA,
+        )
+    };
+    let mut builder = SceneBuilder::new();
+    let FilterEffects::Graph(graph) = builder.filters(&lighting(1.)).unwrap() else {
+        panic!()
+    };
+    graph.validate().unwrap();
+    assert!(matches!(
+        graph.primitives[0].kind,
+        FilterPrimitiveKind::DiffuseLighting {
+            light: LightSource::Point {
+                position: [3., 5., 9.]
+            },
+            diffuse_constant: 0.5,
+            ..
+        }
+    ));
+    assert!(matches!(
+        graph.primitives[1].kind,
+        FilterPrimitiveKind::SpecularLighting {
+            input: FilterInput::Result(FilterId(0)),
+            specular_exponent: 4.,
+            ..
+        }
+    ));
+    assert!(matches!(
+        builder.filters(&lighting(2.)),
+        Err(Error::UnsupportedFilter { index: 1 })
+    ));
+}
+
+#[test]
 fn blurred_inset_shadow_clips_after_blurring() {
     let mut target = SceneBuilder::new();
     let scale = Affine::scale(2.);
