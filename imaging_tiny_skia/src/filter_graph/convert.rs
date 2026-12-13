@@ -46,7 +46,10 @@ pub(super) fn graph(graph: &FilterGraph) -> Option<ft::Filter<&Scene>> {
         if !used[index] {
             continue;
         }
-        let local = node.region.unwrap_or(graph.region).intersect(graph.region);
+        let local = node
+            .working_region
+            .unwrap_or(graph.region)
+            .intersect(graph.region);
         let source_bounds = |input| match input {
             FilterInput::Result(FilterId(index)) => mapped[index].and_then(|(_, bounds)| bounds),
             FilterInput::SourceGraphic | FilterInput::SourceAlpha => Some(graph.region),
@@ -66,7 +69,7 @@ pub(super) fn graph(graph: &FilterGraph) -> Option<ft::Filter<&Scene>> {
             _ => None,
         };
         let bounds = node
-            .subregion
+            .output_region
             .or_else(natural_bounds)
             .map(|bounds| bounds.intersect(local));
         let output = bounds.unwrap_or(local);

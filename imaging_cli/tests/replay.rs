@@ -118,8 +118,8 @@ fn opens_a_zip_named_capture_with_a_filter_graph_and_frozen_viewport() {
     let graph = FilterGraph {
         region: bounds,
         primitives: vec![FilterPrimitive {
-            region: None,
-            subregion: None,
+            working_region: None,
+            output_region: None,
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::Image {
                 scene: Box::new(viewport),

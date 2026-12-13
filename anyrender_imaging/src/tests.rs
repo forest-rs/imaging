@@ -220,7 +220,7 @@ fn filter_graph_keeps_connections_regions_and_color_space() {
         panic!()
     };
     assert_eq!(graph.region, region);
-    assert_eq!(graph.primitives[1].subregion, Some(subregion));
+    assert_eq!(graph.primitives[1].output_region, Some(subregion));
     assert_eq!(graph.primitives[1].color_space, FilterColorSpace::Srgb);
     assert!(matches!(
         graph.primitives[1].kind,

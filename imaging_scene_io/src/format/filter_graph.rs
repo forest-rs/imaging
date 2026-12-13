@@ -22,10 +22,12 @@ pub(crate) struct FilterGraphDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PrimitiveDto {
     #[serde(skip_serializing_if = "Option::is_none")]
-    region: Option<Rect>,
-    subregion: Option<Rect>,
+    working_region: Option<Rect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_region: Option<Rect>,
     #[serde(with = "FilterColorSpaceDef")]
     color_space: filter::FilterColorSpace,
     kind: PrimitiveKindDto,
@@ -41,8 +43,8 @@ impl FilterGraphDto {
             .iter()
             .map(|primitive| {
                 Ok(PrimitiveDto {
-                    region: primitive.region,
-                    subregion: primitive.subregion,
+                    working_region: primitive.working_region,
+                    output_region: primitive.output_region,
                     color_space: primitive.color_space,
                     kind: PrimitiveKindDto::capture(&primitive.kind, resources)?,
                 })
@@ -66,8 +68,8 @@ impl FilterGraphDto {
             .iter()
             .map(|primitive| {
                 Ok(FilterPrimitive {
-                    region: primitive.region,
-                    subregion: primitive.subregion,
+                    working_region: primitive.working_region,
+                    output_region: primitive.output_region,
                     color_space: primitive.color_space,
                     kind: primitive.kind.restore(decoder, depth)?,
                 })
@@ -612,4 +614,33 @@ enum MorphologyOperatorDef {
 enum TurbulenceKindDef {
     FractalNoise,
     Turbulence,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primitive_regions_have_distinct_wire_names() {
+        let working = Rect::new(0., 0., 40., 24.);
+        let output = Rect::new(8., 2., 32., 20.);
+        let primitive = PrimitiveDto {
+            working_region: Some(working),
+            output_region: Some(output),
+            color_space: filter::FilterColorSpace::Srgb,
+            kind: PrimitiveKindDto::Tile {
+                input: filter::FilterInput::SourceGraphic,
+            },
+        };
+        let mut wire = serde_json::to_value(&primitive).unwrap();
+        assert_eq!(wire["working_region"], serde_json::json!(working));
+        assert_eq!(wire["output_region"], serde_json::json!(output));
+        // A misspelled crop would otherwise silently change the replay.
+        wire["subregion"] = wire
+            .as_object_mut()
+            .unwrap()
+            .remove("output_region")
+            .unwrap();
+        assert!(serde_json::from_value::<PrimitiveDto>(wire).is_err());
+    }
 }

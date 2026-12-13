@@ -19,9 +19,9 @@ pub enum FilterGraphError {
     /// The overall filter region was invalid.
     InvalidRegion,
     /// A primitive's input and output clip was invalid.
-    InvalidPrimitiveRegion(FilterId),
-    /// The bounds of a primitive were invalid.
-    InvalidSubregion(FilterId),
+    InvalidWorkingRegion(FilterId),
+    /// A primitive's output region was invalid.
+    InvalidOutputRegion(FilterId),
     /// A primitive referred to its own result or to a result that is unavailable.
     InvalidInput {
         /// Primitive reading the result.
@@ -46,8 +46,12 @@ impl fmt::Display for FilterGraphError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRegion => f.write_str("invalid filter region"),
-            Self::InvalidPrimitiveRegion(id) => write!(f, "invalid region for primitive {}", id.0),
-            Self::InvalidSubregion(id) => write!(f, "invalid subregion for primitive {}", id.0),
+            Self::InvalidWorkingRegion(id) => {
+                write!(f, "invalid working region for primitive {}", id.0)
+            }
+            Self::InvalidOutputRegion(id) => {
+                write!(f, "invalid output region for primitive {}", id.0)
+            }
             Self::InvalidInput { primitive, result } => {
                 write!(
                     f,
@@ -91,11 +95,17 @@ impl FilterGraph {
         }
         for (index, primitive) in self.primitives.iter().enumerate() {
             let id = FilterId(index);
-            if primitive.region.is_some_and(|rect| !rect_is_valid(rect)) {
-                return Err(FilterGraphError::InvalidPrimitiveRegion(id));
+            if primitive
+                .working_region
+                .is_some_and(|rect| !rect_is_valid(rect))
+            {
+                return Err(FilterGraphError::InvalidWorkingRegion(id));
             }
-            if primitive.subregion.is_some_and(|rect| !rect_is_valid(rect)) {
-                return Err(FilterGraphError::InvalidSubregion(id));
+            if primitive
+                .output_region
+                .is_some_and(|rect| !rect_is_valid(rect))
+            {
+                return Err(FilterGraphError::InvalidOutputRegion(id));
             }
             for input in primitive.kind.inputs() {
                 if let FilterInput::Result(result) = input
@@ -284,8 +294,8 @@ mod tests {
             region,
             primitives: vec![
                 FilterPrimitive {
-                    region: None,
-                    subregion: Some(region),
+                    working_region: None,
+                    output_region: Some(region),
                     color_space: FilterColorSpace::Srgb,
                     kind: FilterPrimitiveKind::GaussianBlur {
                         edge_mode: EdgeMode::None,
@@ -294,8 +304,8 @@ mod tests {
                     },
                 },
                 FilterPrimitive {
-                    region: None,
-                    subregion: None,
+                    working_region: None,
+                    output_region: None,
                     color_space: FilterColorSpace::LinearRgb,
                     kind: FilterPrimitiveKind::Composite {
                         source: FilterInput::SourceGraphic,
@@ -340,18 +350,18 @@ mod tests {
         graph.region.x0 = f64::NAN;
         assert_eq!(graph.validate(), Err(FilterGraphError::InvalidRegion));
         graph.region = region;
-        graph.primitives[0].region = Some(Rect::new(4.0, 4.0, 1.0, 1.0));
+        graph.primitives[0].working_region = Some(Rect::new(4.0, 4.0, 1.0, 1.0));
         assert_eq!(
             graph.validate(),
-            Err(FilterGraphError::InvalidPrimitiveRegion(FilterId(0)))
+            Err(FilterGraphError::InvalidWorkingRegion(FilterId(0)))
         );
-        graph.primitives[0].region = None;
-        graph.primitives[0].subregion = Some(Rect::new(4.0, 4.0, 1.0, 1.0));
+        graph.primitives[0].working_region = None;
+        graph.primitives[0].output_region = Some(Rect::new(4.0, 4.0, 1.0, 1.0));
         assert_eq!(
             graph.validate(),
-            Err(FilterGraphError::InvalidSubregion(FilterId(0)))
+            Err(FilterGraphError::InvalidOutputRegion(FilterId(0)))
         );
-        graph.primitives[0].subregion = None;
+        graph.primitives[0].output_region = None;
         for kind in [
             FilterPrimitiveKind::ConvolveMatrix {
                 input: FilterInput::SourceGraphic,

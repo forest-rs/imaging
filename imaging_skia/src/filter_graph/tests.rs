@@ -15,8 +15,8 @@ const REGION: Rect = Rect::new(0.0, 0.0, 16.0, 16.0);
 
 fn srgb(kind: FilterPrimitiveKind) -> FilterPrimitive {
     FilterPrimitive {
-        region: None,
-        subregion: None,
+        working_region: None,
+        output_region: None,
         color_space: FilterColorSpace::Srgb,
         kind,
     }
@@ -29,7 +29,7 @@ fn blur_extends_the_input_subregion_before_sampling() {
             region: REGION,
             primitives: vec![
                 FilterPrimitive {
-                    subregion: Some(Rect::new(4., 0., 12., 16.)),
+                    output_region: Some(Rect::new(4., 0., 12., 16.)),
                     ..srgb(FilterPrimitiveKind::Flood {
                         color: Color::WHITE,
                     })
@@ -90,8 +90,8 @@ fn branching_scene() -> Scene {
                 offset: Vec2::new(3.0, 0.0),
             }),
             FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(4.0, 2.0, 10.0, 8.0)),
+                working_region: None,
+                output_region: Some(Rect::new(4.0, 2.0, 10.0, 8.0)),
                 ..srgb(FilterPrimitiveKind::Composite {
                     source: result(0),
                     backdrop: result(1),
@@ -335,16 +335,16 @@ fn tile_repeats_the_input_subregion() {
         region: REGION,
         primitives: vec![
             FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(1.0, 1.0, 5.0, 5.0)),
+                working_region: None,
+                output_region: Some(Rect::new(1.0, 1.0, 5.0, 5.0)),
                 ..srgb(FilterPrimitiveKind::Offset {
                     input: FilterInput::SourceGraphic,
                     offset: Vec2::ZERO,
                 })
             },
             FilterPrimitive {
-                region: None,
-                subregion: Some(Rect::new(1.0, 1.0, 13.0, 9.0)),
+                working_region: None,
+                output_region: Some(Rect::new(1.0, 1.0, 13.0, 9.0)),
                 ..srgb(FilterPrimitiveKind::Tile { input: result(0) })
             },
         ],

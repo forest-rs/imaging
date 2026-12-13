@@ -326,7 +326,7 @@ mod tests {
         let result = |index| FilterInput::Result(FilterId(index));
         let flood_rect = Rect::new(2.0, 1.0, 5.0, 4.0);
         assert_eq!(first.region, Rect::new(0.0, 0.0, 12.0, 8.0));
-        assert_eq!(first.primitives[0].subregion, Some(flood_rect));
+        assert_eq!(first.primitives[0].output_region, Some(flood_rect));
         assert_eq!(first.primitives[0].color_space, FilterColorSpace::LinearRgb);
         assert_eq!(first.primitives[1].color_space, FilterColorSpace::Srgb);
         assert_eq!(
@@ -337,7 +337,7 @@ mod tests {
                 std_deviation: Vec2::new(1.0, 1.0),
             },
         );
-        assert_eq!(first.primitives[2].subregion, Some(flood_rect));
+        assert_eq!(first.primitives[2].output_region, Some(flood_rect));
         assert_eq!(
             first.primitives[2].kind,
             FilterPrimitiveKind::Offset {
@@ -399,7 +399,7 @@ mod tests {
         };
         assert_eq!(*transform, Affine::translate((2.0, 3.0)));
         let node = &graph.primitives[0];
-        assert_eq!(node.subregion, Some(Rect::new(10.0, 12.0, 18.0, 18.0)));
+        assert_eq!(node.output_region, Some(Rect::new(10.0, 12.0, 18.0, 18.0)));
         let FilterPrimitiveKind::Image { scene } = &node.kind else {
             panic!("expected retained image content");
         };

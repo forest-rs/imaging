@@ -89,8 +89,9 @@ impl Default for FilterEffects {
 /// let graph = FilterGraph {
 ///     region,
 ///     primitives: vec![FilterPrimitive {
-///         region: None,
-///         subregion: Some(region),
+///         working_region: None,
+///         // Keep the blur's halo as input, then crop the result.
+///         output_region: Some(Rect::new(8.0, 8.0, 24.0, 24.0)),
 ///         color_space: FilterColorSpace::LinearRgb,
 ///         kind: FilterPrimitiveKind::GaussianBlur {
 ///             edge_mode: imaging::filter::EdgeMode::None,
@@ -108,7 +109,8 @@ impl Default for FilterEffects {
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct FilterGraph {
-    /// Overall filter region, in filter-local coordinates.
+    /// Outer limit for the graph's inputs and results, in filter-local coordinates.
+    /// Each primitive can narrow this with [`FilterPrimitive::working_region`].
     pub region: Rect,
     /// Primitives in dependency order. The index of each primitive defines its result ID.
     pub primitives: Vec<FilterPrimitive>,
@@ -150,7 +152,7 @@ impl LinearFilterChain {
             for (index, primitive) in graph.primitives.iter().enumerate() {
                 let effect = lower_linear_primitive(primitive, previous)?;
                 let region = primitive
-                    .region
+                    .working_region
                     .unwrap_or(graph.region)
                     .intersect(graph.region);
                 if let Some(step) = steps.last_mut() {
@@ -160,7 +162,7 @@ impl LinearFilterChain {
                 }
                 steps.push(FilterStep {
                     effect,
-                    output_region: primitive.subregion.unwrap_or(region).intersect(region),
+                    output_region: primitive.output_region.unwrap_or(region).intersect(region),
                 });
                 previous = FilterInput::Result(FilterId(index));
             }
@@ -232,17 +234,21 @@ pub enum FilterColorSpace {
 /// One filter operation and the bounds and color space of its result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FilterPrimitive {
-    /// Hard clip for each input before sampling and for the result, in filter-local
-    /// coordinates. Intersected with the graph region. The default (`None`) uses
-    /// the entire graph region. A narrower region can prevent an offset or blur
-    /// from pulling in pixels from a previous stage outside this filter.
-    pub region: Option<Rect>,
-    /// Additional output bounds after the operation, in filter-local coordinates.
+    /// Limit both input sampling and output to this rectangle in filter-local coordinates.
     ///
-    /// `None` uses the primitive's natural bounds derived from its inputs and parameters,
-    /// bounded by the overall filter region. Primitives without finite natural bounds use the
-    /// filter region. A tile repeats its input's own subregion across the tile's output.
-    pub subregion: Option<Rect>,
+    /// Defaults to the graph region and cannot extend beyond it. For example, a
+    /// blur cannot sample pixels outside its working region, even if they would
+    /// contribute to a pixel inside it.
+    pub working_region: Option<Rect>,
+    /// Set the bounds of the result without restricting input sampling.
+    ///
+    /// Use this to crop a blur while still letting nearby pixels contribute.
+    /// The rectangle uses filter-local coordinates and is clipped to the working
+    /// region. A subsequent tile repeats this result over its own output region.
+    ///
+    /// Defaults to the primitive's natural bounds within the working region.
+    /// Primitives without finite natural bounds use the entire working region.
+    pub output_region: Option<Rect>,
     /// Working color space. Inputs from another color space are converted for the operation.
     pub color_space: FilterColorSpace,
     /// Operation and its input connections.
@@ -350,7 +356,7 @@ pub enum FilterPrimitiveKind {
     },
     /// Blur an image with a Gaussian kernel (`feGaussianBlur`).
     GaussianBlur {
-        /// Sampling beyond the input subregion.
+        /// Sampling beyond the input image's bounds.
         edge_mode: EdgeMode,
         /// Image to blur.
         input: FilterInput,
@@ -398,7 +404,7 @@ pub enum FilterPrimitiveKind {
         /// Light configuration.
         light: LightSource,
     },
-    /// Repeat the input subregion to fill the output (`feTile`).
+    /// Repeat the input image to fill the output (`feTile`).
     Tile {
         /// Image to repeat.
         input: FilterInput,
@@ -520,16 +526,16 @@ pub enum CompositeOperator {
     },
 }
 
-/// Sampling at coordinates outside the input subregion.
+/// Sampling at coordinates outside the input image's bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EdgeMode {
     /// Sample transparent black.
     None,
     /// Repeat the nearest edge sample.
     Duplicate,
-    /// Wrap coordinates into the subregion.
+    /// Wrap coordinates into the input image.
     Wrap,
-    /// Repeat the subregion, reflecting it at each edge.
+    /// Repeat the input image, reflecting it at each edge.
     Mirror,
 }
 
@@ -598,8 +604,8 @@ mod tests {
 
     fn blur(input: FilterInput, edge_mode: EdgeMode) -> FilterPrimitive {
         FilterPrimitive {
-            region: None,
-            subregion: None,
+            working_region: None,
+            output_region: None,
             color_space: FilterColorSpace::Srgb,
             kind: FilterPrimitiveKind::GaussianBlur {
                 input,
@@ -623,9 +629,9 @@ mod tests {
     #[test]
     fn linear_crops_intersect_at_each_read() {
         let mut graph = two_blurs();
-        graph.primitives[0].region = Some(Rect::new(-10., 0., 60., 100.));
-        graph.primitives[0].subregion = Some(Rect::new(0., 10., 80., 90.));
-        graph.primitives[1].region = Some(Rect::new(30., 0., 100., 100.));
+        graph.primitives[0].working_region = Some(Rect::new(-10., 0., 60., 100.));
+        graph.primitives[0].output_region = Some(Rect::new(0., 10., 80., 90.));
+        graph.primitives[1].working_region = Some(Rect::new(30., 0., 100., 100.));
         let chain = LinearFilterChain::from_graphs(&[graph]).unwrap();
         assert_eq!(chain.source_region, Rect::new(0., 0., 60., 100.));
         assert_eq!(chain.steps[0].output_region, Rect::new(30., 10., 60., 90.));
