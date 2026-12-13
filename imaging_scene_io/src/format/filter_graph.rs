@@ -90,6 +90,7 @@ enum PrimitiveKindDto {
         #[serde(with = "FilterInputDef")]
         backdrop: filter::FilterInput,
         mode: Mix,
+        composite: bool,
     },
     ColorMatrix {
         #[serde(with = "FilterInputDef")]
@@ -152,6 +153,8 @@ enum PrimitiveKindDto {
         color: Color,
     },
     GaussianBlur {
+        #[serde(default)]
+        edge_mode: EdgeModeDto,
         #[serde(with = "FilterInputDef")]
         input: filter::FilterInput,
         std_deviation: Vec2,
@@ -208,10 +211,12 @@ impl PrimitiveKindDto {
                 source,
                 backdrop,
                 mode,
+                composite,
             } => Self::Blend {
                 source: *source,
                 backdrop: *backdrop,
                 mode: *mode,
+                composite: *composite,
             },
             FilterPrimitiveKind::ColorMatrix { input, matrix } => Self::ColorMatrix {
                 input: *input,
@@ -290,9 +295,11 @@ impl PrimitiveKindDto {
             },
             FilterPrimitiveKind::Flood { color } => Self::Flood { color: *color },
             FilterPrimitiveKind::GaussianBlur {
+                edge_mode,
                 input,
                 std_deviation,
             } => Self::GaussianBlur {
+                edge_mode: (*edge_mode).into(),
                 input: *input,
                 std_deviation: *std_deviation,
             },
@@ -357,10 +364,12 @@ impl PrimitiveKindDto {
                 source,
                 backdrop,
                 mode,
+                composite,
             } => FilterPrimitiveKind::Blend {
                 source: *source,
                 backdrop: *backdrop,
                 mode: *mode,
+                composite: *composite,
             },
             Self::ColorMatrix { input, matrix } => FilterPrimitiveKind::ColorMatrix {
                 input: *input,
@@ -439,9 +448,11 @@ impl PrimitiveKindDto {
             },
             Self::Flood { color } => FilterPrimitiveKind::Flood { color: *color },
             Self::GaussianBlur {
+                edge_mode,
                 input,
                 std_deviation,
             } => FilterPrimitiveKind::GaussianBlur {
+                edge_mode: (*edge_mode).into(),
                 input: *input,
                 std_deviation: *std_deviation,
             },

@@ -25,6 +25,89 @@ use std::sync::Arc;
 
 const SURFACE: Rect = Rect::new(0.0, 0.0, 16.0, 8.0);
 
+#[cfg(any(feature = "tiny_skia", feature = "skia"))]
+#[test]
+fn mirrored_convolution_samples_in_reverse_across_the_edge() {
+    use imaging::filter::EdgeMode;
+    // Sample two pixels to the right. At x=14 and x=15 the reflected
+    // coordinates are 15 and 14, distinguishing reflection from clamping.
+    let graph = FilterGraph {
+        region: SURFACE,
+        primitives: vec![FilterPrimitive {
+            region: None,
+            subregion: None,
+            color_space: FilterColorSpace::Srgb,
+            kind: FilterPrimitiveKind::ConvolveMatrix {
+                input: FilterInput::SourceGraphic,
+                order: [5, 1],
+                target: [2, 0],
+                kernel: vec![1., 0., 0., 0., 0.],
+                divisor: 1.,
+                bias: 0.,
+                edge_mode: EdgeMode::Mirror,
+                preserve_alpha: true,
+            },
+        }],
+        output: FilterInput::Result(FilterId(0)),
+    };
+    let mut scene = Scene::new();
+    Painter::new(&mut scene).with_group(GroupRef::new().with_filter_graph(&graph), |p| {
+        p.fill_rect(SURFACE, Color::BLACK);
+        p.fill_rect(Rect::new(15., 0., 16., 8.), Color::WHITE);
+    });
+    let check = |renderer: &mut dyn ImageRenderer| {
+        let image = renderer.render_source(&mut &scene, 16, 8).unwrap();
+        let row = &image.data.as_chunks::<4>().0[64..80];
+        assert_eq!(row[13], [255; 4]);
+        assert_eq!(row[14], [255; 4]);
+        assert_eq!(row[15], [0, 0, 0, 255]);
+    };
+    #[cfg(feature = "tiny_skia")]
+    check(&mut imaging_tiny_skia::TinySkiaRenderer::new());
+    #[cfg(feature = "skia")]
+    check(&mut imaging_skia::SkiaCpuRenderer::new());
+}
+
+#[cfg(feature = "tiny_skia")]
+#[test]
+fn blend_can_keep_just_the_source_contribution() {
+    let op = |kind| FilterPrimitive {
+        region: None,
+        subregion: Some(SURFACE),
+        color_space: FilterColorSpace::Srgb,
+        kind,
+    };
+    for (composite, alpha) in [(false, 128), (true, 255)] {
+        let graph = FilterGraph {
+            region: SURFACE,
+            primitives: vec![
+                op(FilterPrimitiveKind::Flood {
+                    color: Color::BLACK,
+                }),
+                op(FilterPrimitiveKind::Blend {
+                    source: FilterInput::SourceGraphic,
+                    backdrop: FilterInput::Result(FilterId(0)),
+                    mode: peniko::Mix::Multiply,
+                    composite,
+                }),
+            ],
+            output: FilterInput::Result(FilterId(1)),
+        };
+        let mut scene = Scene::new();
+        Painter::new(&mut scene).with_group(GroupRef::new().with_filter_graph(&graph), |p| {
+            p.fill_rect(SURFACE, Color::from_rgba8(255, 255, 255, 128));
+        });
+        let mut scene = imaging_scene_io::SceneArchive::capture(&scene, 16, 8)
+            .unwrap()
+            .to_scene()
+            .unwrap();
+        let image = imaging_tiny_skia::TinySkiaRenderer::new()
+            .render_source(&mut scene, 16, 8)
+            .unwrap();
+        assert_eq!(&image.data[..4], &[0, 0, 0, alpha]);
+    }
+}
+
 #[cfg(feature = "tiny_skia")]
 #[test]
 fn tiny_skia_tiles_the_natural_bounds_of_the_selected_result() {

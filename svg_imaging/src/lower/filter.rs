@@ -73,10 +73,11 @@ fn filter_input(input: Input) -> FilterInput {
 fn lower_kind(node: &svg_filter::Node<usvg::Group>, origin: Vec2) -> Option<FilterPrimitiveKind> {
     let input = |index| node.inputs.get(index).copied().map(filter_input);
     Some(match &node.primitive {
-        Primitive::Blend(fe) if !fe.no_composite => FilterPrimitiveKind::Blend {
+        Primitive::Blend(fe) => FilterPrimitiveKind::Blend {
             source: input(0)?,
             backdrop: input(1)?,
             mode: blend_mode(fe.mode),
+            composite: !fe.no_composite,
         },
         Primitive::ColorMatrix(fe) => FilterPrimitiveKind::ColorMatrix {
             input: input(0)?,
@@ -121,7 +122,7 @@ fn lower_kind(node: &svg_filter::Node<usvg::Group>, origin: Vec2) -> Option<Filt
                 kernel,
                 divisor: if divisor == 0.0 { 1.0 } else { divisor },
                 bias: f64::from(fe.bias),
-                edge_mode: edge_mode(fe.edge_mode)?,
+                edge_mode: edge_mode(fe.edge_mode),
                 preserve_alpha: fe.preserve_alpha,
             }
         }
@@ -150,12 +151,11 @@ fn lower_kind(node: &svg_filter::Node<usvg::Group>, origin: Vec2) -> Option<Filt
         Primitive::Flood(fe) => FilterPrimitiveKind::Flood {
             color: convert_color(fe.color, fe.opacity),
         },
-        Primitive::GaussianBlur(fe) if fe.edge_mode == svg_filter::EdgeMode::None => {
-            FilterPrimitiveKind::GaussianBlur {
-                input: input(0)?,
-                std_deviation: vector(fe.std_dev_x, fe.std_dev_y),
-            }
-        }
+        Primitive::GaussianBlur(fe) => FilterPrimitiveKind::GaussianBlur {
+            edge_mode: edge_mode(fe.edge_mode),
+            input: input(0)?,
+            std_deviation: vector(fe.std_dev_x, fe.std_dev_y),
+        },
         Primitive::Image(root) => FilterPrimitiveKind::Image {
             scene: lower_image(root, origin)?,
         },
@@ -195,10 +195,8 @@ fn lower_kind(node: &svg_filter::Node<usvg::Group>, origin: Vec2) -> Option<Filt
                 svg_filter::TurbulenceType::Turbulence => TurbulenceKind::Turbulence,
             },
         },
-        Primitive::Blend(_)
-        | Primitive::ConvolveMatrix(_)
+        Primitive::ConvolveMatrix(_)
         | Primitive::DiffuseLighting(_)
-        | Primitive::GaussianBlur(_)
         | Primitive::SpecularLighting(_) => return None,
     })
 }
@@ -225,13 +223,13 @@ fn convert_rect(rect: svg_filter::Rect) -> Rect {
     Rect::new(x, y, x + f64::from(rect.width), y + f64::from(rect.height))
 }
 
-fn edge_mode(mode: svg_filter::EdgeMode) -> Option<EdgeMode> {
-    Some(match mode {
+fn edge_mode(mode: svg_filter::EdgeMode) -> EdgeMode {
+    match mode {
         svg_filter::EdgeMode::None => EdgeMode::None,
         svg_filter::EdgeMode::Duplicate => EdgeMode::Duplicate,
         svg_filter::EdgeMode::Wrap => EdgeMode::Wrap,
-        svg_filter::EdgeMode::Mirror => return None,
-    })
+        svg_filter::EdgeMode::Mirror => EdgeMode::Mirror,
+    }
 }
 
 fn blend_mode(mode: svg_filter::BlendMode) -> Mix {

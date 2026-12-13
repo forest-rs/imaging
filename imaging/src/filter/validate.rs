@@ -288,6 +288,7 @@ mod tests {
                     subregion: Some(region),
                     color_space: FilterColorSpace::Srgb,
                     kind: FilterPrimitiveKind::GaussianBlur {
+                        edge_mode: EdgeMode::None,
                         input: FilterInput::SourceAlpha,
                         std_deviation: Vec2::new(1.0, 2.0),
                     },
@@ -363,6 +364,7 @@ mod tests {
                 preserve_alpha: false,
             },
             FilterPrimitiveKind::GaussianBlur {
+                edge_mode: EdgeMode::None,
                 input: FilterInput::SourceGraphic,
                 std_deviation: Vec2::new(-1.0, 1.0),
             },

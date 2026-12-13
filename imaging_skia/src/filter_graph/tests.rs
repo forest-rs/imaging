@@ -22,6 +22,32 @@ fn srgb(kind: FilterPrimitiveKind) -> FilterPrimitive {
     }
 }
 
+#[test]
+fn blur_extends_the_input_subregion_before_sampling() {
+    for edge_mode in [EdgeMode::Duplicate, EdgeMode::Wrap, EdgeMode::Mirror] {
+        let graph = FilterGraph {
+            region: REGION,
+            primitives: vec![
+                FilterPrimitive {
+                    subregion: Some(Rect::new(4., 0., 12., 16.)),
+                    ..srgb(FilterPrimitiveKind::Flood {
+                        color: Color::WHITE,
+                    })
+                },
+                srgb(FilterPrimitiveKind::GaussianBlur {
+                    input: result(0),
+                    std_deviation: Vec2::new(2., 2.),
+                    edge_mode,
+                }),
+            ],
+            output: result(1),
+        };
+        let scene = filtered_scene(&graph, |_| {});
+        let image = SkiaCpuRenderer::new().render_scene(&scene, 16, 16).unwrap();
+        assert_pixel(&image, 3, 8, [255; 4], 1);
+    }
+}
+
 fn result(index: usize) -> FilterInput {
     FilterInput::Result(FilterId(index))
 }

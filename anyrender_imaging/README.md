@@ -41,10 +41,9 @@ for each one before finishing.
   foreground blur support from the selected renderer.
 - Foreground and backdrop graphs cover all 16 `AnyRender` primitive families. When filters
   have different regions, inputs are cropped before the next effect samples them.
-  Blur and drop shadow require transparent edges, lighting requires unit
-  kernel spacing, and convolution excludes mirrored edges. Turbulence seeds
-  must fit in a signed 32-bit integer after truncation. Background and paint
-  inputs return an error. Renderer support for the
+  Drop shadows require transparent edges and lighting requires unit kernel
+  spacing. Turbulence seeds must fit in a signed 32-bit integer after truncation.
+  Background and paint inputs return an error. Renderer support for the
   resulting scene is separate.
 - Renderer-owned resources, custom paints and even-odd glyph fills return
   errors. `AnyRender` itself replaces custom paints with transparent paint

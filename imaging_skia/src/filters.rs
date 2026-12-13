@@ -34,6 +34,7 @@ fn build_filter_chain(filters: &[Filter]) -> Option<sk::ImageFilter> {
                     imaging::filter::EdgeMode::None => sk::TileMode::Decal,
                     imaging::filter::EdgeMode::Duplicate => sk::TileMode::Clamp,
                     imaging::filter::EdgeMode::Wrap => sk::TileMode::Repeat,
+                    imaging::filter::EdgeMode::Mirror => sk::TileMode::Mirror,
                 };
                 image_filters::blur(sigma, tile_mode, current, None)?
             }

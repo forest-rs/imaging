@@ -818,6 +818,7 @@ fn filter_to_vello(filter: Filter) -> Result<VelloFilter, Error> {
                     imaging::filter::EdgeMode::None => EdgeMode::None,
                     imaging::filter::EdgeMode::Duplicate => EdgeMode::Duplicate,
                     imaging::filter::EdgeMode::Wrap => EdgeMode::Wrap,
+                    imaging::filter::EdgeMode::Mirror => EdgeMode::Mirror,
                 },
             }
         }
