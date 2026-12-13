@@ -42,8 +42,8 @@ impl Backend {
     pub(super) fn render_png(
         self,
         mut scene: &Scene,
-        width: u16,
-        height: u16,
+        width: u32,
+        height: u32,
         input: &Path,
         output: &Path,
     ) -> Result<(), String> {
@@ -64,22 +64,22 @@ impl Backend {
                 .render_scene(scene, width, height)
                 .map_err(|error| format!("Skia CPU failed to render scene: {error}")),
             Self::TinySkia => TinySkiaRenderer::new()
-                .render_scene(scene, width.into(), height.into())
+                .render_scene(scene, width, height)
                 .map_err(|error| format!("TinySkia failed to render scene: {error}")),
             Self::VelloCpu => VelloCpuRenderer::default()
-                .render_scene(scene, width.into(), height.into())
+                .render_scene(scene, width, height)
                 .map_err(|error| format!("Vello CPU failed to render scene: {error}")),
             Self::VelloGpu => {
                 let gpu = pollster::block_on(imaging_wgpu::request_headless_device())
                     .map_err(|err| format!("Vello GPU initialization failed: {err}"))?;
                 let limit = gpu.device.limits().max_texture_dimension_2d;
-                if u32::from(width.max(height)) > limit {
+                if width.max(height) > limit {
                     return Err(format!(
                         "Vello GPU target {width}×{height} exceeds the device limit of {limit} pixels per side"
                     ));
                 }
                 VelloGpuRenderer::new(gpu.device, gpu.queue)
-                    .render_source(&mut scene, width.into(), height.into())
+                    .render_source(&mut scene, width, height)
                     .map_err(|err| format!("Vello GPU failed to render scene: {err}"))
             }
         }?;

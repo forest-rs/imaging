@@ -701,7 +701,7 @@ fn transformed_glyph_outline_is_stroked_in_run_space() {
     apply_stroke_style(&mut paint, &stroke);
 
     let mut renderer = SkiaCpuRenderer::new();
-    renderer.resize(112, 112);
+    renderer.resize(112, 112).unwrap();
     renderer
         .surface
         .canvas()
@@ -1067,4 +1067,26 @@ fn gpu_renderer_render_source_texture_returns_independent_texture() {
     )
     .unwrap();
     assert_solid_rgba_image(&image, [0xff, 0x00, 0x00, 0xff]);
+}
+
+#[test]
+fn invalid_frame_sizes_leave_renderer_and_image_usable() {
+    let scene = Scene::new();
+    let mut renderer = SkiaCpuRenderer::new();
+    let mut image = RgbaImage::new(1, 1);
+    for (w, h) in [(0, 1), (1, 0), (32768, 32768), (u32::MAX, 1)] {
+        let failure = renderer.render_scene(&scene, w, h).unwrap_err();
+        assert!(matches!(failure.error, Error::Target(_)));
+        assert!(
+            renderer
+                .render_scene_into(&scene, w, h, &mut image)
+                .is_err()
+        );
+        assert_eq!((image.width, image.height), (1, 1));
+    }
+    renderer
+        .render_scene_into(&scene, 3, 2, &mut image)
+        .unwrap();
+    assert_eq!((image.width, image.height), (3, 2));
+    assert_eq!(image.data, [0; 24]);
 }

@@ -315,6 +315,21 @@ impl core::fmt::Display for ImageTargetError {
 
 impl core::error::Error for ImageTargetError {}
 
+/// Check that a nonempty RGBA8 render target fits in an [`RgbaImage`].
+///
+/// This checks the byte count before allocation. Individual renderers can
+/// impose smaller limits, for example the maximum size of a GPU texture.
+pub fn validate_rgba8_size(width: u32, height: u32) -> Result<(), ImageTargetError> {
+    if width == 0 || height == 0 {
+        return Err(ImageTargetError::InvalidTarget(
+            "render dimensions must be nonzero",
+        ));
+    }
+    crate::checked_rgba_image_len(width, height)
+        .map(|_| ())
+        .ok_or(ImageTargetError::DimensionsTooLarge)
+}
+
 /// Pixel format for caller-owned image buffers consumed by [`ImageRenderer`].
 ///
 /// Formats ending in `Srgb` request sRGB-encoded color channels. Other formats
@@ -506,9 +521,7 @@ pub trait ImageRenderer {
         width: u32,
         height: u32,
     ) -> Result<RgbaImage, ImageRendererError> {
-        crate::checked_rgba_image_len(width, height).ok_or(ImageRendererError::Target(
-            ImageTargetError::DimensionsTooLarge,
-        ))?;
+        validate_rgba8_size(width, height).map_err(ImageRendererError::Target)?;
         let mut image = RgbaImage::new(width, height);
         self.render_source_into(source, ImageBufferTarget::from_rgba_image(&mut image))?;
         Ok(image)

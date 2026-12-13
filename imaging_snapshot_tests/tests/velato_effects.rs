@@ -73,7 +73,7 @@ fn record(composition: &velato::Composition, frame: f64, transform: Affine) -> S
 
 fn render(scene: &Scene) -> RgbaImage {
     SkiaCpuRenderer::new()
-        .render_scene(scene, SIZE, SIZE)
+        .render_scene(scene, SIZE.into(), SIZE.into())
         .unwrap()
 }
 

@@ -188,18 +188,19 @@ impl SerializeConfig {
 ///
 /// A frame must have nonzero dimensions that fit in `u16` and at most 128 Mi pixels.
 /// The pixel budget bounds the output image and the renderer's backing surface.
-pub fn replay_dimensions(width: u32, height: u32) -> Result<(u16, u16), SceneArchiveError> {
+pub fn replay_dimensions(width: u32, height: u32) -> Result<(u32, u32), SceneArchiveError> {
     const MAX_PIXELS: u64 = 128 * 1024 * 1024;
 
     let invalid = || SceneArchiveError::InvalidFrameSize { width, height };
     let pixel_count = u64::from(width) * u64::from(height);
-    if pixel_count == 0 || pixel_count > MAX_PIXELS {
+    if pixel_count == 0
+        || pixel_count > MAX_PIXELS
+        || width > u32::from(u16::MAX)
+        || height > u32::from(u16::MAX)
+    {
         return Err(invalid());
     }
-    Ok((
-        u16::try_from(width).map_err(|_| invalid())?,
-        u16::try_from(height).map_err(|_| invalid())?,
-    ))
+    Ok((width, height))
 }
 
 impl SceneArchive {

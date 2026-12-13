@@ -56,7 +56,7 @@ fn main() {
                 let mut checksum = 0_u64;
                 for _ in 0..loops {
                     let image = renderer
-                        .render_scene(&scene, DEFAULT_WIDTH, DEFAULT_HEIGHT)
+                        .render_scene(&scene, DEFAULT_WIDTH.into(), DEFAULT_HEIGHT.into())
                         .expect("render image");
                     checksum = checksum.wrapping_add(image_checksum(&image.data));
                 }

@@ -177,6 +177,7 @@ impl<'renderer, 'target> TinySkiaRender<'renderer, 'target> {
         renderer: &'renderer mut TinySkiaRenderer,
         target: CpuBufferTarget<'target>,
     ) -> Result<Self> {
+        imaging::render::validate_rgba8_size(target.width, target.height).map_err(Error::Target)?;
         if target.format == CpuBufferFormat::RGBA8_OPAQUE
             && target.bytes_per_row == target.width as usize * 4
         {
@@ -202,13 +203,16 @@ impl TinySkiaRenderer {
         }
     }
 
-    /// Create the default CPU renderer.
-    pub fn new_with_size(_width: u32, _height: u32) -> Result<Self> {
+    /// Validate the intended frame size and create a renderer. The first render
+    /// allocates the pixels, and subsequent frames can use different sizes.
+    pub fn new_with_size(width: u32, height: u32) -> Result<Self> {
+        imaging::render::validate_rgba8_size(width, height).map_err(Error::Target)?;
         Ok(Self::new())
     }
 
     /// Create a render session backed by an internal tiny-skia pixmap.
     pub fn begin(&mut self, width: u32, height: u32) -> Result<TinySkiaRender<'_, 'static>> {
+        imaging::render::validate_rgba8_size(width, height).map_err(Error::Target)?;
         let mut render = TinySkiaRender::new(self, Layer::new_root(width, height)?);
         render.clear_root_layer();
         Ok(render)
@@ -261,12 +265,12 @@ impl TinySkiaRenderer {
         width: u32,
         height: u32,
     ) -> Result<RgbaImage> {
-        let mut image = RgbaImage::new(width, height);
+        let mut image = RgbaImage::new(0, 0);
         self.render_source_into(source, width, height, &mut image)?;
         Ok(image)
     }
 
-    /// Render a recorded scene into an RGBA8 image (opaque alpha).
+    /// Render a recorded scene into an RGBA8 image (unpremultiplied alpha).
     pub fn render_scene_into(
         &mut self,
         scene: &Scene,
@@ -278,7 +282,7 @@ impl TinySkiaRenderer {
         self.render_source_into(&mut source, width, height, image)
     }
 
-    /// Render a recorded scene and return an RGBA8 image (opaque alpha).
+    /// Render a recorded scene and return an RGBA8 image (unpremultiplied alpha).
     pub fn render_scene(&mut self, scene: &Scene, width: u32, height: u32) -> Result<RgbaImage> {
         let mut source = scene;
         self.render_source(&mut source, width, height)
@@ -304,6 +308,8 @@ impl ImageRenderer for TinySkiaRenderer {
             .validate()
             .map_err(Error::InvalidSource)
             .map_err(map_image_renderer_error)?;
+        imaging::render::validate_rgba8_size(target.width, target.height)
+            .map_err(ImageRendererError::Target)?;
         let width_bytes = usize_from_u32(target.width) * 4;
         if target.bytes_per_row < width_bytes {
             return Err(ImageRendererError::Target(ImageTargetError::InvalidTarget(
@@ -313,7 +319,9 @@ impl ImageRenderer for TinySkiaRenderer {
         let required_len = target
             .bytes_per_row
             .checked_mul(usize_from_u32(target.height))
-            .expect("image target byte length should fit in usize");
+            .ok_or(ImageRendererError::Target(
+                ImageTargetError::InvalidTargetBuffer,
+            ))?;
         if target.data.len() < required_len {
             return Err(ImageRendererError::Target(ImageTargetError::InvalidTarget(
                 "image target buffer is too small for the requested dimensions",
@@ -339,6 +347,7 @@ impl ImageRenderer for TinySkiaRenderer {
 
 fn map_image_renderer_error(error: Error) -> ImageRendererError {
     match error {
+        Error::Target(error) => ImageRendererError::Target(error),
         Error::InvalidSource(error) => {
             ImageRendererError::Content(RenderContentError::InvalidSource(error))
         }
@@ -363,6 +372,7 @@ fn map_image_renderer_error(error: Error) -> ImageRendererError {
 impl TinySkiaRenderer {
     /// Validate whether the renderer can draw directly into the provided target shape.
     pub fn supports_target_info(target: &CpuBufferTargetInfo) -> Result<()> {
+        imaging::render::validate_rgba8_size(target.width, target.height).map_err(Error::Target)?;
         if target.format == CpuBufferFormat::RGBA8_OPAQUE
             && target.bytes_per_row == usize_from_u32(target.width) * 4
         {

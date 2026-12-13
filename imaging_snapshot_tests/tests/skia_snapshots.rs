@@ -19,7 +19,7 @@ fn render_case(case: &dyn imaging_snapshot_tests::cases::SnapshotCase) -> imagin
     let scene = build_scene(case, w, h);
     let mut renderer = SkiaCpuRenderer::new();
     renderer
-        .render_scene(&scene, width, height)
+        .render_scene(&scene, width.into(), height.into())
         .expect("render image")
 }
 

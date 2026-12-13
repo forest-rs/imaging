@@ -54,6 +54,8 @@ type Result<T, E = Error> = core::result::Result<T, E>;
 pub enum Error {
     /// The source failed shared paint validation.
     InvalidSource(ValidateError),
+    /// The image target dimensions are invalid.
+    Target(ImageTargetError),
     /// The caller-provided buffer format is not supported by this renderer.
     UnsupportedTargetFormat,
     /// The caller-provided buffer shape is not large enough for the target dimensions.
@@ -74,6 +76,7 @@ impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InvalidSource(err) => core::fmt::Display::fmt(err, f),
+            Self::Target(err) => core::fmt::Display::fmt(err, f),
             Self::UnsupportedTargetFormat => {
                 core::fmt::Display::fmt(&ImageTargetError::UnsupportedTargetFormat, f)
             }
@@ -97,6 +100,7 @@ impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::InvalidSource(error) => Some(error),
+            Self::Target(error) => Some(error),
             Self::Pattern(error) => Some(error),
             _ => None,
         }

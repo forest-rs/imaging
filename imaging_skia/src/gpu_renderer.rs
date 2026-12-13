@@ -63,6 +63,14 @@ pub struct SkiaRenderer {
 
 #[cfg(feature = "gpu")]
 impl SkiaGpuRendererState {
+    fn check_extent(&self, width: u32, height: u32) -> Result<(), Error> {
+        imaging::render::validate_rgba8_size(width, height).map_err(Error::Target)?;
+        if width.max(height) > self.device.limits().max_texture_dimension_2d {
+            return Err(Error::Target(ImageTargetError::DimensionsTooLarge));
+        }
+        Ok(())
+    }
+
     fn checked_texture_size(texture: &wgpu::Texture) -> Result<(u32, u32), Error> {
         if texture.dimension() != wgpu::TextureDimension::D2 {
             return Err(Error::InvalidGpuTextureTarget(
@@ -279,6 +287,9 @@ impl TextureRenderer for SkiaRenderer {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, TextureRendererError> {
+        self.state
+            .check_extent(width, height)
+            .map_err(map_texture_renderer_error)?;
         let texture = ScratchTexture::new(
             &self.state.device,
             width,
@@ -335,6 +346,7 @@ impl SkiaRenderer {
         height: u32,
         image: &mut RgbaImage,
     ) -> Result<(), Error> {
+        self.state.check_extent(width, height)?;
         let scratch = self.scratch_texture(width, height);
         self.state
             .render_picture_to_texture_for_readback(picture, &scratch)?;
@@ -367,7 +379,7 @@ impl SkiaRenderer {
         width: u32,
         height: u32,
     ) -> Result<RgbaImage, Error> {
-        let mut image = RgbaImage::new(width, height);
+        let mut image = RgbaImage::new(0, 0);
         self.render_picture_into(picture, width, height, &mut image)?;
         Ok(image)
     }
@@ -384,6 +396,9 @@ impl ImageRenderer for SkiaRenderer {
         source: &mut dyn RenderSource,
         target: ImageBufferTarget<'_>,
     ) -> Result<(), ImageRendererError> {
+        self.state
+            .check_extent(target.width, target.height)
+            .map_err(map_image_renderer_error)?;
         let texture_format = wgpu_texture_format_for_image_buffer_format(target.format)
             .map_err(map_image_renderer_error)?;
         let picture = encode_source_to_picture(
@@ -461,7 +476,11 @@ fn map_texture_renderer_error(error: Error) -> TextureRendererError {
         Error::UnsupportedGlyphTransform => {
             TextureRendererError::Unsupported(RenderUnsupportedError::Glyph)
         }
-        Error::Internal("render width too large" | "render height too large") => {
+        Error::Target(ImageTargetError::InvalidTarget(message)) => {
+            TextureRendererError::Target(TextureTargetError::InvalidTarget(message))
+        }
+        Error::Target(ImageTargetError::DimensionsTooLarge)
+        | Error::Internal("render width too large" | "render height too large") => {
             TextureRendererError::Target(TextureTargetError::DimensionsTooLarge)
         }
         Error::UnsupportedGpuTextureFormat => {
