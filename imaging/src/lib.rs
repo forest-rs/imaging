@@ -119,6 +119,7 @@ mod paint;
 mod painter;
 pub mod record;
 pub mod render;
+mod text;
 pub mod validation;
 
 pub use brush::{Brush, BrushRef, ImageBrush, ImageBrushRef, Pattern};
@@ -133,6 +134,7 @@ pub use painter::{FillBuilder, GlyphRunBuilder, PaintShape, Painter, StrokeBuild
 pub use render::{
     ImageBufferFormat, ImageBufferTarget, ImageRenderer, ImageRendererError, RenderSource,
 };
+pub use text::{GlyphText, GlyphTextRef, TextCluster, TextDirection};
 
 pub use kurbo;
 pub use peniko;

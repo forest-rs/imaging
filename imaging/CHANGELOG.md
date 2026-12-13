@@ -14,6 +14,12 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 
 ### Added
 
+- Attach optional logical text and cluster mappings with `GlyphRunBuilder::source_text`.
+  Pass `GlyphTextRef::new(text, direction, clusters)` to borrow slices during painting
+  or `&GlyphText` to reuse a prepared mapping. Captures preserve supplied text by default.
+  Add `source_text: None` to existing `GlyphRun` and `GlyphRunRef` literals.
+  Builder calls and constructor calls need no changes.
+
 - Use `Painter::replay_transformed` to place recorded content within a painter scope
   and `GroupRef::opacity` to fade a group as a whole. Existing calls need no changes.
 

@@ -592,3 +592,118 @@ fn links_draws_to_nested_contexts_and_restores_the_parent() {
         .collect();
     assert_eq!(draws, [(2, 0, Some(1)), (4, 1, Some(0)), (6, 2, None)]);
 }
+
+#[test]
+fn source_text_survives_transformed_replay_and_nested_captures_by_default() {
+    use imaging::{GlyphText, Pattern, TextCluster, TextDirection};
+    use imaging_scene_io::ArchivedDrawKind;
+
+    let source = GlyphText::new(
+        "שָם",
+        TextDirection::RightToLeft,
+        [
+            TextCluster {
+                bytes: 4,
+                glyphs: 2,
+            },
+            TextCluster {
+                bytes: 2,
+                glyphs: 1,
+            },
+        ],
+    );
+    let mut original = record::Scene::new();
+    Painter::new(&mut original)
+        .glyphs(&sample_font(), Color::BLACK)
+        .source_text(&source)
+        .fill_glyphs(
+            [record::Glyph {
+                id: 1,
+                x: 0.,
+                y: 8.,
+            }; 3],
+        );
+    let mut scene = record::Scene::new();
+    scene.append_transformed(&original, Affine::translate((10., 4.)));
+    let area = Rect::new(0., 0., 32., 16.);
+    Painter::new(&mut scene).fill_rect(area, &Pattern::new(original, area));
+    let record::Draw::GlyphRun(run) = &scene.draws()[0] else {
+        panic!()
+    };
+    assert_eq!(run.source_text.as_ref(), Some(&source));
+    assert!(core::ptr::eq(
+        run.source_text.as_ref().unwrap().text(),
+        source.text()
+    ));
+    let drawing = SceneArchive::from_scene(&scene).unwrap();
+    let restored = drawing.to_scene().unwrap();
+    let record::Draw::GlyphRun(restored_run) = &restored.draws()[0] else {
+        panic!()
+    };
+    assert_eq!(restored_run.source_text.as_ref(), Some(&source));
+
+    for keep in [false, true] {
+        let archive = if keep {
+            SceneArchive::capture(&scene, 32, 16).unwrap()
+        } else {
+            SerializeConfig::new()
+                .with_source_text(false)
+                .capture(&scene, 32, 16)
+                .unwrap()
+        };
+        let mut bytes = Cursor::new(Vec::new());
+        archive.write_to(&mut bytes).unwrap();
+        bytes.set_position(0);
+        let archive = SceneArchive::read_from(bytes).unwrap();
+        assert_eq!(archive.frame_size(), Some([32, 16]));
+        let mut count = 0;
+        for draw in archive.draws() {
+            if let ArchivedDrawKind::GlyphRun { source_text, .. } = draw.kind {
+                count += 1;
+                assert_eq!(source_text, keep.then_some(&source));
+            }
+        }
+        assert_eq!(count, 2);
+        let rebuilt = archive.to_scene().unwrap();
+        let record::Draw::GlyphRun(run) = &rebuilt.draws()[0] else {
+            panic!()
+        };
+        assert_eq!(run.source_text.as_ref(), keep.then_some(&source));
+        // Reloading a font allocates a fresh blob ID. Compare portable contents.
+        let recaptured = SceneArchive::capture(&rebuilt, 32, 16).unwrap();
+        assert_eq!(archive, recaptured);
+    }
+}
+
+#[test]
+fn invalid_mapping_is_rejected_in_its_context_even_when_omitted() {
+    let mut scene = record::Scene::new();
+    let source = imaging::GlyphText::new(
+        "ffi",
+        imaging::TextDirection::LeftToRight,
+        [imaging::TextCluster {
+            bytes: 3,
+            glyphs: 1,
+        }],
+    );
+    Painter::new(&mut scene).with_context("title", None, |p| {
+        p.glyphs(&sample_font(), Color::BLACK)
+            .source_text(&source)
+            .fill_glyphs(
+                [record::Glyph {
+                    id: 1,
+                    x: 0.,
+                    y: 8.,
+                }; 2],
+            );
+    });
+    let err = scene.validate().unwrap_err();
+    assert!(err.to_string().contains("title"));
+    assert!(err.to_string().contains("GlyphRun::source_text"));
+    assert!(
+        SerializeConfig::new()
+            .with_source_text(false)
+            .capture(&scene, 32, 16)
+            .is_err()
+    );
+}
