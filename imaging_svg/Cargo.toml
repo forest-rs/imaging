@@ -1,0 +1,21 @@
+[package]
+name = "imaging_svg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Export Imaging scenes as self-contained vector SVG documents"
+keywords = ["graphics", "rendering", "imaging", "svg"]
+categories = ["graphics", "rendering"]
+readme = "README.md"
+
+[dependencies]
+base64 = "0.23.1"
+image = { features = ["png"], workspace = true }
+imaging = { features = ["std"], workspace = true }
+skrifa = "0.50.0"
+xmlwriter = "0.1.0"
+
+[lints]
+workspace = true

@@ -1,0 +1,42 @@
+# Imaging SVG
+
+<!-- cargo-rdme start -->
+
+Export a recorded Imaging scene as a self-contained SVG document.
+
+[`to_svg`] keeps paths, gradients, masks and supported filters as SVG primitives.
+It outlines positioned glyphs and embeds raster images in PNG format. The output needs
+no installed fonts. Glyph outlines are unhinted and text cannot be selected.
+Unsupported operations return a contextual error before any output is published.
+
+Strokes and stroke clips become filled outlines. Solid colors and gradient stops
+use 8-bit sRGB channels. Viewers can differ in antialiasing, interpolation,
+image sampling, mask color spaces and support for SVG 2 and CSS blend modes.
+This exporter targets visual reuse. Keep the original scene to edit or replay it.
+
+Backdrop filters, filter graphs, sweep gradients, reflected image sampling,
+live external images, color glyphs and synthetic emboldening are unsupported.
+Clamped image fills can require embedding extra edge pixels. Export rejects
+padding that would add more than 16 MiB of uncompressed pixels to one image.
+
+```rust
+use imaging::{Painter, kurbo::Rect, peniko::Color, record::Scene};
+
+let mut scene = Scene::new();
+Painter::new(&mut scene).fill_rect(Rect::new(0., 0., 20., 10.), Color::BLACK);
+let svg = imaging_svg::to_svg(&scene, 20, 10)?;
+```
+
+<!-- cargo-rdme end -->
+
+## Export a capture
+
+```sh
+cargo run -p imaging_cli -- export-svg test_assets/archives/showcase.imgscene showcase.svg
+```
+
+For the reverse direction, use [svg_imaging](../svg_imaging/).
+
+## License
+
+Licensed under either Apache-2.0 or MIT at your option.

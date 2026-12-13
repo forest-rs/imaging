@@ -14,6 +14,7 @@ env:
   RUST_MIN_VER_PKGS: >-
     -p imaging
     -p imaging_skia
+    -p imaging_svg
     -p imaging_tiny_skia
     -p velato_imaging
     -p imaging_vello
@@ -29,6 +30,7 @@ env:
     --exclude imaging_conformance
     --exclude imaging_skia
     --exclude imaging_snapshot_tests
+    --exclude imaging_svg
     --exclude imaging_vello
     --exclude imaging_vello_gpu
     --exclude imaging_vello_hybrid
