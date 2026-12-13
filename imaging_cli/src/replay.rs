@@ -20,6 +20,7 @@ pub(super) const EXPORT_HELP: &str = "\
 Usage: imaging export-svg <archive.imgscene> [<width> <height>] <output.svg>
 
 Export a self-contained SVG with outlined glyphs and embedded PNG images.
+Captured source text appears in plain text in the SVG's aria-label attributes.
 Supply dimensions to override the viewport or to export a drawing-only archive.";
 
 pub(super) fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {

@@ -30,6 +30,67 @@ fn run(command: &str, input: &Path, output: &Path) {
 }
 
 #[test]
+fn source_text_labels_outlines_without_changing_pixels() {
+    use imaging::{
+        GlyphText, Painter, TextCluster, TextDirection,
+        peniko::{Blob, Color, FontData},
+        record::{Glyph, Scene},
+    };
+    use imaging_scene_io::SerializeConfig;
+
+    // Noto Serif at 48 px. The second glyph is the ffi ligature.
+    let data = include_bytes!("../../test_assets/fonts/NotoSerif-Regular.ttf");
+    let font = FontData::new(Blob::from(data.to_vec()), 0);
+    let source = GlyphText::new(
+        "office",
+        TextDirection::LeftToRight,
+        [1, 3, 1, 1].map(|bytes| TextCluster { bytes, glyphs: 1 }),
+    );
+    let mut scene = Scene::new();
+    Painter::new(&mut scene)
+        .glyphs(&font, Color::BLACK)
+        .font_size(48.)
+        .source_text(&source)
+        .fill_glyphs(
+            [(82, 4.), (2170, 32.), (70, 80.), (72, 104.)].map(|(id, x)| Glyph { id, x, y: 52. }),
+        );
+
+    let input = std::env::temp_dir().join(format!("imaging-label-{}.imgscene", std::process::id()));
+    let svg = input.with_extension("svg");
+    let png = input.with_extension("png");
+    let render = |include| {
+        let config = if include {
+            SerializeConfig::new()
+        } else {
+            SerializeConfig::new().with_source_text(false)
+        };
+        config
+            .capture(&scene, 144, 64)
+            .unwrap()
+            .write_to(fs::File::create(&input).unwrap())
+            .unwrap();
+        run("export-svg", &input, &svg);
+        let xml = fs::read_to_string(&svg).unwrap();
+        let document = usvg::roxmltree::Document::parse(&xml).unwrap();
+        let path = document
+            .descendants()
+            .find(|n| n.has_tag_name("path"))
+            .unwrap();
+        assert_eq!(path.attribute("aria-label"), include.then_some("office"));
+        assert_eq!(path.attribute("direction"), include.then_some("ltr"));
+        assert!(!xml.contains("<text"));
+        run("render-svg", &svg, &png);
+        image::open(&png).unwrap().into_rgba8()
+    };
+    let labeled = render(true);
+    assert!(labeled.pixels().any(|p| p[3] != 0));
+    assert_eq!(labeled, render(false));
+    for file in [input, svg, png] {
+        fs::remove_file(file).unwrap();
+    }
+}
+
+#[test]
 fn export_and_render_bundled_captures() {
     for name in ["showcase", "overstory-dashboard"] {
         let input = archive(name);
