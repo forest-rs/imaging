@@ -13,7 +13,7 @@
 //!
 //! Masks use native Skia layers on raster canvases, GPU canvases, and recorded pictures.
 //! The rendered mask's alpha or luminance modulates the filtered content before compositing.
-//! Filter graphs use native Skia image filters. The group transform places the filter region
+//! Foreground and backdrop graphs use native Skia image filters. The group transform places the filter region
 //! and primitives, and the graph output is applied before the group mask and isolated clip.
 //! Configurations Skia cannot represent return [`Error::UnsupportedFilter`].
 //!

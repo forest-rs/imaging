@@ -366,7 +366,7 @@ pub struct Group {
     pub filters: FilterEffects,
     /// Filters applied to parent-layer pixels at the start of this group.
     /// See [`GroupRef::with_backdrop_filters`] for sampling and clipping behavior.
-    pub backdrop_filters: Vec<crate::Filter>,
+    pub backdrop_filters: FilterEffects,
     /// Maps foreground and backdrop filter coordinates to the destination.
     ///
     /// Defaults to identity. Transformed replay prefixes this transform along with the content.
@@ -383,7 +383,7 @@ impl Default for Group {
             clip: None,
             mask: None,
             filters: FilterEffects::default(),
-            backdrop_filters: Vec::new(),
+            backdrop_filters: FilterEffects::default(),
             filter_transform: Affine::IDENTITY,
             composite: Composite::default(),
         }
@@ -580,12 +580,12 @@ impl Scene {
                 let mask_has_external_images = group.mask.as_ref().is_some_and(|mask| {
                     self.mask(mask.mask).scene.has_external_images()
                 });
-                mask_has_external_images || match &group.filters {
+                mask_has_external_images || [&group.filters, &group.backdrop_filters].into_iter().any(|effects| match effects {
                     FilterEffects::Chain(_) => false,
                     FilterEffects::Graph(graph) => graph.primitives.iter().any(|primitive| {
                         matches!(&primitive.kind, FilterPrimitiveKind::Image { scene } if scene.has_external_images())
                     }),
-                }
+                })
             }
             _ => false,
         })
@@ -1007,6 +1007,12 @@ mod tests {
             }],
             output: FilterInput::Result(FilterId(0)),
         };
+        let mut backdrop = Scene::new();
+        Painter::new(&mut backdrop)
+            .with_group(GroupRef::new().with_backdrop_filter_graph(&graph), |_| {});
+        assert!(backdrop.has_external_images());
+        assert_eq!(backdrop.validate(), Ok(()));
+
         let mut source = Scene::new();
         let local = Affine::translate((10.0, 3.0));
         Painter::new(&mut source).with_group(

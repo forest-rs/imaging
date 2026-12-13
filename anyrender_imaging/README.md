@@ -39,12 +39,12 @@ for each one before finishing.
   sRGB. Nested masks, patterns and filter images share a depth limit of 32.
 - Box shadows use `AnyRender`'s spread geometry. Blurred shadows require
   foreground blur support from the selected renderer.
-- Foreground graphs cover all 16 `AnyRender` primitive families. When filters
+- Foreground and backdrop graphs cover all 16 `AnyRender` primitive families. When filters
   have different regions, inputs are cropped before the next effect samples them.
   Blur and drop shadow require transparent edges, lighting requires unit
   kernel spacing, and convolution excludes mirrored edges. Turbulence seeds
   must fit in a signed 32-bit integer after truncation. Background and paint
-  inputs and backdrop filters return an error. Renderer support for the
+  inputs return an error. Renderer support for the
   resulting scene is separate.
 - Renderer-owned resources, custom paints and even-odd glyph fills return
   errors. `AnyRender` itself replaces custom paints with transparent paint

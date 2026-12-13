@@ -127,6 +127,59 @@ fn check_filter(scene: imaging::record::Scene, assert_row: impl Fn(&[[u8; 4]])) 
     check(&mut imaging_skia::SkiaCpuRenderer::new());
 }
 
+#[cfg(feature = "skia")]
+#[test]
+fn backdrop_graph_samples_the_parent_before_the_group_clip() {
+    use anyrender_imaging::anyrender::{Filter, filters::FilterEffect};
+    let area = Rect::new(0., 0., 32., 16.);
+    let mut source = Scene::new();
+    let fill = |scene: &mut Scene, rect, color| {
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            color,
+            None,
+            &rect,
+            AntiAliasing::Enabled,
+        );
+    };
+    fill(&mut source, area, Color::BLACK);
+    fill(&mut source, Rect::new(0., 0., 8., 16.), Color::WHITE);
+    let graph = Filter::linear_list(
+        [
+            FilterEffect::Offset(kurbo::Vec2::new(12., 0.)),
+            FilterEffect::invert(1.),
+        ],
+        area,
+    );
+    source.push_layer(
+        Fill::NonZero,
+        Mix::Normal,
+        1.,
+        Affine::IDENTITY,
+        &Rect::new(12., 0., 28., 16.),
+        None,
+        Some(graph.into()),
+    );
+    let red = Color::from_rgb8(255, 0, 0);
+    fill(&mut source, Rect::new(16., 0., 20., 16.), red);
+    source.pop_layer();
+    let scene = from_scene(&source).unwrap();
+    let mut replay = SceneArchive::capture(&scene, 32, 16)
+        .unwrap()
+        .to_scene()
+        .unwrap();
+    let image = imaging_skia::SkiaCpuRenderer::new()
+        .render_source(&mut replay, 32, 16)
+        .unwrap();
+    let row = &image.data.as_chunks::<4>().0[8 * 32..9 * 32];
+    assert_eq!(row[4], [255; 4]); // Parent outside the clip.
+    assert_eq!(row[14], [0, 0, 0, 255]); // White sampled from outside the clip, inverted.
+    assert_eq!(row[18], [255, 0, 0, 255]); // Foreground unaffected.
+    assert_eq!(row[24], [255; 4]); // Black backdrop, inverted.
+    assert_eq!(row[30], [0, 0, 0, 255]); // Clip limits the result.
+}
+
 fn check_mask(renderer: &mut dyn ImageRenderer) {
     let area = Rect::new(0., 0., 32., 8.);
     let mut source = Scene::new();

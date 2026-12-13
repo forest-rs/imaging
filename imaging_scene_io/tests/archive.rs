@@ -395,6 +395,7 @@ fn roundtrips_filter_dependencies_and_parameters() {
     Painter::new(&mut scene).with_group(
         GroupRef::new()
             .with_filter_graph(&graph)
+            .with_backdrop_filter_graph(&graph)
             .with_filter_transform(Affine::scale(2.0)),
         |group| group.fill_rect(rect, Color::WHITE),
     );

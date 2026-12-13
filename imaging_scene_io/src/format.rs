@@ -171,8 +171,8 @@ pub(crate) struct GroupDto {
     pub(crate) clip: Option<ClipDto>,
     pub(crate) mask: Option<AppliedMaskDto>,
     pub(crate) filters: FiltersDto,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) backdrop_filters: Vec<FilterDto>,
+    #[serde(default, skip_serializing_if = "FiltersDto::is_empty")]
+    pub(crate) backdrop_filters: FiltersDto,
     pub(crate) filter_transform: Affine,
     pub(crate) composite: CompositeDto,
 }
@@ -181,6 +181,18 @@ pub(crate) struct GroupDto {
 pub(crate) enum FiltersDto {
     Chain(Vec<FilterDto>),
     Graph(Box<FilterGraphDto>),
+}
+
+impl Default for FiltersDto {
+    fn default() -> Self {
+        Self::Chain(Vec::new())
+    }
+}
+
+impl FiltersDto {
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Chain(chain) if chain.is_empty())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

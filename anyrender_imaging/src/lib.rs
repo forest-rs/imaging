@@ -47,13 +47,11 @@ pub enum Error {
     CustomPaint,
     /// Imaging uses nonzero winding for filled glyphs.
     EvenOddGlyphFill,
-    /// A foreground filter cannot be represented.
+    /// A filter cannot be represented.
     UnsupportedFilter {
         /// Zero-based index of the unsupported graph node.
         index: usize,
     },
-    /// Imaging backdrop filters cannot preserve arbitrary graph regions.
-    BackdropFilter,
     /// Nested drawings exceeded the adapter's recursion limit.
     NestingLimit,
     /// The translated drawing failed Imaging validation.
@@ -75,9 +73,8 @@ impl fmt::Display for Error {
             Self::CustomPaint => "cannot record a custom paint",
             Self::EvenOddGlyphFill => "Imaging only supports nonzero winding for filled glyphs",
             Self::UnsupportedFilter { index } => {
-                return write!(f, "unsupported foreground filter at node {index}");
+                return write!(f, "unsupported filter at node {index}");
             }
-            Self::BackdropFilter => "cannot preserve the backdrop filter graph",
             Self::NestingLimit => "too many nested drawings",
             Self::InvalidScene(error) => return error.fmt(f),
         })
@@ -272,27 +269,26 @@ impl PaintScene for SceneBuilder {
         if self.error.is_some() {
             return;
         }
-        if backdrop_filter.is_some() {
-            self.error = Some(Error::BackdropFilter);
-            return;
-        }
-        let filters = match filter
-            .as_deref()
-            .map(|graph| self.filters(graph))
-            .transpose()
-        {
-            Ok(filters) => filters.unwrap_or_default(),
-            Err(error) => {
-                self.error = Some(error);
-                return;
+        let mut group = Group::default();
+        for (graph, effects) in [
+            (filter, &mut group.filters),
+            (backdrop_filter, &mut group.backdrop_filters),
+        ] {
+            if let Some(graph) = graph {
+                match self.filters(&graph) {
+                    Ok(translated) => *effects = translated,
+                    Err(error) => {
+                        self.error = Some(error);
+                        return;
+                    }
+                }
             }
-        };
+        }
         self.ops.push(Op::PushGroup(Group {
-            filters,
             clip: Some(clip_shape(fill, transform, clip)),
             filter_transform: transform,
             composite: Composite::new(blend.into(), alpha),
-            ..Group::default()
+            ..group
         }));
         self.open(LayerKind::Group);
     }
