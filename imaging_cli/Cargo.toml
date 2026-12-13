@@ -20,6 +20,7 @@ image = { default-features = false, features = ["png"], workspace = true }
 imaging = { features = ["glyph-bounds", "std"], workspace = true }
 imaging_scene_io.workspace = true
 imaging_skia.workspace = true
+imaging_svg.workspace = true
 imaging_tiny_skia.workspace = true
 imaging_vello_cpu.workspace = true
 imaging_vello_gpu.workspace = true

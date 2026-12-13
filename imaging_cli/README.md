@@ -133,3 +133,19 @@ stderr. Those warnings are separate from the captured drawing.
 Text uses installed fonts by default. For reproducible outlines, use
 `--font path/to/font.ttf` to restrict font lookup to one font file. Text without a
 matching font or glyph may be missing. Replay needs neither the SVG nor its fonts.
+
+## Export an archive as SVG
+
+```sh
+imaging export-svg test_assets/archives/showcase.imgscene card.svg
+imaging export-svg drawing.imgscene 800 600 drawing.svg
+```
+
+The first form uses the captured frame size. Supply width and height to set a
+different viewport or export a drawing-only archive. The drawing stays at its
+authored scale. No display, GPU or installed fonts are required.
+
+The document embeds images in PNG format and draws glyphs as paths. Text cannot be
+selected or searched. Unsupported effects, including backdrop filters and
+filter graphs, fail the export before the output is written. See
+[imaging_svg](../imaging_svg/) for viewer and fidelity limits.

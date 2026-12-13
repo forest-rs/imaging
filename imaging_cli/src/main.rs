@@ -6,6 +6,7 @@
 use std::ffi::OsString;
 use std::fmt::Display;
 use std::iter::Peekable;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod archive;
@@ -20,6 +21,7 @@ Commands:
   inspect     List what a scene archive contains
   validate    Check archive integrity and drawing semantics
   replay      Render a scene archive to PNG
+  export-svg  Export a scene archive as a self-contained SVG
   render-svg  Render an SVG to PNG and optionally capture it
 
 Use imaging <command> --help for command options.";
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
         Some("inspect") => return dispatch(args, archive::INSPECT_HELP, archive::inspect),
         Some("validate") => return dispatch(args, archive::VALIDATE_HELP, archive::validate),
         Some("replay") => return dispatch(args, replay::HELP, replay::run),
+        Some("export-svg") => return dispatch(args, replay::EXPORT_HELP, replay::export_svg),
         Some("render-svg") => return dispatch(args, svg::HELP, svg::run),
         _ => {
             eprintln!("unknown command {command:?}\n\n{HELP}");
@@ -61,4 +64,20 @@ where
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    fn resolved(path: &Path) -> Option<PathBuf> {
+        path.canonicalize().ok().or_else(|| {
+            Some(
+                std::path::absolute(path)
+                    .ok()?
+                    .parent()?
+                    .canonicalize()
+                    .ok()?
+                    .join(path.file_name()?),
+            )
+        })
+    }
+    a == b || matches!((resolved(a), resolved(b)), (Some(a), Some(b)) if a == b)
 }
