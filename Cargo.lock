@@ -1406,6 +1406,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "imaging_svg"
+version = "0.0.2"
+dependencies = [
+ "base64 0.23.1",
+ "image",
+ "imaging",
+ "skrifa 0.50.0",
+ "xmlwriter",
+]
+
+[[package]]
 name = "imaging_tiny_skia"
 version = "0.0.2"
 dependencies = [

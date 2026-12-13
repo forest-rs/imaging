@@ -43,6 +43,7 @@ a single renderer and provide shared foundations for new ones.
 | [`imaging_vello`](imaging_vello/) | GPU rendering with Vello Research and `wgpu` |
 | [`imaging_vello_gpu`](imaging_vello_gpu/) | Vello GPU rendering through `wgpu` |
 | [`imaging_skia`](imaging_skia/) | Skia integration |
+| [`imaging_svg`](imaging_svg/) | SVG export for recorded scenes |
 | [`imaging_wgpu`](imaging_wgpu/) | Shared renderer traits for application-owned `wgpu` textures |
 | [`svg_imaging`](svg_imaging/) | SVG adapter |
 | [`velato_imaging`](velato_imaging/) | Velato/Lottie adapter |
