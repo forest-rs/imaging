@@ -15,18 +15,18 @@ archive.write_to(std::fs::File::create("scene.imgscene")?)?;
 # Ok::<(), imaging_scene_io::SceneArchiveError>(())
 ```
 
-Use `SceneArchive::masks()` alongside `contexts()` to inspect stored mask uses
-without replaying the drawing. This addition needs no migration or archive changes.
-
 Replay the archive with the `imaging` command-line tool.
 
 ```sh
 cargo run -p imaging_cli -- replay scene.imgscene out.png
 ```
 
-Use `SceneArchive::summary` and `SceneArchive::contexts` to inspect a loaded archive. These
-accessors include stored subscenes and their authored context. Use `SceneArchive::to_scene`
-to reconstruct and validate the drawing.
+Use `SceneArchive::summary()`, `contexts()`, `masks()`, `draws()` and `resources()` to inspect
+a loaded archive before replay. Each stored scene is visited once. A draw links to the
+innermost context in that scene by command index. Follow `parent_command_index` through
+the context table for its ancestors. Resource IDs are local to the archive and resource
+kind. These additions require no migration or change to v1 captures.
+Use `SceneArchive::to_scene()` to reconstruct and validate the drawing.
 
 Capture validates the scene and keeps the original font bytes and collection face indices for
 faithful replay on the same backend. For a smaller drawing-only archive, use

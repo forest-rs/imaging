@@ -92,7 +92,10 @@ mod font_writer;
 mod format;
 mod inspect;
 
-pub use inspect::{ArchiveSummary, ArchivedContext, ArchivedMask};
+pub use inspect::{
+    ArchiveSummary, ArchivedBrush, ArchivedContext, ArchivedDraw, ArchivedDrawKind, ArchivedMask,
+    ArchivedResource, ArchivedResourceKind,
+};
 
 use budget::{ArchiveBudget, MAX_ARCHIVE_BYTES};
 use font_writer::FontWriter;
