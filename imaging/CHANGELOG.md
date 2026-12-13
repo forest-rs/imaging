@@ -54,6 +54,7 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
 - `render::SceneRenderError` wraps a backend's typed error and authored drawing scopes.
 - Isolated groups can filter pixels already drawn in their parent layer with
   `GroupRef::with_backdrop_filters`. Skia and TinySkia support backdrop chains.
+  Use `GroupRef::with_backdrop_filter_graph` for a graph over the parent layer on Skia.
   Unsupported effects return `RenderUnsupportedError::BackdropFilter` through the renderer traits.
 
 - Use `Painter::draw_image_in(&image, bounds)` for a centered, aspect-preserving fit.
@@ -86,10 +87,9 @@ The latest release notes for `imaging` are for [0.0.2](#002-2026-12-01).
   choose `MaskColorSpace::LinearSrgb` for linear-light coverage. Use
   `MaskMode::Luminance { .. }` in matches that accept either encoding.
 
-- `GroupRef` and `record::Group` have a `backdrop_filters` field. Add `backdrop_filters: &[]`
-  to borrowed group literals and `backdrop_filters: Vec::new()` to owned group literals to
-  preserve the previous behavior. Builder calls and literals using `..Default::default()`
-  continue to use a transparent group backdrop by default.
+- Add `backdrop_filters: FilterEffectsRef::Chain(&[])` to `GroupRef` literals and
+  `backdrop_filters: FilterEffects::default()` to `record::Group` literals for a
+  transparent backdrop. `with_backdrop_filters` still accepts a slice.
 
 - `Filter::Blur` now carries an `edge_mode`. Use `Filter::blur` or `Filter::blur_xy`
   for the previous transparent-edge behavior, or set `edge_mode: EdgeMode::None`

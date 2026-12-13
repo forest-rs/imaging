@@ -94,7 +94,7 @@ pub(super) fn build_group_filter(
 ) -> Result<Option<GroupFilter>, Error> {
     let filter = match effects {
         FilterEffectsRef::Chain(filters) => {
-            return build_group_filter_chain(filters, transform, Error::UnsupportedFilter);
+            return build_group_filter_chain(filters, transform);
         }
         FilterEffectsRef::Graph(graph) => {
             let matrix = affine_to_matrix(transform);
@@ -113,24 +113,16 @@ pub(super) fn build_group_filter(
     Ok(Some(filter))
 }
 
-pub(super) fn build_backdrop_filter(
-    filters: &[Filter],
-    transform: Affine,
-) -> Result<Option<GroupFilter>, Error> {
-    build_group_filter_chain(filters, transform, Error::UnsupportedBackdropFilter)
-}
-
 fn build_group_filter_chain(
     filters: &[Filter],
     transform: Affine,
-    unsupported: Error,
 ) -> Result<Option<GroupFilter>, Error> {
     if filters.is_empty() {
         return Ok(None);
     }
     let (filter, transform) = build_transformed_filter_chain(filters, transform);
     Ok(Some(GroupFilter {
-        filter: filter.ok_or(unsupported)?,
+        filter: filter.ok_or(Error::UnsupportedFilter)?,
         transform,
         srgb: filters
             .iter()

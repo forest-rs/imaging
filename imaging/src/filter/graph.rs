@@ -45,6 +45,12 @@ pub enum FilterEffects {
 }
 
 impl FilterEffects {
+    /// Returns whether there are no effects to apply.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.as_ref().is_empty()
+    }
+
     /// Borrow these effects for streaming or replay.
     #[must_use]
     pub fn as_ref(&self) -> FilterEffectsRef<'_> {
@@ -63,7 +69,7 @@ impl Default for FilterEffects {
 
 /// An ordered filter graph with an explicit output.
 ///
-/// The group supplies an isolated source image, clipped to the graph region. Primitives can
+/// The source is the isolated foreground or the parent backdrop, clipped to the graph region. Primitives can
 /// read that image, its alpha, or results earlier in the graph. The graph output is clipped
 /// to the region before the group mask, isolated clip, and compositing are applied.
 ///
@@ -117,9 +123,9 @@ pub struct FilterId(pub usize);
 /// An image available to a primitive or selectable as the graph output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FilterInput {
-    /// The unfiltered, isolated group image.
+    /// The unfiltered source image for this graph.
     SourceGraphic,
-    /// The alpha channel of the isolated group image, with black RGB channels.
+    /// The source image's alpha channel, with black RGB channels.
     SourceAlpha,
     /// A primitive result from this graph.
     Result(FilterId),

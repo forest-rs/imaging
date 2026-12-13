@@ -267,7 +267,7 @@ pub struct GroupRef<'a> {
     pub filters: FilterEffectsRef<'a>,
     /// Filters applied to parent-layer pixels as they exist at the start of the group.
     /// The filtered pixels form the backdrop underneath the foreground content.
-    pub backdrop_filters: &'a [Filter],
+    pub backdrop_filters: FilterEffectsRef<'a>,
     /// Maps foreground and backdrop filter coordinates to the destination.
     ///
     /// Defaults to identity. Transformed replay prefixes this transform along with the content.
@@ -285,7 +285,7 @@ impl<'a> GroupRef<'a> {
             clip: None,
             mask: None,
             filters: FilterEffectsRef::Chain(&[]),
-            backdrop_filters: &[],
+            backdrop_filters: FilterEffectsRef::Chain(&[]),
             filter_transform: Affine::IDENTITY,
             composite: Composite::default(),
         }
@@ -348,7 +348,18 @@ impl<'a> GroupRef<'a> {
     /// chain leaves the group backdrop transparent.
     #[must_use]
     pub fn with_backdrop_filters(mut self, filters: &'a [Filter]) -> Self {
-        self.backdrop_filters = filters;
+        self.backdrop_filters = FilterEffectsRef::Chain(filters);
+        self
+    }
+
+    /// Filter the immediate parent layer with a graph, replacing any backdrop chain.
+    ///
+    /// The graph's source graphic is the parent as it was when the group began.
+    /// Its source alpha comes from the same pixels. The graph region limits sampling
+    /// before the isolated group clip and mask apply to the combined result.
+    #[must_use]
+    pub fn with_backdrop_filter_graph(mut self, graph: &'a FilterGraph) -> Self {
+        self.backdrop_filters = FilterEffectsRef::Graph(graph);
         self
     }
 
@@ -374,7 +385,7 @@ impl<'a> GroupRef<'a> {
             clip: self.clip.map(ClipRef::to_owned),
             mask: self.mask.map(|mask| mask.into_owned_with(define_mask)),
             filters: self.filters.to_owned(),
-            backdrop_filters: self.backdrop_filters.to_vec(),
+            backdrop_filters: self.backdrop_filters.to_owned(),
             filter_transform: self.filter_transform,
             composite: self.composite,
         }
@@ -1265,7 +1276,7 @@ impl Group {
             clip: self.clip.as_ref().map(Clip::as_ref),
             mask,
             filters: self.filters.as_ref(),
-            backdrop_filters: &self.backdrop_filters,
+            backdrop_filters: self.backdrop_filters.as_ref(),
             filter_transform: self.filter_transform,
             composite: self.composite,
         })
@@ -1536,7 +1547,7 @@ mod tests {
                 }),
                 mask: None,
                 filters: FilterEffectsRef::Chain(&[]),
-                backdrop_filters: &[],
+                backdrop_filters: FilterEffectsRef::Chain(&[]),
                 filter_transform: Affine::translate((5.0, 6.0)),
                 composite: Composite::default(),
             }
@@ -1663,7 +1674,7 @@ mod tests {
             }),
             mask: None,
             filters: crate::filter::FilterEffects::Chain(vec![Filter::offset(2.0, 3.0)]),
-            backdrop_filters: vec![Filter::blur(2.0)],
+            backdrop_filters: crate::filter::FilterEffects::Chain(vec![Filter::blur(2.0)]),
             filter_transform: Affine::scale(2.0),
             composite: Composite::default(),
         });
@@ -1740,7 +1751,7 @@ mod tests {
                 }),
                 mask: None,
                 filters: crate::filter::FilterEffects::Chain(vec![Filter::offset(2.0, 3.0)]),
-                backdrop_filters: vec![Filter::blur(2.0)],
+                backdrop_filters: crate::filter::FilterEffects::Chain(vec![Filter::blur(2.0)]),
                 filter_transform: transform * Affine::scale(2.0),
                 composite: Composite::default(),
             }

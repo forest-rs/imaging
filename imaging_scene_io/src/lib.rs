@@ -765,18 +765,17 @@ impl PaintSink for EncodingSink<'_, '_> {
         if self.error.is_some() {
             return;
         }
-        let filters = match group.filters {
-            FilterEffectsRef::Chain(chain) => {
-                FiltersDto::Chain(chain.iter().copied().map(FilterDto::from).collect())
-            }
-            FilterEffectsRef::Graph(graph) => {
-                match FilterGraphDto::capture(graph, self.collector) {
-                    Ok(graph) => FiltersDto::Graph(Box::new(graph)),
-                    Err(error) => {
-                        self.error = Some(error);
-                        return;
-                    }
-                }
+        let capture = |collector: &mut ResourceCollector<'_>| -> Result<_, SceneArchiveError> {
+            Ok((
+                FiltersDto::capture(group.filters, collector)?,
+                FiltersDto::capture(group.backdrop_filters, collector)?,
+            ))
+        };
+        let (filters, backdrop_filters) = match capture(self.collector) {
+            Ok(effects) => effects,
+            Err(error) => {
+                self.error = Some(error);
+                return;
             }
         };
         let mask = match group.mask {
@@ -798,12 +797,7 @@ impl PaintSink for EncodingSink<'_, '_> {
             clip: group.clip.map(clip_ref_to_dto),
             mask,
             filters,
-            backdrop_filters: group
-                .backdrop_filters
-                .iter()
-                .copied()
-                .map(FilterDto::from)
-                .collect(),
+            backdrop_filters,
             filter_transform: group.filter_transform,
             composite: group.composite.into(),
         }));
@@ -978,7 +972,10 @@ fn check_source_depth(scene: &record::Scene, depth: usize) -> Result<(), SceneAr
         {
             check_source_depth(&scene.mask(mask.mask).scene, depth + 1)?;
         }
-        if let FilterEffects::Graph(graph) = &group.filters {
+        for effects in [&group.filters, &group.backdrop_filters] {
+            let FilterEffects::Graph(graph) = effects else {
+                continue;
+            };
             for primitive in &graph.primitives {
                 if let FilterPrimitiveKind::Image { scene } = &primitive.kind {
                     check_source_depth(scene, depth + 1)?;
@@ -1078,23 +1075,40 @@ fn decode_group(
             .as_ref()
             .map(|mask| decode_applied_mask(mask, decoder, depth, scene, masks))
             .transpose()?,
-        filters: match &group.filters {
-            FiltersDto::Chain(chain) => {
-                FilterEffects::Chain(chain.iter().copied().map(Into::into).collect())
-            }
-            FiltersDto::Graph(graph) => {
-                FilterEffects::Graph(Box::new(graph.restore(decoder, depth)?))
-            }
-        },
-        backdrop_filters: group
-            .backdrop_filters
-            .iter()
-            .copied()
-            .map(Into::into)
-            .collect(),
+        filters: group.filters.restore(decoder, depth)?,
+        backdrop_filters: group.backdrop_filters.restore(decoder, depth)?,
         filter_transform: group.filter_transform,
         composite: group.composite.into(),
     })
+}
+
+impl FiltersDto {
+    fn capture(
+        effects: FilterEffectsRef<'_>,
+        collector: &mut ResourceCollector<'_>,
+    ) -> Result<Self, SceneArchiveError> {
+        Ok(match effects {
+            FilterEffectsRef::Chain(chain) => {
+                Self::Chain(chain.iter().copied().map(FilterDto::from).collect())
+            }
+            FilterEffectsRef::Graph(graph) => {
+                Self::Graph(Box::new(FilterGraphDto::capture(graph, collector)?))
+            }
+        })
+    }
+
+    fn restore(
+        &self,
+        decoder: &mut SceneDecoder<'_>,
+        depth: usize,
+    ) -> Result<FilterEffects, SceneArchiveError> {
+        Ok(match self {
+            Self::Chain(chain) => {
+                FilterEffects::Chain(chain.iter().copied().map(Into::into).collect())
+            }
+            Self::Graph(graph) => FilterEffects::Graph(Box::new(graph.restore(decoder, depth)?)),
+        })
+    }
 }
 
 fn decode_applied_mask(

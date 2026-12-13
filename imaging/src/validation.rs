@@ -932,21 +932,18 @@ where
                 .mask
                 .as_ref()
                 .is_none_or(|mask| self.validate_group_mask(mask, mask_scene_checked))
-            && group.backdrop_filters.iter().all(|filter| {
-                self.check(filter_is_valid(filter, group.filter_transform), || {
-                    ValidationErrorKind::InvalidFilter
+            && [group.backdrop_filters, group.filters]
+                .into_iter()
+                .all(|effects| match effects {
+                    FilterEffectsRef::Chain(filters) => filters.iter().all(|filter| {
+                        self.check(filter_is_valid(filter, group.filter_transform), || {
+                            ValidationErrorKind::InvalidFilter
+                        })
+                    }),
+                    FilterEffectsRef::Graph(graph) => {
+                        self.validate_filter_graph(graph, group.filter_transform)
+                    }
                 })
-            })
-            && match group.filters {
-                FilterEffectsRef::Chain(filters) => filters.iter().all(|filter| {
-                    self.check(filter_is_valid(filter, group.filter_transform), || {
-                        ValidationErrorKind::InvalidFilter
-                    })
-                }),
-                FilterEffectsRef::Graph(graph) => {
-                    self.validate_filter_graph(graph, group.filter_transform)
-                }
-            }
     }
     fn push_group_with_mask_state(&mut self, group: GroupRef<'_>, mask_scene_checked: bool)
     where

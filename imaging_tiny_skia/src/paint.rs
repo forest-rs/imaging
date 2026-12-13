@@ -687,8 +687,11 @@ impl PaintSink for TinySkiaRender<'_, '_> {
             return;
         }
         if !group.backdrop_filters.is_empty() {
-            let Some(filters) = device_filters(group.backdrop_filters, group.filter_transform)
-            else {
+            let filters = match group.backdrop_filters {
+                FilterEffectsRef::Chain(chain) => device_filters(chain, group.filter_transform),
+                FilterEffectsRef::Graph(_) => None,
+            };
+            let Some(filters) = filters else {
                 self.error.get_or_insert(Error::UnsupportedBackdropFilter);
                 self.group_frames.push(GroupFrame::Empty);
                 return;

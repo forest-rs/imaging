@@ -1,7 +1,7 @@
 // Copyright 2026 the Imaging Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Preserve graph connections and clipping in foreground filters.
+//! Preserve graph connections and clipping in foreground and backdrop filters.
 
 use anyrender::filters::{self as ar, FilterEffect};
 use imaging::filter::{

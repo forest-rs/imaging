@@ -433,14 +433,24 @@ pub(super) fn paint_sink_push_group(
         frame.nested_group_depth += 1;
         return;
     }
-    let backdrop =
-        match filters::build_backdrop_filter(group.backdrop_filters, group.filter_transform) {
-            Ok(backdrop) => backdrop,
-            Err(err) => {
-                state.set_error_once(err);
-                return;
-            }
-        };
+    let backdrop = match build_group_filter(
+        group.backdrop_filters,
+        group.filter_transform,
+        state.tolerance,
+        image_cache,
+        font_cache,
+        state.active_contexts(),
+    ) {
+        Ok(backdrop) => backdrop,
+        Err(failure) => {
+            let error = match failure.error {
+                Error::UnsupportedFilter => Error::UnsupportedBackdropFilter,
+                other => other,
+            };
+            state.set_error_with_contexts(error, Some(failure.contexts));
+            return;
+        }
+    };
     if let Some(mask) = group.mask {
         // Deferred content starts with the original scopes and replays any changes to them.
         let entry_contexts = state.active_contexts().map(<[_]>::to_vec);
