@@ -8,18 +8,24 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `imaging_vello_hybrid` are for [0.0.3](#003-2026-12-01).
+The latest release notes for `imaging_vello_hybrid` are for [0.0.4](#004-2026-12-14).
 
 ## [Unreleased]
+
+## [0.0.4][] (2026-12-14)
+
+This release has an [MSRV][] of 1.92.
 
 ### Changed
 
 - The aliases also take `u32` dimensions. Add `?` to `VelloHybridScene::new`,
   `new_with_level` and `reset_and_resize` to propagate size errors.
+  ([#172][] by [@waywardmonkeys][])
 - The backend has moved to [`imaging_vello_gpu`](https://github.com/forest-rs/imaging/tree/main/imaging_vello_gpu).
   This crate re-exports it and keeps the previous type names as aliases.
   To migrate, update the Cargo dependency and imports and replace the `VelloHybrid`
   prefix with `VelloGpu`. See the new crate's changelog for changes to the underlying API.
+  ([#170][] by [@waywardmonkeys][])
 
 ## [0.0.3][] (2026-12-01)
 
@@ -100,7 +106,11 @@ This is the initial release.
 
 [#113]: https://github.com/forest-rs/imaging/pull/113
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.3...HEAD
+[#170]: https://github.com/forest-rs/imaging/pull/170
+[#172]: https://github.com/forest-rs/imaging/pull/172
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.4...HEAD
+[0.0.4]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.3...imaging_vello_hybrid-v0.0.4
 [0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.2...imaging_vello_hybrid-v0.0.3
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.1...imaging_vello_hybrid-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_vello_hybrid-v0.0.1

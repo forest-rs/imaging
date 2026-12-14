@@ -8,27 +8,41 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `imaging_skia` are for [0.0.2](#002-2026-12-01).
+The latest release notes for `imaging_skia` are for [0.0.3](#003-2026-12-14).
 
 ## [Unreleased]
 
+## [0.0.3][] (2026-12-14)
+
+This release has an [MSRV][] of 1.92.
+
 ### Added
 
-- Pass `u32` dimensions to CPU scene and picture methods. Convert existing `u16` arguments with `u32::from`. The renderer resizes reusable output images and returns `Error::Target` for invalid dimensions.
 - Render scene patterns with a native repeating picture shader.
+  ([#159][] by [@waywardmonkeys][])
 - Isolated groups can apply a filter chain or graph to their parent layer. The filtered
   backdrop combines with the isolated foreground before masking, clipping and compositing.
+  ([#137][] and [#183][] by [@waywardmonkeys][])
 
 ### Changed
 
+- Pass `u32` dimensions to CPU scene and picture methods. Convert existing `u16` arguments
+  with `u32::from`. The renderer resizes reusable output images and returns `Error::Target`
+  for invalid dimensions.
+  ([#189][] by [@waywardmonkeys][])
 - `SkiaCpuRenderer::render_scene` and `render_scene_into` return `SceneRenderError` with
   authored scopes, including those in masked groups and filter image scenes. Match
   `failure.error` to handle a specific Skia error.
+  ([#135][] by [@waywardmonkeys][])
 
 ### Fixed
 
 - Apply variable-font coordinates to nonzero collection faces on Windows.
   ([#130][] by [@waywardmonkeys][])
+- Keep RGBA and BGRA readback consistent on sRGB targets by applying the transfer function once.
+  ([#151][] by [@waywardmonkeys][])
+- Preserve odd-length dash patterns and distinct start and end caps.
+  ([#148][] by [@waywardmonkeys][])
 
 ## [0.0.2][] (2026-12-01)
 
@@ -91,7 +105,16 @@ This is the initial release.
 [#113]: https://github.com/forest-rs/imaging/pull/113
 [#130]: https://github.com/forest-rs/imaging/pull/130
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.2...HEAD
+[#135]: https://github.com/forest-rs/imaging/pull/135
+[#137]: https://github.com/forest-rs/imaging/pull/137
+[#148]: https://github.com/forest-rs/imaging/pull/148
+[#151]: https://github.com/forest-rs/imaging/pull/151
+[#159]: https://github.com/forest-rs/imaging/pull/159
+[#183]: https://github.com/forest-rs/imaging/pull/183
+[#189]: https://github.com/forest-rs/imaging/pull/189
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.3...HEAD
+[0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.2...imaging_skia-v0.0.3
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.1...imaging_skia-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_skia-v0.0.1
 

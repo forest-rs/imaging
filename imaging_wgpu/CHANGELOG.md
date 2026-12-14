@@ -8,14 +8,19 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `imaging_wgpu` are for [0.0.3](#003-2026-12-01).
+The latest release notes for `imaging_wgpu` are for [0.0.4](#004-2026-12-14).
 
 ## [Unreleased]
+
+## [0.0.4][] (2026-12-14)
+
+This release has an [MSRV][] of 1.92.
 
 ### Changed
 
 - Use Imaging 0.0.3 for render targets and renderer traits. Update `imaging` and
   `imaging_wgpu` together so both sides of a renderer use the same types.
+  ([#190][] by [@waywardmonkeys][])
 
 ## [0.0.3][] (2026-12-01)
 
@@ -68,7 +73,10 @@ This is the initial release.
 [#112]: https://github.com/forest-rs/imaging/pull/112
 [#113]: https://github.com/forest-rs/imaging/pull/113
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.3...HEAD
+[#190]: https://github.com/forest-rs/imaging/pull/190
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.4...HEAD
+[0.0.4]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.3...imaging_wgpu-v0.0.4
 [0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.2...imaging_wgpu-v0.0.3
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_wgpu-v0.0.1...imaging_wgpu-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_wgpu-v0.0.1
