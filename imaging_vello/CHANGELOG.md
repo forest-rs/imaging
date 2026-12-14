@@ -8,23 +8,31 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `imaging_vello` are for [0.0.3](#003-2026-12-01).
+The latest release notes for `imaging_vello` are for [0.0.4](#004-2026-12-14).
 
 ## [Unreleased]
+
+## [0.0.4][] (2026-12-14)
+
+This release has an [MSRV][] of 1.92.
 
 ### Added
 
 - Render scene patterns using one Vello CPU tile of up to 4096 pixels per axis.
   Tile content must be renderable by Vello CPU, which excludes live GPU images.
+  ([#159][] by [@waywardmonkeys][])
 
 ### Changed
 
 - Pass `u32` dimensions directly to `render` and `render_into`, as for `encode_scene`.
   Invalid offscreen texture sizes return `Error::Target` before allocation.
+  ([#172][] by [@waywardmonkeys][])
 - `VelloRenderer::encode_scene` returns `SceneRenderError<Error>` with authored scopes,
   including those in masks. Match `failure.error` to handle a specific Vello error.
+  ([#135][] by [@waywardmonkeys][])
 - Updated the re-exported Vello to 0.12.1. Update Vello Encoding and Vello Shaders
   together to 0.12.1 when using them directly, and use Skrifa 0.50 for shared font types.
+  ([#126][] by [@waywardmonkeys][])
 
 ## [0.0.3][] (2026-12-01)
 
@@ -91,7 +99,13 @@ This is the initial release.
 
 [#113]: https://github.com/forest-rs/imaging/pull/113
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.3...HEAD
+[#126]: https://github.com/forest-rs/imaging/pull/126
+[#135]: https://github.com/forest-rs/imaging/pull/135
+[#159]: https://github.com/forest-rs/imaging/pull/159
+[#172]: https://github.com/forest-rs/imaging/pull/172
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.4...HEAD
+[0.0.4]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.3...imaging_vello-v0.0.4
 [0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.2...imaging_vello-v0.0.3
 [0.0.2]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.1...imaging_vello-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/imaging_vello-v0.0.1

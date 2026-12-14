@@ -8,14 +8,20 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `svg_imaging` are for [0.0.2](#002-2026-12-01).
+The latest release notes for `svg_imaging` are for [0.0.3](#003-2026-12-14).
 
 ## [Unreleased]
+
+## [0.0.3][] (2026-12-14)
+
+This release has an [MSRV][] of 1.92.
 
 ### Added
 
 - Preserve SVG pattern fills and strokes as shared scene tiles, including their transforms and opacity.
+  ([#159][] by [@waywardmonkeys][])
 - Preserve `color-interpolation="linearRGB"` on SVG gradients.
+  ([#138][] by [@waywardmonkeys][])
 
 ### Changed
 
@@ -25,13 +31,19 @@ The latest release notes for `svg_imaging` are for [0.0.2](#002-2026-12-01).
   `options.resolvers.image_href`. Image callbacks now receive the active resolvers as
   their third argument. Default parsing calls stay the same. Use `svg_imaging::usvg`
   or update your direct `usvg` dependency to 0.51 when passing a parsed tree.
+  ([#138][] by [@waywardmonkeys][])
 
 ### Fixed
 
 - Interpolate SVG gradient opacity separately from color.
+  ([#139][] by [@waywardmonkeys][])
 - Preserve linear-light coverage in SVG luminance masks on backends that support it.
+  ([#140][] by [@waywardmonkeys][])
 - Use the resolved SVG filter primitive subregions for both linear chains and graphs,
   including cropping the result of `feOffset`.
+  ([#138][] by [@waywardmonkeys][])
+- Honor SVG `shape-rendering` when selecting edge antialiasing.
+  ([#154][] by [@waywardmonkeys][])
 
 ## [0.0.2][] (2026-12-01)
 
@@ -76,7 +88,14 @@ This is the initial release.
 
 [#113]: https://github.com/forest-rs/imaging/pull/113
 
-[Unreleased]: https://github.com/forest-rs/imaging/compare/svg_imaging-v0.0.2...HEAD
+[#138]: https://github.com/forest-rs/imaging/pull/138
+[#139]: https://github.com/forest-rs/imaging/pull/139
+[#140]: https://github.com/forest-rs/imaging/pull/140
+[#154]: https://github.com/forest-rs/imaging/pull/154
+[#159]: https://github.com/forest-rs/imaging/pull/159
+
+[Unreleased]: https://github.com/forest-rs/imaging/compare/svg_imaging-v0.0.3...HEAD
+[0.0.3]: https://github.com/forest-rs/imaging/compare/svg_imaging-v0.0.2...svg_imaging-v0.0.3
 [0.0.2]: https://github.com/forest-rs/imaging/compare/svg_imaging-v0.0.1...svg_imaging-v0.0.2
 [0.0.1]: https://github.com/forest-rs/imaging/releases/tag/svg_imaging-v0.0.1
 
