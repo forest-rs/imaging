@@ -12,6 +12,12 @@ The latest release notes for `imaging_vello` are for [0.0.4](#004-2026-12-14).
 
 ## [Unreleased]
 
+### Fixed
+
+- Apply glyph transforms in y-down glyph-local space, as the other backends do.
+  A positive horizontal skew previously leaned glyphs the opposite way.
+  ([#194][] by [@waywardmonkeys][])
+
 ## [0.0.4][] (2026-12-14)
 
 This release has an [MSRV][] of 1.92.
@@ -103,6 +109,7 @@ This is the initial release.
 [#135]: https://github.com/forest-rs/imaging/pull/135
 [#159]: https://github.com/forest-rs/imaging/pull/159
 [#172]: https://github.com/forest-rs/imaging/pull/172
+[#194]: https://github.com/forest-rs/imaging/pull/194
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.4...HEAD
 [0.0.4]: https://github.com/forest-rs/imaging/compare/imaging_vello-v0.0.3...imaging_vello-v0.0.4

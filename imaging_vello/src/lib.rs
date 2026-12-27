@@ -1331,4 +1331,72 @@ mod tests {
             }
         }
     }
+
+    /// Return the coverage-weighted center of an image's alpha channel.
+    fn ink_center(image: &RgbaImage) -> (f64, f64) {
+        let width = usize::try_from(image.width).unwrap();
+        let (mut sum, mut x, mut y) = (0.0, 0.0, 0.0);
+        for (index, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
+            let alpha = f64::from(pixel[3]);
+            sum += alpha;
+            x += alpha * ((index % width) as f64 + 0.5);
+            y += alpha * ((index / width) as f64 + 0.5);
+        }
+        assert!(sum > 0.0, "glyph must render");
+        (x / sum, y / sum)
+    }
+
+    #[test]
+    #[cfg_attr(skip_gpu_tests, ignore)]
+    fn glyph_transform_uses_y_down_glyph_space() {
+        let Ok((device, queue)) = try_init_device_and_queue() else {
+            assert!(
+                std::env::var("IMAGING_CI_GPU_SUPPORT").as_deref() != Ok("yes"),
+                "GPU initialization failed"
+            );
+            return;
+        };
+        let mut renderer = VelloRenderer::new(device, queue).unwrap();
+        // Vello CPU applies glyph transforms in y-down space, as the other backends do.
+        let mut reference = imaging_vello_cpu::VelloCpuRenderer::new(96, 96).unwrap();
+        let font = peniko::FontData::new(
+            peniko::Blob::new(Arc::new(
+                include_bytes!("../../test_assets/fonts/NotoSans-Regular.ttf").as_slice(),
+            )),
+            0,
+        );
+        for glyph_transform in [
+            kurbo::Affine::skew(0.4, 0.0),
+            kurbo::Affine::skew(-0.4, 0.0),
+            kurbo::Affine::translate((3.0, 8.0)),
+        ] {
+            for style in [
+                GlyphStyle::Fill,
+                GlyphStyle::Stroke(kurbo::Stroke::new(2.0)),
+            ] {
+                let mut scene = Scene::new();
+                Painter::new(&mut scene)
+                    .glyphs(&font, Color::WHITE)
+                    .font_size(48.0)
+                    .pixel_snap(imaging::GlyphPixelSnap::None)
+                    .transform(kurbo::Affine::translate((30.0, 60.0)))
+                    .glyph_transform(Some(glyph_transform))
+                    .draw(
+                        style.as_ref(),
+                        [imaging::record::Glyph {
+                            id: 36,
+                            x: 0.0,
+                            y: 0.0,
+                        }],
+                    );
+                let actual = renderer.render_source(&mut &scene, 96, 96).unwrap();
+                let expected = reference.render_source(&mut &scene, 96, 96).unwrap();
+                let (actual, expected) = (ink_center(&actual), ink_center(&expected));
+                assert!(
+                    (actual.0 - expected.0).abs() < 0.5 && (actual.1 - expected.1).abs() < 0.5,
+                    "{glyph_transform:?}/{style:?}: ink center {actual:?}, Vello CPU {expected:?}"
+                );
+            }
+        }
+    }
 }

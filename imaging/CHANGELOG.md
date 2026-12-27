@@ -12,6 +12,11 @@ The latest release notes for `imaging` are for [0.0.3](#003-2026-12-14).
 
 ## [Unreleased]
 
+### Changed
+
+- Document that `glyph_transform` acts in y-down coordinates relative to each glyph origin.
+  ([#194][] by [@waywardmonkeys][])
+
 ## [0.0.3][] (2026-12-14)
 
 This release has an [MSRV][] of 1.92.
@@ -271,6 +276,7 @@ This is the initial release.
 [#187]: https://github.com/forest-rs/imaging/pull/187
 [#188]: https://github.com/forest-rs/imaging/pull/188
 [#189]: https://github.com/forest-rs/imaging/pull/189
+[#194]: https://github.com/forest-rs/imaging/pull/194
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging-v0.0.3...HEAD
 [0.0.3]: https://github.com/forest-rs/imaging/compare/imaging-v0.0.2...imaging-v0.0.3

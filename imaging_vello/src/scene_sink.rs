@@ -280,7 +280,13 @@ impl<'a> VelloSceneSink<'a> {
             .brush(&paint);
         let builder = builder.brush_transform(glyph_run.brush_transform);
         let builder = builder.brush_alpha(glyph_run.composite.alpha);
-        let builder = builder.glyph_transform(glyph_run.glyph_transform);
+        // Vello applies the glyph transform to outlines in y-up font space,
+        // before it flips them into the scene. Imaging specifies y-down space.
+        let builder = builder.glyph_transform(
+            glyph_run
+                .glyph_transform
+                .map(|transform| Affine::FLIP_Y * transform * Affine::FLIP_Y),
+        );
         let glyphs = glyphs.map(|glyph| VelloGlyph {
             id: glyph.id,
             x: glyph.x,
