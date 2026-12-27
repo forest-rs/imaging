@@ -299,6 +299,10 @@ pub(super) fn draw_glyph_run(
     if glyph_transform.determinant() == 0.0 {
         return Ok(());
     }
+    // Skia draws a hairline for a zero-width stroke.
+    if matches!(glyph_run.style, GlyphStyle::Stroke(stroke) if stroke.width <= 0.0) {
+        return Ok(());
+    }
 
     set_matrix(canvas, glyph_run.transform);
 

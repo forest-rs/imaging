@@ -12,6 +12,10 @@ The latest release notes for `imaging_skia` are for [0.0.3](#003-2026-12-14).
 
 ## [Unreleased]
 
+### Fixed
+
+- Zero-width strokes, including stroked glyphs, paint nothing instead of a hairline.
+
 ## [0.0.3][] (2026-12-14)
 
 This release has an [MSRV][] of 1.92.
