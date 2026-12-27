@@ -15,6 +15,7 @@ The latest release notes for `imaging_skia` are for [0.0.3](#003-2026-12-14).
 ### Fixed
 
 - Zero-width strokes, including stroked glyphs, paint nothing instead of a hairline.
+  ([#196][] by [@waywardmonkeys][])
 
 ## [0.0.3][] (2026-12-14)
 
@@ -116,6 +117,7 @@ This is the initial release.
 [#159]: https://github.com/forest-rs/imaging/pull/159
 [#183]: https://github.com/forest-rs/imaging/pull/183
 [#189]: https://github.com/forest-rs/imaging/pull/189
+[#196]: https://github.com/forest-rs/imaging/pull/196
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.3...HEAD
 [0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_skia-v0.0.2...imaging_skia-v0.0.3

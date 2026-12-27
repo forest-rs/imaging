@@ -15,6 +15,7 @@ The latest release notes for `imaging_tiny_skia` are for [0.0.3](#003-2026-12-14
 ### Fixed
 
 - Zero-width strokes paint nothing instead of a hairline.
+  ([#196][] by [@waywardmonkeys][])
 
 ## [0.0.3][] (2026-12-14)
 
@@ -95,6 +96,7 @@ This is the first crates.io release of the tiny-skia CPU backend.
 [#185]: https://github.com/forest-rs/imaging/pull/185
 [#188]: https://github.com/forest-rs/imaging/pull/188
 [#189]: https://github.com/forest-rs/imaging/pull/189
+[#196]: https://github.com/forest-rs/imaging/pull/196
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_tiny_skia-v0.0.3...HEAD
 [0.0.3]: https://github.com/forest-rs/imaging/compare/imaging_tiny_skia-v0.0.2...imaging_tiny_skia-v0.0.3
