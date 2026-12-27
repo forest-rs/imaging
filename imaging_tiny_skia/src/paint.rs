@@ -884,6 +884,10 @@ impl PaintSink for TinySkiaRender<'_, '_> {
     }
 
     fn stroke(&mut self, mut draw: StrokeRef<'_>) {
+        // tiny-skia draws a hairline for a zero-width stroke.
+        if draw.stroke.width <= 0.0 {
+            return;
+        }
         #[cfg(feature = "std")]
         if let Some(group) = &mut self.graph_group {
             group.content.stroke(draw);

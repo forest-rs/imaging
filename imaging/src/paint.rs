@@ -138,7 +138,7 @@ pub enum ClipRef<'a> {
         transform: Affine,
         /// Shape whose stroked outline defines the clip region.
         shape: GeometryRef<'a>,
-        /// Stroke style used to compute the outline.
+        /// Stroke style used to compute the outline. A zero width clips out everything.
         stroke: &'a Stroke,
     },
 }
@@ -582,7 +582,7 @@ impl<'a> FillRef<'a> {
 pub struct StrokeRef<'a> {
     /// Geometry transform.
     pub transform: Affine,
-    /// Stroke style.
+    /// Stroke style. A zero width paints nothing.
     pub stroke: &'a Stroke,
     /// Brush used by this draw.
     pub brush: BrushRef<'a>,
@@ -676,7 +676,7 @@ impl<'a> StrokeRef<'a> {
 pub enum GlyphStyle<S = Stroke> {
     /// Fill glyph outlines using nonzero winding.
     Fill,
-    /// Stroke glyph outlines with this stroke style.
+    /// Stroke glyph outlines with this stroke style. A zero width paints nothing.
     Stroke(S),
 }
 

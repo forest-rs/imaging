@@ -78,6 +78,7 @@ pub enum Clip {
         /// Shape whose stroked outline defines the clip region.
         shape: Geometry,
         /// Stroke style used to compute the outline (including dashes).
+        /// A zero width clips out everything.
         stroke: Stroke,
     },
 }
@@ -494,7 +495,7 @@ pub enum Draw {
     Stroke {
         /// Geometry transform.
         transform: Affine,
-        /// Stroke style.
+        /// Stroke style. A zero width paints nothing.
         stroke: Stroke,
         /// Brush used by this draw.
         brush: Brush,

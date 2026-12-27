@@ -93,7 +93,8 @@ fn paint_sink_stroke(
     image_cache: Option<&Rc<RefCell<ImageCache>>>,
     draw: StrokeRef<'_>,
 ) {
-    if state.error.is_some() {
+    // Skia draws a hairline for a zero-width stroke.
+    if state.error.is_some() || draw.stroke.width <= 0.0 {
         return;
     }
     if let Some(frame) = active_masked_group_mut(state) {
