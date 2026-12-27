@@ -1057,7 +1057,7 @@ where
         self
     }
 
-    /// Set the per-glyph transform.
+    /// Set the per-glyph transform, in y-down coordinates relative to each glyph origin.
     pub fn glyph_transform(mut self, glyph_transform: Option<Affine>) -> Self {
         self.glyph_transform = glyph_transform;
         self

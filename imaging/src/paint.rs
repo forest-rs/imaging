@@ -712,6 +712,10 @@ pub struct GlyphRunRef<'a> {
     /// Global run transform.
     pub transform: Affine,
     /// Optional per-glyph transform applied before the glyph offset translation.
+    ///
+    /// It acts on each glyph's outline at the run's font size, in y-down coordinates relative
+    /// to the glyph origin. A synthetic oblique therefore uses a negative horizontal skew,
+    /// such as `Affine::skew(-0.2, 0.0)`.
     pub glyph_transform: Option<Affine>,
     /// Optional brush-space transform applied after the global run transform.
     ///
