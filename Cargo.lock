@@ -1503,6 +1503,7 @@ dependencies = [
  "kurbo",
  "peniko",
  "pollster",
+ "skrifa 0.50.0",
  "vello_common",
  "vello_gpu",
  "wgpu",

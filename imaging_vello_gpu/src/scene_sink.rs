@@ -69,24 +69,44 @@ enum LayerFrame {
     },
 }
 
+// Glyph runs either go through Vello's renderer-owned glyph resources or are rendered by the
+// sink itself through `SinkGlyphBackend`.
 enum SceneSinkResources<'a> {
     Owned(Box<glifo::GlyphPrepCache>),
-    Borrowed(&'a mut vello_gpu::Resources),
+    Borrowed {
+        resources: &'a mut vello_gpu::Resources,
+        // Allocated on the first run that uses a font with embedded bitmaps.
+        bitmap_glyphs: Option<Box<glifo::GlyphPrepCache>>,
+    },
 }
 
-// A standalone sink records glyph outlines without allocating renderer-owned atlas resources.
-struct UncachedGlyphBackend<'a> {
-    scene: &'a mut vello_gpu::Scene,
+/// Return whether `font` has embedded bitmap strikes (`sbix`, `CBDT` or `EBDT`).
+///
+/// Glifo draws uncached bitmap glyphs with CPU pixmaps, which Vello GPU cannot sample, so
+/// runs using these fonts are rendered through [`SinkGlyphBackend`].
+fn font_has_bitmap_strikes(font: &peniko::FontData) -> bool {
+    use skrifa::raw::{TableProvider as _, types::Tag};
+
+    skrifa::FontRef::from_index(font.data.data(), font.index).is_ok_and(|font| {
+        [*b"sbix", *b"CBDT", *b"EBDT"]
+            .into_iter()
+            .any(|tag| font.data_for_tag(Tag::new(&tag)).is_some())
+    })
+}
+
+// Renders glyph runs with a sink-owned preparation cache and no glyph atlas.
+struct SinkGlyphBackend<'a, 'u> {
+    scene: GlyphScene<'a, 'u>,
     cache: &'a mut glifo::GlyphPrepCache,
 }
 
-impl<'a> glifo::GlyphRunBackend<'a> for UncachedGlyphBackend<'a> {
+impl<'a> glifo::GlyphRunBackend<'a> for SinkGlyphBackend<'a, '_> {
     fn atlas_cache(self, _enabled: bool) -> Self {
         self
     }
 
     fn fill_glyphs<G>(
-        self,
+        mut self,
         run: glifo::GlyphRun<'a>,
         glyphs: G,
     ) -> Result<(), glifo::GlyphRenderError>
@@ -94,11 +114,11 @@ impl<'a> glifo::GlyphRunBackend<'a> for UncachedGlyphBackend<'a> {
         G: Iterator<Item = VelloGlyph> + Clone,
     {
         run.build(glyphs, self.cache.as_mut(), glifo::AtlasCacher::Disabled)
-            .fill_glyphs(self.scene)
+            .fill_glyphs(&mut self.scene)
     }
 
     fn stroke_glyphs<G>(
-        self,
+        mut self,
         run: glifo::GlyphRun<'a>,
         glyphs: G,
     ) -> Result<(), glifo::GlyphRenderError>
@@ -106,17 +126,17 @@ impl<'a> glifo::GlyphRunBackend<'a> for UncachedGlyphBackend<'a> {
         G: Iterator<Item = VelloGlyph> + Clone,
     {
         let mut run = run.build(glyphs, self.cache.as_mut(), glifo::AtlasCacher::Disabled);
-        let stroke = self.scene.stroke().clone();
+        let stroke = self.scene.scene.stroke().clone();
         let mut adjusted = stroke.clone();
         adjusted.width *= run.stroke_adjustment();
-        self.scene.set_stroke(adjusted);
-        let result = run.stroke_glyphs(self.scene);
-        self.scene.set_stroke(stroke);
+        self.scene.scene.set_stroke(adjusted);
+        let result = run.stroke_glyphs(&mut self.scene);
+        self.scene.scene.set_stroke(stroke);
         result
     }
 
     fn render_decoration<G>(
-        self,
+        mut self,
         run: glifo::GlyphRun<'a>,
         glyphs: G,
         x_range: core::ops::RangeInclusive<f32>,
@@ -128,7 +148,133 @@ impl<'a> glifo::GlyphRunBackend<'a> for UncachedGlyphBackend<'a> {
         G: Iterator<Item = VelloGlyph> + Clone,
     {
         run.build(glyphs, self.cache.as_mut(), glifo::AtlasCacher::Disabled)
-            .render_decoration(x_range, baseline_y, offset, size, buffer, self.scene);
+            .render_decoration(x_range, baseline_y, offset, size, buffer, &mut self.scene);
+    }
+}
+
+/// Forwards glyph drawing to the native scene and uploads bitmap glyph pixmaps.
+///
+/// Vello GPU only samples atlas and texture images, so each `ImageSource::Pixmap` from Glifo is
+/// uploaded through the renderer and retained by the scene. Without a renderer the glyph is
+/// skipped and [`Error::UnsupportedBitmapGlyph`] is recorded.
+struct GlyphScene<'a, 'u> {
+    scene: &'a mut vello_gpu::Scene,
+    upload: Option<&'a mut ImageUploadSession<'u>>,
+    images: &'a mut HashMap<TextureId, Arc<ImageTexture>>,
+    error: &'a mut Option<Error>,
+}
+
+impl glifo::DrawSink for GlyphScene<'_, '_> {
+    fn set_transform(&mut self, t: Affine) {
+        self.scene.set_transform(t);
+    }
+
+    fn set_paint(&mut self, paint: glifo::AtlasPaint) {
+        self.scene.set_paint(paint);
+    }
+
+    fn set_paint_transform(&mut self, t: Affine) {
+        self.scene.set_paint_transform(t);
+    }
+
+    fn fill_path(&mut self, path: &kurbo::BezPath) {
+        self.scene.fill_path(path);
+    }
+
+    fn fill_rect(&mut self, rect: &kurbo::Rect) {
+        self.scene.fill_rect(rect);
+    }
+
+    fn push_clip_layer(&mut self, clip: &kurbo::BezPath) {
+        self.scene.push_clip_layer(clip);
+    }
+
+    fn push_clip_path(&mut self, clip: &kurbo::BezPath) {
+        self.scene.push_clip_path(clip);
+    }
+
+    fn push_clip_rect(&mut self, clip: &kurbo::Rect) {
+        self.scene.push_clip_rect(clip);
+    }
+
+    fn push_blend_layer(&mut self, blend_mode: peniko::BlendMode) {
+        self.scene.push_blend_layer(blend_mode);
+    }
+
+    fn pop_layer(&mut self) {
+        self.scene.pop_layer();
+    }
+
+    fn pop_clip_path(&mut self) {
+        self.scene.pop_clip_path();
+    }
+
+    fn width(&self) -> u16 {
+        self.scene.width()
+    }
+
+    fn height(&self) -> u16 {
+        self.scene.height()
+    }
+}
+
+impl glifo::GlyphRenderer for GlyphScene<'_, '_> {
+    type SavedState = <vello_gpu::Scene as glifo::GlyphRenderer>::SavedState;
+
+    fn save_state(&mut self) -> Self::SavedState {
+        glifo::GlyphRenderer::save_state(self.scene)
+    }
+
+    fn restore_state(&mut self, state: Self::SavedState) {
+        glifo::GlyphRenderer::restore_state(self.scene, state);
+    }
+
+    fn stroke_path(&mut self, path: &kurbo::BezPath) {
+        self.scene.stroke_path(path);
+    }
+
+    fn set_paint_image(&mut self, mut image: VelloImage) {
+        if let ImageSource::Pixmap(pixmap) = &image.image {
+            let texture = self
+                .upload
+                .as_mut()
+                .and_then(|upload| upload.upload_scene_pixmap(Arc::clone(pixmap)));
+            let Some(texture) = texture else {
+                if self.error.is_none() {
+                    *self.error = Some(Error::UnsupportedBitmapGlyph);
+                }
+                // Glifo fills the glyph area next, so keep the run's own paint out of it.
+                self.scene.set_paint(peniko::Color::TRANSPARENT);
+                return;
+            };
+            image.image = ImageSource::external_texture(
+                texture.id,
+                TextureRegion::Full,
+                texture.may_have_transparency,
+            );
+            self.images.entry(texture.id).or_insert(texture);
+        }
+        glifo::GlyphRenderer::set_paint_image(self.scene, image);
+    }
+
+    fn set_tint(&mut self, tint: Option<vello_common::paint::Tint>) {
+        glifo::GlyphRenderer::set_tint(self.scene, tint);
+    }
+
+    fn get_context_color(&self) -> peniko::color::AlphaColor<peniko::color::Srgb> {
+        glifo::GlyphRenderer::get_context_color(self.scene)
+    }
+
+    fn current_paint(&self) -> &PaintType {
+        glifo::GlyphRenderer::current_paint(self.scene)
+    }
+
+    fn atlas_image_source(&self, atlas_slot: &glifo::AtlasSlot) -> ImageSource {
+        glifo::GlyphRenderer::atlas_image_source(self.scene, atlas_slot)
+    }
+
+    fn atlas_paint_transform(&self, atlas_slot: &glifo::AtlasSlot) -> Affine {
+        glifo::GlyphRenderer::atlas_paint_transform(self.scene, atlas_slot)
     }
 }
 
@@ -155,6 +301,10 @@ impl core::fmt::Debug for VelloGpuSceneSink<'_> {
 
 impl<'a> VelloGpuSceneSink<'a> {
     /// Wrap an existing [`VelloGpuScene`].
+    ///
+    /// This sink cannot upload images. Image brushes and bitmap glyphs, such as color emoji
+    /// from `sbix` or `CBDT` fonts, make [`Self::finish`] return an error; use
+    /// [`Self::with_renderer`] for them.
     pub fn new(scene: &'a mut VelloGpuScene) -> Self {
         Self {
             scene: &mut scene.native,
@@ -180,6 +330,9 @@ impl<'a> VelloGpuSceneSink<'a> {
     ///
     /// This is the native-scene path for image brushes. Uploaded images are cached on the
     /// renderer and reused across subsequent recordings and renders.
+    ///
+    /// Bitmap glyphs are uploaded the same way, but each recording uploads its own copies
+    /// and the scene releases them when it is reset or dropped.
     pub fn with_renderer(scene: &'a mut VelloGpuScene, renderer: &'a mut VelloGpuRenderer) -> Self {
         if let Some(identity) = &scene.renderer
             && !Arc::ptr_eq(identity, &renderer.state.identity)
@@ -202,7 +355,10 @@ impl<'a> VelloGpuSceneSink<'a> {
             last_texture: None,
             scene_renderer: &mut scene.renderer,
             finished: false,
-            resources: SceneSinkResources::Borrowed(&mut state.resources),
+            resources: SceneSinkResources::Borrowed {
+                resources: &mut state.resources,
+                bitmap_glyphs: None,
+            },
             image_upload: Some(image_upload),
             tolerance: 0.1,
             error: None,
@@ -415,56 +571,74 @@ impl<'a> VelloGpuSceneSink<'a> {
             GlyphStyle::Fill => self.scene.set_fill_rule(peniko::Fill::NonZero),
             GlyphStyle::Stroke(stroke) => self.scene.set_stroke(stroke.clone()),
         }
-        let result = match &mut self.resources {
-            SceneSinkResources::Borrowed(resources) => {
-                let builder = self
-                    .scene
-                    .glyph_run(resources, glyph_run.font)
-                    .font_size(glyph_run.font_size)
-                    .font_embolden(glifo::FontEmbolden::new(kurbo::Diagonal2::new(
-                        glyph_run.font_embolden.x,
-                        glyph_run.font_embolden.y,
-                    )))
-                    .hint(glyph_run.pixel_snap.hints())
-                    .normalized_coords(glyph_run.normalized_coords);
-                let builder = if let Some(transform) = glyph_run.glyph_transform {
-                    builder.glyph_transform(transform)
-                } else {
-                    builder
-                };
-                match glyph_run.style {
-                    GlyphStyle::Fill => builder.fill_glyphs(glyphs.iter().copied()),
-                    GlyphStyle::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
+        let cache = match &mut self.resources {
+            SceneSinkResources::Borrowed {
+                resources,
+                bitmap_glyphs,
+            } => {
+                if !font_has_bitmap_strikes(glyph_run.font) {
+                    let builder = self
+                        .scene
+                        .glyph_run(resources, glyph_run.font)
+                        .font_size(glyph_run.font_size)
+                        .font_embolden(glifo::FontEmbolden::new(kurbo::Diagonal2::new(
+                            glyph_run.font_embolden.x,
+                            glyph_run.font_embolden.y,
+                        )))
+                        .hint(glyph_run.pixel_snap.hints())
+                        .normalized_coords(glyph_run.normalized_coords);
+                    let builder = if let Some(transform) = glyph_run.glyph_transform {
+                        builder.glyph_transform(transform)
+                    } else {
+                        builder
+                    };
+                    let result = match glyph_run.style {
+                        GlyphStyle::Fill => builder.fill_glyphs(glyphs.iter().copied()),
+                        GlyphStyle::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
+                    };
+                    if result.is_err() {
+                        self.set_error_once(Error::Internal("glyph rendering failed"));
+                    }
+                    return;
                 }
+                bitmap_glyphs.get_or_insert_default()
             }
-            SceneSinkResources::Owned(cache) => {
-                let builder = glifo::GlyphRunBuilder::new(
-                    glyph_run.font.clone(),
-                    glyph_run.transform,
-                    glyph_run.brush_transform.unwrap_or(Affine::IDENTITY),
-                    UncachedGlyphBackend {
-                        scene: self.scene,
-                        cache,
-                    },
-                )
-                .font_size(glyph_run.font_size)
-                .font_embolden(glifo::FontEmbolden::new(kurbo::Diagonal2::new(
-                    glyph_run.font_embolden.x,
-                    glyph_run.font_embolden.y,
-                )))
-                .hint(glyph_run.pixel_snap.hints())
-                .normalized_coords(glyph_run.normalized_coords);
-                let builder = if let Some(transform) = glyph_run.glyph_transform {
-                    builder.glyph_transform(transform)
-                } else {
-                    builder
-                };
-                match glyph_run.style {
-                    GlyphStyle::Fill => builder.fill_glyphs(glyphs.iter().copied()),
-                    GlyphStyle::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
-                }
-            }
+            SceneSinkResources::Owned(cache) => cache,
         };
+        let mut glyph_error = None;
+        let builder = glifo::GlyphRunBuilder::new(
+            glyph_run.font.clone(),
+            glyph_run.transform,
+            glyph_run.brush_transform.unwrap_or(Affine::IDENTITY),
+            SinkGlyphBackend {
+                scene: GlyphScene {
+                    scene: self.scene,
+                    upload: self.image_upload.as_mut(),
+                    images: self.images,
+                    error: &mut glyph_error,
+                },
+                cache,
+            },
+        )
+        .font_size(glyph_run.font_size)
+        .font_embolden(glifo::FontEmbolden::new(kurbo::Diagonal2::new(
+            glyph_run.font_embolden.x,
+            glyph_run.font_embolden.y,
+        )))
+        .hint(glyph_run.pixel_snap.hints())
+        .normalized_coords(glyph_run.normalized_coords);
+        let builder = if let Some(transform) = glyph_run.glyph_transform {
+            builder.glyph_transform(transform)
+        } else {
+            builder
+        };
+        let result = match glyph_run.style {
+            GlyphStyle::Fill => builder.fill_glyphs(glyphs.iter().copied()),
+            GlyphStyle::Stroke(_) => builder.stroke_glyphs(glyphs.iter().copied()),
+        };
+        if let Some(error) = glyph_error {
+            self.set_error_once(error);
+        }
         if result.is_err() {
             self.set_error_once(Error::Internal("glyph rendering failed"));
         }
