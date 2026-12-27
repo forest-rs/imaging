@@ -12,6 +12,13 @@ The latest release notes for `imaging_vello_gpu` are for [0.0.4](#004-2026-12-14
 
 ## [Unreleased]
 
+### Fixed
+
+- Render color bitmap glyphs, such as `sbix` and `CBDT` emoji, instead of panicking during
+  rendering. Sinks created with `VelloGpuSceneSink::new` cannot upload them and return the new
+  `Error::UnsupportedBitmapGlyph`; use `VelloGpuSceneSink::with_renderer` instead.
+  ([#195][] by [@waywardmonkeys][])
+
 ## [0.0.4][] (2026-12-14)
 
 This release has an [MSRV][] of 1.92.
@@ -67,6 +74,7 @@ This is the first release under the `imaging_vello_gpu` name. To migrate from
 [#170]: https://github.com/forest-rs/imaging/pull/170
 [#172]: https://github.com/forest-rs/imaging/pull/172
 [#187]: https://github.com/forest-rs/imaging/pull/187
+[#195]: https://github.com/forest-rs/imaging/pull/195
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello_gpu-v0.0.4...HEAD
 [0.0.4]: https://github.com/forest-rs/imaging/releases/tag/imaging_vello_gpu-v0.0.4

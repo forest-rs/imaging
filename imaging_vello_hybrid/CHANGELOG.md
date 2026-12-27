@@ -12,6 +12,11 @@ The latest release notes for `imaging_vello_hybrid` are for [0.0.4](#004-2026-12
 
 ## [Unreleased]
 
+### Fixed
+
+- Render color bitmap glyphs, such as `sbix` and `CBDT` emoji, instead of panicking during
+  rendering. See the `imaging_vello_gpu` changelog for details. ([#195][] by [@waywardmonkeys][])
+
 ## [0.0.4][] (2026-12-14)
 
 This release has an [MSRV][] of 1.92.
@@ -108,6 +113,7 @@ This is the initial release.
 
 [#170]: https://github.com/forest-rs/imaging/pull/170
 [#172]: https://github.com/forest-rs/imaging/pull/172
+[#195]: https://github.com/forest-rs/imaging/pull/195
 
 [Unreleased]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.4...HEAD
 [0.0.4]: https://github.com/forest-rs/imaging/compare/imaging_vello_hybrid-v0.0.3...imaging_vello_hybrid-v0.0.4

@@ -95,13 +95,25 @@ pub(crate) struct ImageUploadSession<'a> {
     registry: &'a mut ImageRegistry,
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
-    pending: Vec<(RegisteredImage, Arc<Pixmap>, wgpu::Texture)>,
+    pending: Vec<PendingUpload>,
+}
+
+struct PendingUpload {
+    /// Cache entry to publish after recording succeeds, or `None` for a scene-owned upload.
+    cache_entry: Option<RegisteredImage>,
+    pixmap: Arc<Pixmap>,
+    texture: wgpu::Texture,
 }
 
 impl ImageUploadSession<'_> {
     pub(crate) fn resolve_image(&mut self, data: &ImageData) -> Result<Arc<ImageTexture>, Error> {
         let key = ImageDataKey::from(data);
-        if let Some((image, _, _)) = self.pending.iter().find(|(image, _, _)| image.key == key) {
+        if let Some(image) = self
+            .pending
+            .iter()
+            .filter_map(|upload| upload.cache_entry.as_ref())
+            .find(|image| image.key == key)
+        {
             return Ok(Arc::clone(&image.texture));
         }
         if let Some(index) = self.registry.live.iter().position(|image| image.key == key) {
@@ -129,11 +141,48 @@ impl ImageUploadSession<'_> {
         let ImageSource::Pixmap(pixmap) = ImageSource::from_peniko_image_data(data) else {
             unreachable!("peniko image conversion always produces a pixmap");
         };
+        let (image, texture) = self.create_texture(&pixmap, "imaging_vello_gpu inline image");
+        self.pending.push(PendingUpload {
+            cache_entry: Some(RegisteredImage {
+                key,
+                texture: Arc::clone(&image),
+                bytes: u64::from(data.width) * u64::from(data.height) * 4,
+            }),
+            pixmap,
+            texture,
+        });
+        Ok(image)
+    }
+
+    /// Upload a premultiplied pixmap that only the recording scene references.
+    ///
+    /// Unlike [`Self::resolve_image`], the texture is not published to the renderer's image
+    /// cache because the pixmap has no stable identity. It is released with the scene.
+    pub(crate) fn upload_scene_pixmap(&mut self, pixmap: Arc<Pixmap>) -> Option<Arc<ImageTexture>> {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        let (width, height) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
+        if width == 0 || height == 0 || width > limit || height > limit {
+            return None;
+        }
+        let (image, texture) = self.create_texture(&pixmap, "imaging_vello_gpu bitmap glyph");
+        self.pending.push(PendingUpload {
+            cache_entry: None,
+            pixmap,
+            texture,
+        });
+        Some(image)
+    }
+
+    fn create_texture(
+        &mut self,
+        pixmap: &Pixmap,
+        label: &'static str,
+    ) -> (Arc<ImageTexture>, wgpu::Texture) {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("imaging_vello_gpu inline image"),
+            label: Some(label),
             size: wgpu::Extent3d {
-                width: data.width,
-                height: data.height,
+                width: u32::from(pixmap.width()),
+                height: u32::from(pixmap.height()),
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -150,16 +199,7 @@ impl ImageUploadSession<'_> {
             ),
             may_have_transparency: pixmap.may_have_transparency(),
         });
-        self.pending.push((
-            RegisteredImage {
-                key,
-                texture: Arc::clone(&image),
-                bytes: u64::from(data.width) * u64::from(data.height) * 4,
-            },
-            pixmap,
-            texture,
-        ));
-        Ok(image)
+        (image, texture)
     }
 
     /// Submit uploads and publish cache entries only after recording succeeds.
@@ -167,7 +207,12 @@ impl ImageUploadSession<'_> {
         if self.pending.is_empty() {
             return;
         }
-        for (image, pixmap, texture) in self.pending {
+        for PendingUpload {
+            cache_entry,
+            pixmap,
+            texture,
+        } in self.pending
+        {
             self.queue.write_texture(
                 texture.as_image_copy(),
                 pixmap.data_as_u8_slice(),
@@ -178,8 +223,10 @@ impl ImageUploadSession<'_> {
                 },
                 texture.size(),
             );
-            self.registry.bytes_used += image.bytes;
-            self.registry.live.push_back(image);
+            if let Some(image) = cache_entry {
+                self.registry.bytes_used += image.bytes;
+                self.registry.live.push_back(image);
+            }
         }
         self.queue.submit([]);
     }

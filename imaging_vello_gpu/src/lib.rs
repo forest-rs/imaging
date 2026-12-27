@@ -111,7 +111,8 @@
 //! }
 //! ```
 //!
-//! Use [`VelloGpuSceneSink::with_renderer`] instead when the scene uses image brushes.
+//! Use [`VelloGpuSceneSink::with_renderer`] instead when the scene uses image brushes or
+//! bitmap glyphs, such as color emoji from `sbix` or `CBDT` fonts.
 //!
 //! # Record image brushes
 //!
@@ -271,6 +272,9 @@ pub enum Error {
     UnsupportedImageBrush,
     /// Destructive glyph blending is not supported by Vello GPU.
     UnsupportedGlyphBlend,
+    /// A bitmap glyph image, such as a color emoji, could not be uploaded or requires a
+    /// renderer-backed sink.
+    UnsupportedBitmapGlyph,
     /// A filter configuration could not be translated.
     UnsupportedFilter,
     /// The tile exceeded the raster budget or its contents could not be rendered.
@@ -308,6 +312,9 @@ impl core::fmt::Display for Error {
             Self::UnsupportedGlyphBlend => {
                 f.write_str("Vello GPU does not support destructive glyph blending")
             }
+            Self::UnsupportedBitmapGlyph => f.write_str(
+                "Vello GPU could not upload the bitmap glyph or requires a renderer-backed sink",
+            ),
             Self::Pattern(err) => write!(f, "cannot render pattern tile: {err}"),
             Self::UnsupportedFilter => core::fmt::Display::fmt(&RenderUnsupportedError::Filter, f),
             Self::UnsupportedBackdropFilter => {
@@ -1809,6 +1816,118 @@ mod tests {
                 "standalone glyphs must produce visible pixels for {style:?}"
             );
         }
+    }
+
+    fn bitmap_emoji_font() -> (peniko::FontData, u32) {
+        let data: &'static [u8] =
+            include_bytes!("../../test_assets/fonts/NotoColorEmoji-CBTF-Subset.ttf");
+        let glyph = {
+            use skrifa::MetadataProvider as _;
+            let font = skrifa::FontRef::new(data).unwrap();
+            font.charmap().map('\u{2705}').unwrap().to_u32()
+        };
+        (peniko::FontData::new(Blob::new(Arc::new(data)), 0), glyph)
+    }
+
+    fn bitmap_glyph_scene(
+        font: &peniko::FontData,
+        glyph: u32,
+        transform: kurbo::Affine,
+        style: GlyphStyle<&kurbo::Stroke>,
+    ) -> Scene {
+        let mut scene = Scene::new();
+        Painter::new(&mut scene)
+            .glyphs(font, Color::BLACK)
+            .font_size(32.0)
+            .transform(transform)
+            .draw(
+                style,
+                [imaging::record::Glyph {
+                    id: glyph,
+                    x: 0.0,
+                    y: 0.0,
+                }],
+            );
+        scene
+    }
+
+    #[test]
+    fn bitmap_glyphs_render_through_renderer_uploads() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let (font, glyph) = bitmap_emoji_font();
+        let stroke = kurbo::Stroke::new(1.5);
+        // The rotated run cannot use a glyph atlas, so it must not depend on one.
+        for (transform, style) in [
+            (kurbo::Affine::translate((8.0, 40.0)), GlyphStyle::Fill),
+            (
+                kurbo::Affine::translate((8.0, 40.0)),
+                GlyphStyle::Stroke(&stroke),
+            ),
+            (
+                kurbo::Affine::translate((24.0, 40.0)) * kurbo::Affine::rotate(0.5),
+                GlyphStyle::Fill,
+            ),
+        ] {
+            let scene = bitmap_glyph_scene(&font, glyph, transform, style);
+            let expected = imaging_vello_cpu::VelloCpuRenderer::new(48, 48)
+                .unwrap()
+                .render_scene(&scene, 48, 48)
+                .unwrap();
+            let native = renderer.encode_scene(&scene, 48, 48).unwrap();
+            let actual = renderer.render(&native, 48, 48).unwrap();
+            assert!(
+                expected
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|[r, g, b, a]| *a > 0 && (r != g || g != b)),
+                "the reference render must contain colored emoji pixels"
+            );
+            // Compare premultiplied channels so near-transparent edge pixels don't dominate.
+            let premultiplied = |[r, g, b, a]: [u8; 4]| {
+                [r, g, b]
+                    .map(|c| u16::from(c) * u16::from(a) / 255)
+                    .into_iter()
+                    .chain([u16::from(a)])
+            };
+            let max_difference = expected
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(actual.data.as_chunks::<4>().0)
+                .flat_map(|(expected, actual)| {
+                    premultiplied(*expected)
+                        .zip(premultiplied(*actual))
+                        .map(|(expected, actual)| expected.abs_diff(actual))
+                })
+                .max()
+                .unwrap();
+            assert!(
+                max_difference <= 4,
+                "bitmap glyph differs from Vello CPU by {max_difference} for {transform:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn standalone_sink_rejects_bitmap_glyphs() {
+        let (font, glyph) = bitmap_emoji_font();
+        let mut scene = VelloGpuScene::new(48, 48).unwrap();
+        let mut sink = VelloGpuSceneSink::new(&mut scene);
+        imaging::record::replay(
+            &bitmap_glyph_scene(
+                &font,
+                glyph,
+                kurbo::Affine::translate((8.0, 40.0)),
+                GlyphStyle::Fill,
+            ),
+            &mut sink,
+        );
+        assert!(matches!(sink.finish(), Err(Error::UnsupportedBitmapGlyph)));
     }
 
     #[test]
